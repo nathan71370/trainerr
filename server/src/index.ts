@@ -1,0 +1,29 @@
+import { serve } from '@hono/node-server';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app.ts';
+import { openDb } from './db.ts';
+import { processBridge } from './garminBridge.ts';
+import { createGarminSync } from './garminSync.ts';
+
+const port = Number(process.env.PORT ?? 3000);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const dataDir = process.env.DATA_DIR ?? join(here, '..', '..', 'data');
+const staticDir = process.env.STATIC_DIR ?? join(here, '..', '..', 'client', 'dist');
+
+const db = openDb(join(dataDir, 'trainerr.db'));
+// Garmin Connect: Python bridge next to the server, token in the data volume.
+const garminDir = process.env.GARMIN_DIR ?? join(here, '..', 'garmin');
+const garmin = createGarminSync({
+  db,
+  bridge: processBridge({
+    command: process.env.GARMIN_PYTHON ?? join(garminDir, '.venv', 'bin', 'python'),
+    args: [join(garminDir, 'bridge.py')],
+    tokensDir: join(dataDir, 'garmin'),
+  }),
+});
+const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin });
+
+serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
+  console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin.status().available ? 'disponible' : 'absent'})`);
+});

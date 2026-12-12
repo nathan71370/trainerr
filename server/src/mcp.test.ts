@@ -1,0 +1,148 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDb } from './db.ts';
+import { createApp } from './app.ts';
+import { parisDate } from './mcp.ts';
+
+const TOKEN = 'jeton-de-test';
+
+function setup() {
+  const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
+  const db = openDb(':memory:');
+  // Monday 7 December 2026, 23:30 UTC: already Tuesday 8 in Paris
+  const app = createApp({ db, mediaDir, now: () => Date.parse('2026-12-07T23:30:00Z') });
+  let n = 0;
+  const post = (body: unknown, token: string | null = TOKEN) =>
+    app.request('/mcp', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', host: 'trainerr.test', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+  const rpc = async (method: string, params: unknown = {}) => {
+    const res = await post({ jsonrpc: '2.0', id: ++n, method, params });
+    assert.equal(res.status, 200, method);
+    return (await res.json()) as { result: Record<string, any>; error?: unknown };
+  };
+  /** Calls a tool and returns its JSON (or its error message). */
+  const call = async (name: string, args: unknown = {}) => {
+    const { result } = await rpc('tools/call', { name, arguments: args });
+    const text = result.content[0].text as string;
+    return { isError: result.isError === true, text, data: result.isError ? null : JSON.parse(text) };
+  };
+  const json = async (path: string, init: RequestInit = {}) => {
+    const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test' } });
+    return { status: res.status, body: await res.json() };
+  };
+  return { db, post, rpc, call, json, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+}
+
+const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'test', version: '1' } } };
+
+test('without MCP_TOKEN in the environment, /mcp answers 503', async () => {
+  delete process.env.MCP_TOKEN;
+  const { post, cleanup } = setup();
+  const res = await post(initialize);
+  assert.equal(res.status, 503);
+  assert.match((await res.json()).error, /MCP_TOKEN/);
+  cleanup();
+});
+
+test('missing or wrong token: 401', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { post, cleanup } = setup();
+  for (const token of [null, 'mauvais', `${TOKEN}x`]) {
+    const res = await post(initialize, token);
+    assert.equal(res.status, 401, String(token));
+    assert.match(res.headers.get('www-authenticate') ?? '', /Bearer/);
+  }
+  cleanup();
+});
+
+test('initialisation then tool list: four tools, all read-only', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { rpc, cleanup } = setup();
+  const init = await rpc('initialize', initialize.params);
+  assert.equal(init.result.serverInfo.name, 'trainerr');
+  const { result } = await rpc('tools/list');
+  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['get_weekly_summary', 'get_recent_sessions', 'get_program', 'get_exercise_history']);
+  for (const t of result.tools) {
+    assert.equal(t.annotations.readOnlyHint, true, t.name);
+    assert.ok(t.description.length > 20, t.name);
+  }
+  assert.deepEqual(Object.keys(result.tools[0].inputSchema.properties), ['date']);
+  assert.deepEqual(Object.keys(result.tools[1].inputSchema.properties), ['limit']);
+  assert.deepEqual(Object.keys(result.tools[3].inputSchema.properties), ['exerciseId', 'exerciseName', 'limit']);
+  cleanup();
+});
+
+test('the tools read the real data: review, sessions, program, history of an exercise', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, call, json, cleanup } = setup();
+  const boot = (await json('/api/bootstrap?date=2026-12-08')).body;
+  const a = boot.workouts[0];
+  const pull = a.items[0].exerciseId;
+  const curl = a.items[4].exerciseId;
+  const send = (date: string, sets: unknown[]) =>
+    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: a.id, date, startedAt: Date.parse(`${date}T18:00:00Z`), finishedAt: Date.parse(`${date}T18:40:00Z`), sets }) });
+  await send('2026-12-03', [{ exerciseId: pull, setIndex: 0, reps: 3 }, { exerciseId: curl, setIndex: 0, reps: 10, weight: 8 }]);
+  await send('2026-12-08', [{ exerciseId: pull, setIndex: 0, reps: 4 }, { exerciseId: pull, setIndex: 1, reps: 3 }, { exerciseId: curl, setIndex: 0, reps: 10, weight: 9 }]);
+  const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+  const written = changes();
+
+  // without a date: today in Paris (Tuesday 8), so the week of 7 to 13
+  const bilan = (await call('get_weekly_summary')).data;
+  assert.equal(bilan.date, '2026-12-08');
+  assert.deepEqual([bilan.week.start, bilan.week.sessionsDone, bilan.previous.sessionsDone], ['2026-12-07', 1, 1]);
+  assert.equal(bilan.week.totals.volumeKg, 90);
+  assert.deepEqual(bilan.exercises.map((e: { name: string; tendance: string }) => [e.name, e.tendance]), [['Tractions', 'progression'], ['Curl haltères debout', 'progression']]);
+  assert.equal(bilan.records.length, 2);
+  // same result as the app's route
+  assert.deepEqual(bilan, (await json('/api/stats/weekly?date=2026-12-08')).body);
+  assert.equal((await call('get_weekly_summary', { date: '2026-12-01' })).data.week.sessionsDone, 1);
+  const bad = await call('get_weekly_summary', { date: 'hier' });
+  assert.equal(bad.isError, true);
+
+  const recent = (await call('get_recent_sessions', { limit: 1 })).data;
+  assert.equal(recent.length, 1);
+  assert.deepEqual([recent[0].workoutName, recent[0].date, recent[0].durationSeconds, recent[0].sets.length], ['Séance A', '2026-12-08', 2400, 3]);
+  assert.deepEqual(recent[0].sets[2], { exerciseId: curl, exerciseName: 'Curl haltères debout', setIndex: 0, reps: 10, seconds: null, weightKg: 9 });
+  assert.equal((await call('get_recent_sessions')).data.length, 2);
+
+  const prog = (await call('get_program')).data;
+  assert.deepEqual(prog.schedule.map((d: { day: string; workoutName: string | null }) => `${d.day}:${d.workoutName}`), [
+    'lundi:Séance A', 'mardi:Séance B', 'mercredi:Séance C', 'jeudi:Séance A', 'vendredi:Séance B', 'samedi:Séance C', 'dimanche:null',
+  ]);
+  assert.equal(prog.workouts.length, 3);
+  assert.deepEqual(prog.workouts[0].items[0], { exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null });
+  assert.equal(prog.exercises.length, 23);
+  assert.equal(prog.restSeconds, 90);
+
+  const byName = (await call('get_exercise_history', { exerciseName: 'curl haltères' })).data;
+  assert.equal(byName.exercise.id, curl);
+  assert.deepEqual(byName.sessions.map((s: { date: string; sets: unknown[] }) => [s.date, s.sets]), [
+    ['2026-12-08', [{ setIndex: 0, reps: 10, seconds: null, weightKg: 9 }]],
+    ['2026-12-03', [{ setIndex: 0, reps: 10, seconds: null, weightKg: 8 }]],
+  ]);
+  const byId = (await call('get_exercise_history', { exerciseId: pull, limit: 1 })).data;
+  assert.deepEqual([byId.exercise.name, byId.sessions.length, byId.sessions[0].sets.length], ['Tractions', 1, 2]);
+  // "tractions": the exact name wins over "Tractions négatives"
+  assert.equal((await call('get_exercise_history', { exerciseName: 'tractions' })).data.exercise.id, pull);
+  const ambiguous = await call('get_exercise_history', { exerciseName: 'curl' });
+  assert.equal(ambiguous.isError, true);
+  assert.match(ambiguous.text, /Plusieurs exercices/);
+  assert.equal((await call('get_exercise_history', { exerciseName: 'zumba' })).isError, true);
+  assert.equal((await call('get_exercise_history', {})).isError, true);
+
+  assert.equal(changes(), written, 'aucune écriture en base depuis le MCP');
+  cleanup();
+});
+
+test('the current date is the one in Paris, not the UTC one of the server', () => {
+  assert.equal(parisDate(Date.parse('2026-12-07T22:59:00Z')), '2026-12-07');
+  assert.equal(parisDate(Date.parse('2026-12-07T23:00:00Z')), '2026-12-08');
+  assert.equal(parisDate(Date.parse('2026-07-01T21:59:00Z')), '2026-07-01'); // summer time: UTC+2
+  assert.equal(parisDate(Date.parse('2026-07-01T22:00:00Z')), '2026-07-02');
+});

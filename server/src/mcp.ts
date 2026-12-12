@@ -1,0 +1,202 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import { isValidDate, weeklySummary } from './weekly.ts';
+
+/**
+ * Trainerr's MCP server, read-only: an assistant reads the weekly review,
+ * the completed sessions and the program from it. No tool writes to the database.
+ *
+ * No session: each HTTP request gets a fresh server and transport
+ * (the "stateless" mode of the Streamable HTTP transport).
+ */
+
+const WEEKDAYS = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
+
+type Result = { content: { type: 'text'; text: string }[]; isError?: boolean };
+
+class ToolError extends Error {}
+
+/** Runs a read and turns its result (or its error) into a tool reply. */
+function run(fn: () => unknown): Result {
+  try {
+    return { content: [{ type: 'text', text: JSON.stringify(fn()) }] };
+  } catch (e) {
+    if (e instanceof ToolError) return { content: [{ type: 'text', text: e.message }], isError: true };
+    throw e;
+  }
+}
+
+/** Today's date in Paris (the server runs in UTC). */
+export function parisDate(ms: number): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+}
+
+type Row = Record<string, unknown>;
+
+const setJson = (r: Row) => ({ exerciseId: r.exercise_id, exerciseName: r.exercise_name, setIndex: r.set_index, reps: r.reps, seconds: r.seconds, weightKg: r.weight });
+const sessionJson = (r: Row) => ({
+  id: r.id,
+  workoutName: r.workout_name,
+  date: r.local_date,
+  durationSeconds: Math.max(0, Math.round(((r.finished_at as number) - (r.started_at as number)) / 1000)),
+  xp: r.xp,
+});
+
+function recentSessions(db: DatabaseSync, limit: number) {
+  const sets = db.prepare('SELECT exercise_id, exercise_name, set_index, reps, seconds, weight FROM session_sets WHERE session_id = ? ORDER BY id');
+  return (db.prepare('SELECT id, workout_name, local_date, started_at, finished_at, xp FROM sessions ORDER BY finished_at DESC LIMIT ?').all(limit) as Row[]).map((s) => ({
+    ...sessionJson(s),
+    sets: (sets.all(s.id as number) as Row[]).map(setJson),
+  }));
+}
+
+function program(db: DatabaseSync) {
+  const exercises = (db.prepare('SELECT id, name, muscles, mode, weighted, unilateral FROM exercises ORDER BY id').all() as Row[]).map((e) => ({
+    id: e.id,
+    name: e.name,
+    muscles: e.muscles,
+    mode: e.mode,
+    weighted: e.weighted === 1,
+    unilateral: e.unilateral === 1,
+  }));
+  const items = db.prepare(
+    `SELECT i.exercise_id, e.name, e.mode, i.sets, i.target_min, i.target_max, i.weight
+     FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE i.workout_id = ? ORDER BY i.position, i.id`,
+  );
+  const workouts = (db.prepare('SELECT id, name, subtitle, warmup FROM workouts ORDER BY position, id').all() as Row[]).map((w) => ({
+    id: w.id,
+    name: w.name,
+    subtitle: w.subtitle,
+    warmup: w.warmup,
+    items: (items.all(w.id as number) as Row[]).map((i) => ({
+      exerciseId: i.exercise_id,
+      exerciseName: i.name,
+      mode: i.mode,
+      sets: i.sets,
+      // null/null = "to the max"; in seconds for timed exercises
+      targetMin: i.target_min,
+      targetMax: i.target_max,
+      weightKg: i.weight,
+    })),
+  }));
+  const byDay = new Map((db.prepare('SELECT weekday, workout_id FROM schedule').all() as { weekday: number; workout_id: number | null }[]).map((r) => [r.weekday, r.workout_id]));
+  const schedule = WEEKDAYS.map((day, i) => {
+    const id = byDay.get(i) ?? null;
+    return { day, workoutId: id, workoutName: workouts.find((w) => w.id === id)?.name ?? null };
+  });
+  const rest = db.prepare("SELECT value FROM settings WHERE key = 'restSeconds'").get() as { value: string } | undefined;
+  return { restSeconds: Number(rest?.value ?? 90), schedule, workouts, exercises };
+}
+
+function exerciseHistory(db: DatabaseSync, input: { exerciseId?: number; exerciseName?: string; limit: number }) {
+  const all = db.prepare('SELECT id, name, mode, weighted FROM exercises ORDER BY id').all() as { id: number; name: string; mode: string; weighted: number }[];
+  let ex: (typeof all)[number] | undefined;
+  if (input.exerciseId !== undefined) {
+    ex = all.find((e) => e.id === input.exerciseId);
+  } else if (input.exerciseName?.trim()) {
+    const want = input.exerciseName.trim().toLowerCase();
+    const exact = all.filter((e) => e.name.toLowerCase() === want);
+    const matches = exact.length ? exact : all.filter((e) => e.name.toLowerCase().includes(want));
+    if (matches.length > 1) throw new ToolError(`Plusieurs exercices correspondent : ${matches.map((e) => `${e.name} (id ${e.id})`).join(', ')}.`);
+    ex = matches[0];
+  } else {
+    throw new ToolError('Indiquer exerciseId ou exerciseName.');
+  }
+  if (!ex) throw new ToolError(`Exercice inconnu. Exercices : ${all.map((e) => `${e.name} (id ${e.id})`).join(', ')}.`);
+  const sets = db.prepare('SELECT set_index, reps, seconds, weight FROM session_sets WHERE session_id = ? AND exercise_id = ? ORDER BY id');
+  const sessions = db
+    .prepare(
+      `SELECT s.id, s.workout_name, s.local_date FROM sessions s
+       WHERE EXISTS (SELECT 1 FROM session_sets ss WHERE ss.session_id = s.id AND ss.exercise_id = ?)
+       ORDER BY s.finished_at DESC LIMIT ?`,
+    )
+    .all(ex.id, input.limit) as Row[];
+  return {
+    exercise: { id: ex.id, name: ex.name, mode: ex.mode, weighted: ex.weighted === 1 },
+    sessions: sessions.map((s) => ({
+      sessionId: s.id,
+      workoutName: s.workout_name,
+      date: s.local_date,
+      sets: (sets.all(s.id as number, ex.id) as Row[]).map((r) => ({ setIndex: r.set_index, reps: r.reps, seconds: r.seconds, weightKg: r.weight })),
+    })),
+  };
+}
+
+export function createMcpServer(db: DatabaseSync, now: () => number = () => Date.now()): McpServer {
+  const server = new McpServer({ name: 'trainerr', version: '1.0.0' });
+  const readOnly = { readOnlyHint: true };
+
+  server.registerTool('get_weekly_summary', {
+    title: 'Bilan de la semaine',
+    description:
+      'Bilan de musculation d’une semaine (lundi à dimanche) comparée à la précédente : séances faites et prévues, XP, totaux (séries, répétitions, secondes de gainage, volume en kg = charge × reps), puis par exercice la meilleure série, les écarts (abs et pct) et une `tendance` (progression, stable, recul, nouveau, absent), et les records battus. Sans date : la semaine en cours.',
+    inputSchema: { date: z.string().optional().describe('N’importe quel jour de la semaine voulue, AAAA-MM-JJ. Défaut : aujourd’hui (heure de Paris).') },
+    annotations: readOnly,
+  }, ({ date }) => run(() => {
+    if (date !== undefined && !isValidDate(date)) throw new ToolError('Date invalide : AAAA-MM-JJ attendu.');
+    return weeklySummary(db, date ?? parisDate(now()));
+  }));
+
+  server.registerTool('get_recent_sessions', {
+    title: 'Dernières séances',
+    description: 'Les dernières séances faites, de la plus récente à la plus ancienne, avec chaque série (exercice, répétitions ou secondes, charge en kg).',
+    inputSchema: { limit: z.number().int().min(1).max(50).optional().describe('Nombre de séances (défaut 5, max 50)') },
+    annotations: readOnly,
+  }, ({ limit }) => run(() => recentSessions(db, limit ?? 5)));
+
+  server.registerTool('get_program', {
+    title: 'Programme d’entraînement',
+    description: 'Le programme : planning de la semaine (quelle séance quel jour, null = repos), séances avec leurs exercices (séries, fourchette visée, charge réglée), liste des exercices et temps de repos.',
+    annotations: readOnly,
+  }, () => run(() => program(db)));
+
+  server.registerTool('get_exercise_history', {
+    title: 'Historique d’un exercice',
+    description: 'Les séries d’un exercice, séance par séance, de la plus récente à la plus ancienne. Désigner l’exercice par son id ou par son nom (entier ou partiel, sans tenir compte de la casse).',
+    inputSchema: {
+      exerciseId: z.number().int().optional().describe('Id de l’exercice (voir get_program)'),
+      exerciseName: z.string().optional().describe('Nom de l’exercice, entier ou partiel (ex. « tractions »)'),
+      limit: z.number().int().min(1).max(100).optional().describe('Nombre de séances (défaut 10, max 100)'),
+    },
+    annotations: readOnly,
+  }, ({ exerciseId, exerciseName, limit }) => run(() => exerciseHistory(db, { exerciseId, exerciseName, limit: limit ?? 10 })));
+
+  return server;
+}
+
+/** The expected token, or null if MCP is disabled (variable absent). */
+function expectedToken(): string | null {
+  const t = process.env.MCP_TOKEN?.trim();
+  return t ? t : null;
+}
+
+function tokenMatches(header: string | null, expected: string): boolean {
+  const m = header?.match(/^Bearer\s+(.+)$/i);
+  if (!m) return false;
+  const given = Buffer.from(m[1].trim());
+  const want = Buffer.from(expected);
+  return given.length === want.length && timingSafeEqual(given, want);
+}
+
+/** HTTP entry point: checks the token, then hands the request to the MCP transport. */
+export async function handleMcpRequest(req: Request, db: DatabaseSync, now?: () => number): Promise<Response> {
+  const expected = expectedToken();
+  if (!expected) {
+    return Response.json({ error: 'MCP désactivé : définir MCP_TOKEN.' }, { status: 503 });
+  }
+  if (!tokenMatches(req.headers.get('authorization'), expected)) {
+    return Response.json({ error: 'Jeton MCP manquant ou invalide.' }, { status: 401, headers: { 'www-authenticate': 'Bearer realm="trainerr"' } });
+  }
+  const server = createMcpServer(db, now);
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  try {
+    await server.connect(transport);
+    return await transport.handleRequest(req);
+  } finally {
+    // The replies are already built (JSON, no stream): release everything right away.
+    void server.close().catch(() => {});
+  }
+}

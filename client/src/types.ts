@@ -1,0 +1,220 @@
+export type Mode = 'reps' | 'time';
+
+export interface Exercise {
+  id: number;
+  name: string;
+  muscles: string;
+  mode: Mode;
+  weighted: boolean;
+  unilateral: boolean;
+  notes: string;
+  /** `/media/xxx.png` (uploaded file) or external http(s) URL */
+  media: string | null;
+  /** slug of an animated figure of the catalogue (client/src/anim) */
+  anim: string | null;
+  builtin: boolean;
+}
+
+export interface WorkoutItem {
+  id: number;
+  exerciseId: number;
+  position: number;
+  sets: number;
+  /** null/null = "to the max" */
+  targetMin: number | null;
+  targetMax: number | null;
+  weight: number | null;
+}
+
+export interface Workout {
+  id: number;
+  name: string;
+  subtitle: string;
+  /** warm-up before the first set, one step per line; empty = no warm-up */
+  warmup: string;
+  items: WorkoutItem[];
+}
+
+export interface Profile {
+  totalXp: number;
+  level: number;
+  levelXp: number;
+  levelNeeded: number;
+  sessions: number;
+}
+
+export interface SessionSummary {
+  id: number;
+  workoutId: number | null;
+  workoutName: string;
+  date: string;
+  startedAt: number;
+  finishedAt: number;
+  durationSeconds: number;
+  xp: number;
+  setsDone: number;
+}
+
+export interface SessionSet {
+  exerciseId: number | null;
+  exerciseName: string;
+  setIndex: number;
+  reps: number | null;
+  seconds: number | null;
+  weight: number | null;
+  /** end of the set (ms); null for sessions from before the timestamps */
+  doneAt: number | null;
+}
+
+export interface SessionDetail extends SessionSummary {
+  sets: SessionSet[];
+}
+
+export interface PerformedSet {
+  reps: number | null;
+  seconds: number | null;
+  weight: number | null;
+}
+
+export interface Bootstrap {
+  settings: { restSeconds: number };
+  exercises: Exercise[];
+  workouts: Workout[];
+  /** Monday = index 0; workout id or null (rest) */
+  schedule: (number | null)[];
+  today: { date: string; weekday: number; workoutId: number | null; sessionId: number | null };
+  profile: Profile;
+  recentSessions: SessionSummary[];
+  lastPerformance: Record<string, { date: string; sets: PerformedSet[] }>;
+}
+
+/** Difference with the previous week; `pct` is null when starting from zero. */
+export interface Delta {
+  abs: number;
+  pct: number | null;
+}
+
+export interface BestSet {
+  weight: number | null;
+  reps: number | null;
+  seconds: number | null;
+}
+
+export type Tendance = 'progression' | 'stable' | 'recul' | 'nouveau' | 'absent';
+
+export interface WeekBlock {
+  /** Monday */
+  start: string;
+  /** Sunday */
+  end: string;
+  sessionsDone: number;
+  sessionsPlanned: number;
+  xp: number;
+  sessions: { id: number; workoutId: number | null; workoutName: string; date: string; durationSeconds: number; xp: number; setsDone: number }[];
+  totals: { sets: number; reps: number; seconds: number; volumeKg: number; durationSeconds: number };
+}
+
+export interface ExerciseWeek {
+  sets: number;
+  reps: number;
+  seconds: number;
+  volumeKg: number;
+  best: BestSet | null;
+}
+
+export interface WeeklyExercise {
+  exerciseId: number | null;
+  name: string;
+  kind: 'charge' | 'reps' | 'temps';
+  tendance: Tendance;
+  week: ExerciseWeek | null;
+  previous: ExerciseWeek | null;
+  delta: Record<'sets' | 'reps' | 'seconds' | 'volumeKg' | 'bestWeight' | 'bestReps' | 'bestSeconds', Delta> | null;
+}
+
+/** Weekly review (GET /api/stats/weekly). */
+export interface WeeklySummary {
+  date: string;
+  week: WeekBlock;
+  previous: WeekBlock;
+  delta: Record<'sessionsDone' | 'xp' | 'sets' | 'reps' | 'seconds' | 'volumeKg' | 'durationSeconds', Delta>;
+  exercises: WeeklyExercise[];
+  records: { exerciseId: number | null; name: string; date: string; best: BestSet; previousBest: BestSet }[];
+}
+
+export interface StatsTotals {
+  sessions: number;
+  sets: number;
+  reps: number;
+  seconds: number;
+  volumeKg: number;
+  durationSeconds: number;
+  xp: number;
+}
+
+export interface StatsBucket extends StatsTotals {
+  start: string;
+  end: string;
+  /** week or month cut by an edge of the period */
+  partial: boolean;
+}
+
+export interface StatsPoint {
+  date: string;
+  sessionId: number;
+  sets: number;
+  reps: number;
+  seconds: number;
+  volumeKg: number;
+  best: BestSet | null;
+}
+
+export interface StatsExercise {
+  exerciseId: number | null;
+  name: string;
+  kind: 'charge' | 'reps' | 'temps';
+  sessions: number;
+  sets: number;
+  reps: number;
+  seconds: number;
+  volumeKg: number;
+  best: BestSet | null;
+  previousBest: BestSet | null;
+  points: StatsPoint[];
+}
+
+/** Stats over a period (GET /api/stats). */
+export interface StatsSummary {
+  date: string;
+  from: string;
+  to: string;
+  days: number;
+  all: boolean;
+  granularity: 'week' | 'month';
+  totals: StatsTotals;
+  previous: { from: string; to: string; totals: StatsTotals } | null;
+  delta: Record<keyof StatsTotals, Delta> | null;
+  regularity: { weeks: number; activeWeeks: number; sessionsPerWeek: number; plannedPerWeek: number; longestStreak: number; currentStreak: number };
+  buckets: StatsBucket[];
+  workouts: { workoutId: number | null; name: string; sessions: number; sets: number; volumeKg: number; durationSeconds: number }[];
+  exercises: StatsExercise[];
+}
+
+/** State of the upload to Garmin Connect (GET /api/garmin). */
+export interface GarminStatus {
+  /** the Garmin bridge is installed on the server */
+  available: boolean;
+  connected: boolean;
+  name: string | null;
+  /** the login is waiting for the two-factor code */
+  needsMfa: boolean;
+  total: number;
+  sent: number;
+  pending: number;
+  running: boolean;
+  progress: { done: number; total: number } | null;
+  error: string | null;
+}
+
+export const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
+export const WEEKDAYS_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];

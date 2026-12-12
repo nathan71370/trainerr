@@ -1,0 +1,64 @@
+import type { Bootstrap, Exercise, GarminStatus, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: init.body instanceof FormData ? init.headers : { 'content-type': 'application/json', ...(init.headers ?? {}) },
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, (body as { error?: string }).error ?? `erreur ${res.status}`);
+  return body as T;
+}
+
+const json = (v: unknown) => JSON.stringify(v);
+
+/** Local YYYY-MM-DD date (the server runs in UTC, the day is the one of the device). */
+export function localDate(d = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+export type ItemInput = Pick<WorkoutItem, 'exerciseId' | 'sets' | 'targetMin' | 'targetMax' | 'weight'>;
+export type ExerciseInput = Partial<Pick<Exercise, 'name' | 'muscles' | 'mode' | 'weighted' | 'unilateral' | 'notes'>> & { mediaUrl?: string | null; anim?: string | null };
+
+export const api = {
+  bootstrap: () => call<Bootstrap>(`/api/bootstrap?date=${localDate()}`),
+
+  createExercise: (e: ExerciseInput) => call<Exercise>('/api/exercises', { method: 'POST', body: json(e) }),
+  updateExercise: (id: number, e: ExerciseInput) => call<Exercise>(`/api/exercises/${id}`, { method: 'PUT', body: json(e) }),
+  deleteExercise: (id: number) => call<{ ok: true }>(`/api/exercises/${id}`, { method: 'DELETE' }),
+  uploadMedia: (id: number, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return call<Exercise>(`/api/exercises/${id}/media`, { method: 'POST', body: form });
+  },
+  removeMedia: (id: number) => call<Exercise>(`/api/exercises/${id}/media`, { method: 'DELETE' }),
+
+  createWorkout: (w: { name: string; subtitle?: string; warmup?: string; items: ItemInput[] }) => call<Workout>('/api/workouts', { method: 'POST', body: json(w) }),
+  updateWorkout: (id: number, w: { name?: string; subtitle?: string; warmup?: string; items?: ItemInput[] }) => call<Workout>(`/api/workouts/${id}`, { method: 'PUT', body: json(w) }),
+  deleteWorkout: (id: number) => call<{ ok: true; schedule: (number | null)[] }>(`/api/workouts/${id}`, { method: 'DELETE' }),
+
+  setSchedule: (days: (number | null)[]) => call<{ schedule: (number | null)[] }>('/api/schedule', { method: 'PUT', body: json({ days }) }),
+  setSettings: (s: { restSeconds: number }) => call<{ restSeconds: number }>('/api/settings', { method: 'PUT', body: json(s) }),
+
+  finishSession: (s: { workoutId: number; date: string; startedAt: number; finishedAt: number; sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt?: number }[] }) =>
+    call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }),
+  session: (id: number) => call<SessionDetail>(`/api/sessions/${id}`),
+  deleteSession: (id: number) => call<{ ok: true; profile: Profile }>(`/api/sessions/${id}`, { method: 'DELETE' }),
+
+  /** Without `from`: everything since the first session. */
+  stats: (from: string | null, to: string) => call<StatsSummary>(`/api/stats?${from ? `from=${from}&` : ''}to=${to}&date=${localDate()}`),
+  weekly: (date: string) => call<WeeklySummary>(`/api/stats/weekly?date=${date}`),
+
+  garmin: () => call<GarminStatus>('/api/garmin'),
+  garminLogin: (email: string, password: string) => call<GarminStatus>('/api/garmin/login', { method: 'POST', body: json({ email, password }) }),
+  garminMfa: (code: string) => call<GarminStatus>('/api/garmin/mfa', { method: 'POST', body: json({ code }) }),
+  garminSync: () => call<GarminStatus>('/api/garmin/sync', { method: 'POST' }),
+  garminLogout: () => call<GarminStatus>('/api/garmin', { method: 'DELETE' }),
+};

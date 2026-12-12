@@ -1,0 +1,26 @@
+# Trainerr, the simplest way: one container, the prebuilt image, port 3000.
+#
+#   docker compose up -d      then http://localhost:3000
+#
+# Trainerr has NO authentication: anyone who can reach the port can read and change
+# everything. Keep it on a private network (home LAN, VPN) or put it behind a reverse
+# proxy that handles authentication. Never publish this port on the Internet as is.
+# Behind Traefik, use compose.traefik.yaml instead.
+name: trainerr
+
+services:
+  trainerr:
+    image: ghcr.io/nathan71370/trainerr:latest
+    container_name: trainerr
+    restart: unless-stopped
+    environment:
+      # Bearer token of the MCP server (/mcp, read-only). Unset = MCP disabled (503).
+      MCP_TOKEN: ${MCP_TOKEN:-}
+    volumes:
+      # database (trainerr.db), uploaded photos (media/) and the Garmin token (garmin/)
+      - trainerr-data:/data
+    ports:
+      - "${TRAINERR_PORT:-3000}:3000"
+
+volumes:
+  trainerr-data:

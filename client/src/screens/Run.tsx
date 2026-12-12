@@ -1,0 +1,454 @@
+import { useEffect, useRef, useState } from 'react';
+import { useStore, type Summary as SummaryData } from '../store';
+import { fmtClock, fmtDuration, fmtTarget, fmtWeight } from '../format';
+import { finalBeep, primeAudio, tick } from '../sound';
+import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
+import { earnedXp, prepFor, setMarks, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
+
+export function Run() {
+  const boot = useStore((s) => s.boot)!;
+  const run = useStore((s) => s.run)!;
+  const { steps: getSteps, endWarmup, completeSet, skipRest, extendRest, skipExercise, abandon, finish } = useStore();
+  const steps = getSteps();
+  const step = steps[run.stepIndex];
+  const exercise = step ? boot.exercises.find((e) => e.id === step.exerciseId) : undefined;
+  const workout = boot.workouts.find((w) => w.id === run.workoutId);
+  const now = useNow(true);
+
+  useWakeLock();
+
+  // change of exercise: what is needed to set up the weights during the break
+  const prep = step && exercise ? prepFor(steps, run.stepIndex, exercise, boot.lastPerformance[String(exercise.id)]) : null;
+
+  if (!step || !exercise || !workout) {
+    // the session was cleared in the meantime
+    return (
+      <div className="run">
+        <div className="run-summary">
+          <h1>Plus rien à faire</h1>
+          <p className="muted">La séance n’a plus d’exercice valide.</p>
+          <button className="big quiet" onClick={abandon}>Retour</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (run.phase === 'warmup') {
+    return (
+      <div className="run">
+        <div className="run-bar">
+          <QuitButton onQuit={abandon} />
+          <Marks steps={steps} run={run} />
+          <XpLive sets={0} />
+          <span className="clock num">{fmtClock(Math.round((now - run.startedAt) / 1000))}</span>
+        </div>
+        <WarmupView lines={warmupLines(workout.warmup)} firstExercise={exercise.name} prep={prep} onDone={endWarmup} />
+      </div>
+    );
+  }
+
+  const nextStep = steps[run.stepIndex + 1];
+  const elapsed = Math.round((now - run.startedAt) / 1000);
+
+  return (
+    <div className="run">
+      <div className="run-bar">
+        <QuitButton onQuit={abandon} onFinishEarly={run.log.length > 0 ? () => void finish() : undefined} />
+        <Marks steps={steps} run={run} />
+        <span className="muted num count">
+          {run.log.length}/{steps.length}
+        </span>
+        <XpLive sets={run.log.length} />
+        <span className="clock num">{fmtClock(elapsed)}</span>
+      </div>
+
+      {run.phase === 'rest' ? (
+        <RestView
+          endsAt={run.restEndsAt ?? now}
+          now={now}
+          nextLabel={`${exercise.name}, série ${step.setIndex + 1} sur ${step.setCount}`}
+          prep={prep}
+          onSkip={skipRest}
+          onExtend={() => extendRest(30)}
+        />
+      ) : (
+        <WorkView
+          key={`${step.exerciseId}-${step.setIndex}`}
+          step={step}
+          exerciseName={exercise.name}
+          mode={exercise.mode}
+          unilateral={exercise.unilateral}
+          weighted={exercise.weighted}
+          lastSets={boot.lastPerformance[String(exercise.id)]}
+          previousInRun={run.log.filter((l) => l.exerciseId === exercise.id)}
+          media={<Media exercise={exercise} showNotes />}
+          now={now}
+          onDone={(r) => {
+            primeAudio();
+            completeSet(r);
+          }}
+          onSkipExercise={skipExercise}
+          hasNext={!!nextStep}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Session progress: one mark per set, grouped by exercise. A set done is filled in the XP yellow: it is XP earned. */
+function Marks({ steps, run }: { steps: Step[]; run: RunState }) {
+  const marks = setMarks(steps, run);
+  const last = marks.lastIndexOf('done');
+  return (
+    <span className="marks" role="img" aria-label={`${run.log.length} séries faites sur ${steps.length}`}>
+      {marks.map((m, i) => (
+        <i key={i} className={`${m}${i === last ? ' newest' : ''}${i > 0 && steps[i].itemIndex !== steps[i - 1].itemIndex ? ' group' : ''}`} />
+      ))}
+    </span>
+  );
+}
+
+/** The XP the session is worth so far. It grows and pops at each validated set; dashed and empty before the first. */
+function XpLive({ sets }: { sets: number }) {
+  const xp = earnedXp(sets);
+  // no pop when a session in progress is reopened: only when the number changes under the eyes
+  const shown = useRef(xp);
+  if (xp === 0) {
+    return (
+      <span className="xp-live empty num" aria-label="Pas encore d’XP gagnée">
+        +0 XP
+      </span>
+    );
+  }
+  return (
+    <span key={xp} className={`sticker xp-live num${xp !== shown.current ? ' gained' : ''}`} aria-label={`${xp} XP gagnée pour l’instant`}>
+      +{xp} XP
+    </span>
+  );
+}
+
+function QuitButton({ onQuit, onFinishEarly }: { onQuit: () => void; onFinishEarly?: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(() => setOpen(false), 8000);
+    return () => window.clearTimeout(t);
+  }, [open]);
+  if (!open) {
+    return (
+      <button className="quit" onClick={() => setOpen(true)}>
+        ← Quitter
+      </button>
+    );
+  }
+  return (
+    <span className="row" style={{ gap: 8 }}>
+      {onFinishEarly && (
+        <button className="btn btn-sm" onClick={onFinishEarly}>
+          Terminer ici
+        </button>
+      )}
+      <button className="btn btn-quiet btn-sm danger" onClick={onQuit}>
+        Abandonner
+      </button>
+      <button className="btn btn-quiet btn-sm" onClick={() => setOpen(false)}>
+        Continuer
+      </button>
+    </span>
+  );
+}
+
+/** During the break before a new exercise: the weight to set up and what was done last time. */
+function PrepCard({ prep }: { prep: Prep | null }) {
+  if (!prep) return null;
+  return (
+    <div className={`prep${prep.raise ? ' raise' : ''}`}>
+      {prep.raise ? (
+        <p className="prep-head">Monte la charge</p>
+      ) : (
+        prep.weight !== null && (
+          <p className="prep-head num">
+            Prépare <b>{fmtWeight(prep.weight)}</b>
+          </p>
+        )
+      )}
+      {prep.lastLine && (
+        <p className="prep-last num">
+          Dernière fois : <b>{prep.lastLine}</b>
+        </p>
+      )}
+      {prep.raise && <p className="prep-why">Haut de la fourchette sur toutes les séries.</p>}
+    </div>
+  );
+}
+
+function WarmupView({ lines, firstExercise, prep, onDone }: { lines: string[]; firstExercise: string; prep: Prep | null; onDone: () => void }) {
+  return (
+    <div className="run-body" style={{ gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }}>
+      <div className="run-main">
+        <h1 className="run-ex">Échauffement</h1>
+        <p className="run-set">Deux minutes, sans forcer. Enchaîne sans repos.</p>
+        <ol className="warmup">
+          {lines.map((l, i) => (
+            <li key={i}>{l}</li>
+          ))}
+        </ol>
+        <p className="next-up">
+          Ensuite : <b>{firstExercise}</b>
+        </p>
+        <PrepCard prep={prep} />
+        <div className="run-actions">
+          <button className="big" onClick={onDone}>
+            {lines.length > 0 ? 'Je suis chaud, on attaque' : 'Commencer'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface WorkProps {
+  step: Step;
+  exerciseName: string;
+  mode: 'reps' | 'time';
+  unilateral: boolean;
+  weighted: boolean;
+  lastSets?: { date: string; sets: { reps: number | null; seconds: number | null; weight: number | null }[] };
+  previousInRun: { reps: number | null; seconds: number | null; weight: number | null }[];
+  media: React.ReactNode;
+  now: number;
+  onDone: (r: { reps: number | null; seconds: number | null; weight: number | null }) => void;
+  onSkipExercise: () => void;
+  hasNext: boolean;
+}
+
+function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, previousInRun, media, now, onDone, onSkipExercise, hasNext }: WorkProps) {
+  const lastSame = lastSets?.sets[step.setIndex];
+  const [value, setValue] = useState(() => startValue(step, mode, lastSets));
+  const [weight, setWeight] = useState<number>(
+    // the weight follows what was really lifted: the previous set, otherwise the last session, otherwise the program
+    previousInRun.at(-1)?.weight ?? lastSame?.weight ?? lastSets?.sets.at(-1)?.weight ?? step.weight ?? 0,
+  );
+
+  // timer for timed exercises
+  const [timerStart, setTimerStart] = useState<number | null>(null);
+  const timerDone = useRef(false);
+  const elapsedT = timerStart === null ? 0 : Math.min(value, (now - timerStart) / 1000);
+  const remaining = Math.max(0, value - elapsedT);
+  useEffect(() => {
+    if (timerStart === null || timerDone.current) return;
+    if (remaining <= 0) {
+      timerDone.current = true;
+      finalBeep();
+    }
+  }, [remaining, timerStart]);
+
+  const lastLine = lastSets && lastSets.sets.length > 0 && (
+    <p className="last num">
+      Dernière fois :{' '}
+      <b>
+        {lastSets.sets.map((s) => (mode === 'time' ? `${s.seconds ?? '–'} s` : s.reps ?? '–')).join(' · ')}
+        {lastSets.sets[0].weight ? ` @ ${fmtWeight(lastSets.sets[0].weight)}` : ''}
+      </b>
+    </p>
+  );
+
+  return (
+    <div className="run-body">
+      <div className="run-main">
+        <h1 className="run-ex">{exerciseName}</h1>
+        <p className="run-set num">
+          Série <b>{step.setIndex + 1}</b> sur {step.setCount}
+          {unilateral && ' · chaque côté'}
+          {weighted && step.weight !== null && (
+            <>
+              {' · '}
+              <b>{fmtWeight(step.weight)}</b>
+            </>
+          )}
+        </p>
+
+        <div className="giant-wrap">
+          {mode === 'time' ? (
+            <button
+              className="giant num"
+              style={timerStart !== null && remaining <= 0 ? { color: 'var(--muted)' } : undefined}
+              onClick={() => {
+                if (timerStart === null) {
+                  primeAudio();
+                  timerDone.current = false;
+                  setTimerStart(Date.now());
+                }
+              }}
+              aria-label={timerStart === null ? 'Lancer le chrono' : 'Chrono en cours'}
+            >
+              {fmtClock(timerStart === null ? value : remaining)}
+            </button>
+          ) : (
+            <div className="giant num">{fmtTarget(step, mode)}</div>
+          )}
+          <p className="giant-label">
+            {mode === 'time' ? (timerStart === null ? 'Touche pour lancer le chrono' : remaining <= 0 ? 'Tenu !' : 'Tiens la position') : step.targetMin === null && step.targetMax === null ? 'répétitions, au maximum' : 'répétitions visées'}
+          </p>
+          {lastLine}
+        </div>
+
+        <div className="steppers">
+          {mode === 'time' ? (
+            <Stepper label="Objectif" value={value} step={5} min={5} unit="s" onChange={(v) => { setValue(v); setTimerStart(null); timerDone.current = false; }} />
+          ) : (
+            <Stepper label="Faites" value={value} step={1} min={0} onChange={setValue} />
+          )}
+          {weighted && <Stepper label="Charge" value={weight} step={1} min={0} unit="kg" format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','))} onChange={setWeight} />}
+        </div>
+
+        <div className="run-actions">
+          <button
+            className="big"
+            onClick={() =>
+              onDone({
+                reps: mode === 'reps' ? value : null,
+                seconds: mode === 'time' ? Math.round(timerStart === null ? value : elapsedT) : null,
+                weight: weighted ? weight : null,
+              })
+            }
+          >
+            {hasNext ? 'Terminé' : 'Terminer la séance'}
+          </button>
+        </div>
+        <button className="linkish" onClick={onSkipExercise}>
+          Passer cet exercice
+        </button>
+      </div>
+      {media}
+    </div>
+  );
+}
+
+function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend }: { endsAt: number; now: number; nextLabel: string; prep: Prep | null; onSkip: () => void; onExtend: () => void }) {
+  const total = useRef(Math.max(1, endsAt - now));
+  const remainingMs = endsAt - now;
+  const remaining = Math.ceil(remainingMs / 1000);
+  const over = remainingMs <= 0;
+  const frac = Math.max(0, Math.min(1, remainingMs / Math.max(total.current, endsAt - now)));
+  if (endsAt - now > total.current) total.current = endsAt - now;
+
+  // beeps at 3, 2, 1 then a ring at 0 (once each)
+  const lastBeeped = useRef<number | null>(null);
+  useEffect(() => {
+    if (over) {
+      if (lastBeeped.current !== 0) {
+        lastBeeped.current = 0;
+        finalBeep();
+      }
+      return;
+    }
+    if (remaining <= 3 && lastBeeped.current !== remaining) {
+      lastBeeped.current = remaining;
+      tick();
+    }
+  }, [remaining, over]);
+
+  const R = 46;
+  const C = 2 * Math.PI * R;
+  return (
+    <div className="run-body" style={{ gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }}>
+      <div className="run-main" style={{ alignItems: 'center' }}>
+        <p className={`rest-label${over ? ' over' : ''}`}>
+          {over ? 'C’est reparti' : 'Repos'}
+        </p>
+        <div className={`giant-wrap`}>
+          <div className={`ring${over ? ' over' : ''}`}>
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle className="track" cx="50" cy="50" r={R} />
+              <circle className="fill" cx="50" cy="50" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - frac)} />
+            </svg>
+            <div className="giant num">
+              {over ? `+${fmtClock(-remainingMs / 1000)}` : fmtClock(remaining)}
+            </div>
+          </div>
+          <p className="next-up">
+            Ensuite : <b>{nextLabel}</b>
+          </p>
+          <PrepCard prep={prep} />
+        </div>
+        <div className="run-actions" style={{ width: '100%' }}>
+          <button className="big quiet" onClick={onExtend}>
+            +30 s
+          </button>
+          <button className="big" onClick={onSkip}>
+            {over ? 'Reprendre' : 'Passer le repos'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function Summary({ summary }: { summary: SummaryData }) {
+  const closeSummary = useStore((s) => s.closeSummary);
+  const levelUp = summary.profile.level > summary.previousLevel;
+  return (
+    <div className="run">
+      <div className="run-summary">
+        <p className="kicker">{levelUp ? `Niveau ${summary.profile.level} atteint !` : 'Séance terminée'}</p>
+        <h1>{summary.workoutName}</h1>
+        <div className="xp-gain num">
+          +{summary.xp}
+          <small>XP</small>
+        </div>
+        <LevelBadge profile={summary.profile} wide />
+        <div className="facts num">
+          <span>
+            <b>{summary.setsDone}</b> {summary.setsDone > 1 ? 'séries' : 'série'}
+          </span>
+          <span>
+            <b>{fmtDuration(summary.durationSeconds)}</b>
+          </span>
+          <span>
+            <b>{summary.profile.sessions}</b> {summary.profile.sessions > 1 ? 'séances' : 'séance'} au total
+          </span>
+        </div>
+        {summary.hints.length > 0 && (
+          <ul className="hints">
+            {summary.hints.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        )}
+        <button className="big" onClick={closeSummary}>
+          Retour à l’accueil
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Keeps the tablet screen on during the workout. */
+function useWakeLock() {
+  useEffect(() => {
+    let lock: { release(): Promise<void> } | null = null;
+    let cancelled = false;
+    const request = async () => {
+      try {
+        const wl = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> } }).wakeLock;
+        if (!wl || document.visibilityState !== 'visible') return;
+        const l = await wl.request('screen');
+        if (cancelled) void l.release();
+        else lock = l;
+      } catch {
+        /* not supported or denied */
+      }
+    };
+    void request();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void request();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      void lock?.release();
+    };
+  }, []);
+}

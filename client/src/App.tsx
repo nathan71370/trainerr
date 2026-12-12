@@ -1,0 +1,126 @@
+import { useEffect, useRef, type ReactNode } from 'react';
+import { useStore } from './store';
+import { Home } from './screens/Home';
+import { Run, Summary } from './screens/Run';
+import { History } from './screens/History';
+import { Weekly } from './screens/Weekly';
+import { Stats } from './screens/Stats';
+import { Workouts, WorkoutEdit } from './screens/Workouts';
+import { Exercises, ExerciseEdit } from './screens/Exercises';
+import { Settings } from './screens/Settings';
+import { LevelBadge } from './components/ui';
+
+const TABS = [
+  { key: 'home', label: 'Aujourd’hui' },
+  { key: 'workouts', label: 'Séances' },
+  { key: 'exercises', label: 'Exercices' },
+  { key: 'stats', label: 'Stats' },
+  { key: 'history', label: 'Historique' },
+  { key: 'settings', label: 'Réglages' },
+] as const;
+
+// Menu drawings, 20 px, line only.
+const ICONS: Record<(typeof TABS)[number]['key'], ReactNode> = {
+  home: <><rect x="3" y="4" width="14" height="13" rx="2.5" /><path d="M3 8h14M7 2.5v3M13 2.5v3" /></>,
+  workouts: <path d="M2.5 10h15M5 6v8M15 6v8M2.5 8v4M17.5 8v4" />,
+  exercises: <><circle cx="10" cy="4" r="1.8" /><path d="M10 6.5v5.5M5 8.5h10M10 12l-3 5.5M10 12l3 5.5" /></>,
+  stats: <path d="M3 17h14M5.5 17v-5M10 17V4M14.5 17V8.5" />,
+  history: <><circle cx="10" cy="10" r="7.2" /><path d="M10 5.8V10l2.8 1.8" /></>,
+  settings: <><path d="M3 6h14M3 14h14" /><circle cx="7.5" cy="6" r="2" fill="var(--paper)" /><circle cx="12.5" cy="14" r="2" fill="var(--paper)" /></>,
+};
+const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {ICONS[name]}
+  </svg>
+);
+
+export default function App() {
+  const { boot, error, screen, run, summary, toast, load, go } = useStore();
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // The page itself no longer scrolls (the Inkrr shell does): back to the top on each change of screen.
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [screen]);
+
+  if (summary) return <Summary summary={summary} />;
+  if (run && screen.name === 'run') return <Run />;
+
+  if (!boot) {
+    return (
+      <div className="loading">
+        {error ? (
+          <div className="empty">
+            <p>Impossible de charger les données.</p>
+            <p className="muted">{error}</p>
+            <button className="btn btn-quiet" onClick={() => void load()}>
+              Réessayer
+            </button>
+          </div>
+        ) : (
+          <span className="wordmark">Trainerr</span>
+        )}
+      </div>
+    );
+  }
+
+  const current = screen.name === 'workout' ? 'workouts' : screen.name === 'exercise' ? 'exercises' : screen.name === 'weekly' ? 'stats' : screen.name;
+
+  return (
+    <div className="shell">
+      <nav className="nav" aria-label="Sections">
+        <a
+          className="wordmark"
+          href="/"
+          aria-label="Aujourd’hui"
+          onClick={(e) => {
+            e.preventDefault();
+            go({ name: 'home' });
+          }}
+        >
+          Trainerr
+        </a>
+        <ul>
+          {TABS.map((t) => (
+            <li key={t.key}>
+              <a
+                href="/"
+                aria-current={current === t.key ? 'page' : undefined}
+                onClick={(e) => {
+                  e.preventDefault();
+                  go({ name: t.key });
+                }}
+              >
+                <Icon name={t.key} />
+                <span>{t.label}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        <LevelBadge profile={boot.profile} className="nav-level" />
+      </nav>
+      <main className="main" ref={main}>
+        <div className="screen">
+          {screen.name === 'home' && <Home />}
+          {screen.name === 'history' && <History />}
+          {screen.name === 'stats' && <Stats />}
+          {screen.name === 'weekly' && <Weekly />}
+          {screen.name === 'workouts' && <Workouts />}
+          {screen.name === 'workout' && <WorkoutEdit id={screen.id} />}
+          {screen.name === 'exercise' && <ExerciseEdit id={screen.id} />}
+          {screen.name === 'exercises' && <Exercises />}
+          {screen.name === 'settings' && <Settings />}
+        </div>
+      </main>
+      {toast && (
+        <div className={`toast${toast.error ? ' err' : ''}`} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,44 @@
+# Trainerr behind Traefik: no published port, Traefik routes the hostname to the container.
+#
+#   TRAINERR_HOST=trainerr.example.com docker compose -f compose.traefik.yaml up -d
+#
+# Trainerr has NO authentication: route it only on a private entrypoint (VPN, LAN) or add
+# an authentication middleware in front of it. Never expose it on the Internet as is.
+#
+# Settings (in a .env file next to this one, or in the environment):
+#   TRAINERR_HOST        required, the hostname to serve
+#   MCP_TOKEN            Bearer token of the read-only MCP server (unset = MCP disabled)
+#   TRAEFIK_NETWORK      Traefik's external Docker network (default: traefik)
+#   TRAEFIK_ENTRYPOINT   HTTPS entrypoint (default: websecure)
+name: trainerr
+
+services:
+  trainerr:
+    image: ghcr.io/nathan71370/trainerr:latest
+    container_name: trainerr
+    restart: unless-stopped
+    environment:
+      # Bearer token of the MCP server (/mcp, read-only). Unset = MCP disabled (503).
+      MCP_TOKEN: ${MCP_TOKEN:-}
+    volumes:
+      # database (trainerr.db), uploaded photos (media/) and the Garmin token (garmin/)
+      - trainerr-data:/data
+    networks:
+      - traefik
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=${TRAEFIK_NETWORK:-traefik}"
+      - "traefik.http.routers.trainerr.rule=Host(`${TRAINERR_HOST:?Set TRAINERR_HOST, the hostname for Trainerr}`)"
+      - "traefik.http.routers.trainerr.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.trainerr.tls=true"
+      # If your Traefik gets its certificates from a resolver (Let's Encrypt…), uncomment and name it:
+      # - "traefik.http.routers.trainerr.tls.certresolver=letsencrypt"
+      - "traefik.http.services.trainerr.loadbalancer.server.port=3000"
+
+volumes:
+  trainerr-data:
+
+networks:
+  traefik:
+    external: true
+    name: "${TRAEFIK_NETWORK:-traefik}"

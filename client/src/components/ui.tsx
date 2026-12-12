@@ -1,0 +1,136 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { createTheme } from '@azrodorza/inkrr';
+import { ThemeToggle } from '@azrodorza/inkrr/react';
+import type { Exercise, Profile } from '../types';
+import { ExerciseAnim } from '../anim/ExerciseAnim';
+
+/** Light / dark, kept on the device under "trainerr-theme" (same name as the boot script in vite.config.ts). */
+const theme = createTheme('trainerr');
+
+/** Screen header: title, optional line under it, optional actions, then the round light/dark button. */
+export function Top({ title, sub, eyebrow, children }: { title: ReactNode; sub?: ReactNode; eyebrow?: boolean; children?: ReactNode }) {
+  return (
+    <header className={`top${eyebrow ? ' top-eyebrow' : ''}`}>
+      <div className="top-title">
+        {eyebrow ? <p className="today-date">{title}</p> : <h1>{title}</h1>}
+        {sub && <p className="muted num">{sub}</p>}
+      </div>
+      {children && <div className="top-actions">{children}</div>}
+      <div className="top-tools">
+        <ThemeToggle theme={theme} lang="fr" />
+      </div>
+    </header>
+  );
+}
+
+export function LevelBadge({ profile, wide, className }: { profile: Profile; wide?: boolean; className?: string }) {
+  const pct = Math.min(100, Math.round((profile.levelXp / profile.levelNeeded) * 100));
+  return (
+    <div className={`level${wide ? ' wide' : ''}${className ? ` ${className}` : ''}`} aria-label={`Niveau ${profile.level}, ${profile.levelXp} XP sur ${profile.levelNeeded}`}>
+      <span className="sticker">Niv. {profile.level}</span>
+      <span className="bar">
+        <i style={{ width: `${pct}%` }} />
+      </span>
+      <small className="num">
+        {profile.levelXp} / {profile.levelNeeded} XP
+      </small>
+    </div>
+  );
+}
+
+export function Media({ exercise, showNotes }: { exercise: Exercise; showNotes?: boolean }) {
+  const visual = exercise.media ? <img src={exercise.media} alt={exercise.name} /> : exercise.anim ? <ExerciseAnim slug={exercise.anim} title={exercise.name} /> : null;
+  return (
+    <div className="media">
+      {visual ? (
+        <div className="visual">{visual}</div>
+      ) : (
+        <div className="placeholder">
+          <b>{exercise.muscles || exercise.name}</b>
+          {exercise.notes ? <span>{exercise.notes}</span> : <span className="muted">Ajoute une photo, un gif ou une silhouette dans Exercices.</span>}
+        </div>
+      )}
+      {visual && showNotes && exercise.notes && <p className="notes">{exercise.notes}</p>}
+    </div>
+  );
+}
+
+export function Stepper({
+  label,
+  value,
+  onChange,
+  step = 1,
+  min = 0,
+  unit,
+  format,
+}: {
+  label: string;
+  value: number;
+  onChange: (v: number) => void;
+  step?: number;
+  min?: number;
+  unit?: string;
+  format?: (v: number) => string;
+}) {
+  const round = (v: number) => Math.round(v * 100) / 100;
+  return (
+    <div className="stepper">
+      <span className="lbl">{label}</span>
+      <button type="button" aria-label={`${label} : moins`} onClick={() => onChange(Math.max(min, round(value - step)))}>
+        −
+      </button>
+      <span className="val num">
+        {format ? format(value) : value}
+        {unit && <small>{unit}</small>}
+      </span>
+      <button type="button" aria-label={`${label} : plus`} onClick={() => onChange(round(value + step))}>
+        +
+      </button>
+    </div>
+  );
+}
+
+export function Toggle({ label, value, onChange }: { label: ReactNode; value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" className="toggle" aria-pressed={value} onClick={() => onChange(!value)}>
+      <i />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label>
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+/** Two-step confirmation button (no native dialog on the tablet). */
+export function Confirm({ label, confirmLabel, onConfirm, className = 'btn btn-quiet danger' }: { label: string; confirmLabel: string; onConfirm: () => void; className?: string }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = window.setTimeout(() => setArmed(false), 3500);
+    return () => window.clearTimeout(t);
+  }, [armed]);
+  return (
+    <button type="button" className={className} onClick={() => (armed ? onConfirm() : setArmed(true))}>
+      {armed ? confirmLabel : label}
+    </button>
+  );
+}
+
+/** Clock that updates every 200 ms while `active`. */
+export function useNow(active: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
