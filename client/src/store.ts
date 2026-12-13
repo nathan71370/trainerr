@@ -82,6 +82,9 @@ function persistRun(run: RunState | null): void {
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'erreur inconnue');
 
+/** True while a finished session is being sent: a second tap on the last set must not send it twice. */
+let finishing = false;
+
 export const useStore = create<State>((set, get) => ({
   boot: null,
   error: null,
@@ -177,6 +180,9 @@ export const useStore = create<State>((set, get) => ({
       get().notify('Séance abandonnée, rien à enregistrer.');
       return;
     }
+    // one save at a time: the run stays on screen until the server has answered
+    if (finishing) return;
+    finishing = true;
     const finishedAt = Date.now();
     try {
       const res = await api.finishSession({ workoutId: run.workoutId, date: localDate(), startedAt: run.startedAt, finishedAt, sets: run.log });
@@ -194,6 +200,8 @@ export const useStore = create<State>((set, get) => ({
       await get().load();
     } catch (e) {
       get().notify(`Enregistrement impossible : ${msg(e)}`, true);
+    } finally {
+      finishing = false;
     }
   },
   closeSummary() {

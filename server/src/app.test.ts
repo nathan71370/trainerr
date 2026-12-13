@@ -456,6 +456,29 @@ test('deleting a session from the history removes its XP', async () => {
   cleanup();
 });
 
+test('the same session sent twice is saved once', async () => {
+  const { json, cleanup } = setup();
+  const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
+  const b = boot.workouts[1];
+  const send = (finishedAt: number) =>
+    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date: '2026-11-06', startedAt: 1000, finishedAt, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps: 5 }] }) });
+  const first = await send(2000);
+  assert.equal(first.status, 201);
+  // a double tap or a retry after a lost answer: same start, a slightly later end
+  const again = await send(3000);
+  assert.equal(again.status, 200);
+  assert.equal(again.body.id, first.body.id);
+  assert.equal(again.body.xp, first.body.xp);
+  assert.equal(again.body.profile.totalXp, first.body.profile.totalXp);
+  const after = (await json('/api/bootstrap?date=2026-11-06')).body;
+  assert.equal(after.recentSessions.length, 1);
+  // another session started at another time is still saved
+  const other = await json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date: '2026-11-06', startedAt: 5000, finishedAt: 6000, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps: 5 }] }) });
+  assert.equal(other.status, 201);
+  assert.notEqual(other.body.id, first.body.id);
+  cleanup();
+});
+
 test('the seeded workouts A/B have a short warm-up that can be edited and removed', async () => {
   const { json, cleanup } = setup();
   const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
@@ -553,8 +576,11 @@ test('the weekly review compares the requested week with the previous one', asyn
   const b = boot.workouts[1];
   const dips = b.items[0].exerciseId;
   const press = b.items[1].exerciseId;
-  const send = (date: string, sets: unknown[]) =>
-    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date, startedAt: 0, finishedAt: 1_500_000, sets }) });
+  // each session starts at its own time, as real ones do (25 minutes long)
+  const send = (date: string, sets: unknown[]) => {
+    const startedAt = Date.parse(`${date}T18:00:00Z`);
+    return json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date, startedAt, finishedAt: startedAt + 1_500_000, sets }) });
+  };
   await send('2026-10-27', [{ exerciseId: dips, setIndex: 0, reps: 6 }, { exerciseId: press, setIndex: 0, reps: 10, weight: 12 }]);
   await send('2026-11-03', [{ exerciseId: dips, setIndex: 0, reps: 8 }, { exerciseId: dips, setIndex: 1, reps: 7 }, { exerciseId: press, setIndex: 0, reps: 8, weight: 12 }]);
 
@@ -584,8 +610,11 @@ test('stats over a period: defaults, everything, and invalid dates', async () =>
   const b = boot.workouts[1];
   const dips = b.items[0].exerciseId;
   const press = b.items[1].exerciseId;
-  const send = (date: string, sets: unknown[]) =>
-    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date, startedAt: 0, finishedAt: 1_500_000, sets }) });
+  // each session starts at its own time, as real ones do (25 minutes long)
+  const send = (date: string, sets: unknown[]) => {
+    const startedAt = Date.parse(`${date}T18:00:00Z`);
+    return json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date, startedAt, finishedAt: startedAt + 1_500_000, sets }) });
+  };
   await send('2026-10-20', [{ exerciseId: dips, setIndex: 0, reps: 6 }, { exerciseId: press, setIndex: 0, reps: 10, weight: 12 }]);
   await send('2026-11-03', [{ exerciseId: dips, setIndex: 0, reps: 8 }, { exerciseId: dips, setIndex: 1, reps: 7 }, { exerciseId: press, setIndex: 0, reps: 8, weight: 12 }]);
 

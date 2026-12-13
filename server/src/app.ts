@@ -411,6 +411,11 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
         doneAt: isNum(s.doneAt) && s.doneAt > 0 ? Math.round(s.doneAt) : null,
       });
     }
+    // a double tap or a retry after a lost answer sends the same session again: it is saved once
+    if (isNum(b.startedAt)) {
+      const same = db.prepare('SELECT id, xp FROM sessions WHERE workout_id = ? AND started_at = ?').get(w.id, startedAt) as { id: number; xp: number } | undefined;
+      if (same) return c.json({ id: same.id, xp: same.xp, profile: profileJson() }, 200);
+    }
     const xp = sessionXp({ setsDone: sets.length });
     db.prepare('BEGIN').run();
     let id: number;
