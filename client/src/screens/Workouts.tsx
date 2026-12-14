@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { selectWorkout, useStore } from '../store';
 import { fmtSpec, fmtWeight, plural } from '../format';
 import { Confirm, Field, Top } from '../components/ui';
 import type { ItemInput } from '../api';
 import { WEEKDAYS_SHORT } from '../types';
+import type { LibraryFilter } from '../library';
+import { ExerciseFilter, LibraryResults, initialFilter } from '../components/ExerciseFilter';
 
 export function Workouts() {
   const boot = useStore((s) => s.boot)!;
@@ -52,8 +54,17 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     items: (workout?.items ?? []).map((it, i) => ({ key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: it.targetMin, targetMax: it.targetMax, weight: it.weight })),
   }));
   const [picking, setPicking] = useState(false);
+  const profile = boot.settings.equipment;
+  // the group and the switch stay between two picks of the same edit (several chest exercises in a row), the search is cleared
+  const [filter, setFilter] = useState<LibraryFilter>(() => initialFilter(profile));
+  const pickerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // bring the picker to the top of the screen: search and chips first, results under them
+    if (picking) pickerRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [picking]);
   const [saving, setSaving] = useState(false);
   const byId = new Map(boot.exercises.map((e) => [e.id, e]));
+  const inWorkout = new Set(draft.items.map((it) => it.exerciseId));
 
   const update = (key: number, patch: Partial<ItemInput>) => setDraft((d) => ({ ...d, items: d.items.map((it) => (it.key === key ? { ...it, ...patch } : it)) }));
   const move = (key: number, dir: -1 | 1) =>
@@ -191,24 +202,28 @@ export function WorkoutEdit({ id }: { id: number | null }) {
         </ul>
 
         {picking ? (
-          <div>
+          <div className="library picking" ref={pickerRef}>
             <div className="row between">
               <span className="muted">Choisis un exercice</span>
               <button className="btn btn-quiet btn-sm" onClick={() => setPicking(false)}>
                 Fermer
               </button>
             </div>
-            <div className="picker">
-              {boot.exercises.map((ex) => (
-                <button key={ex.id} onClick={() => add(ex.id)}>
-                  {ex.name}
-                  <small>{ex.muscles}</small>
-                </button>
-              ))}
-              <button className="new" onClick={() => go({ name: 'exercise', id: null })}>
-                + Créer un nouvel exercice
-              </button>
-            </div>
+            <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} />
+            <LibraryResults
+              all={boot.exercises}
+              filter={filter}
+              onChange={setFilter}
+              profile={profile}
+              onPick={(ex) => {
+                add(ex.id);
+                setFilter((f) => ({ ...f, query: '' }));
+              }}
+              aside={(ex) => (inWorkout.has(ex.id) ? <small className="muted">Déjà dans la séance</small> : null)}
+            />
+            <button className="btn btn-quiet lib-new" onClick={() => go({ name: 'exercise', id: null })}>
+              + Créer un nouvel exercice
+            </button>
           </div>
         ) : (
           <button className="btn btn-quiet" onClick={() => setPicking(true)}>

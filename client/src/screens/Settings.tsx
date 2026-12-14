@@ -5,6 +5,7 @@ import { fmtShortDate } from '../format';
 import { WEEKDAYS, type McpToken } from '../types';
 import { GarminSection } from './GarminSection';
 import { Confirm, Top } from '../components/ui';
+import { EquipmentChoice } from '../components/EquipmentChoice';
 
 const REST_CHOICES = [60, 90, 120, 150, 180];
 
@@ -59,6 +60,12 @@ export function Settings() {
               </label>
             ))}
           </div>
+        </section>
+
+        <section className="surface-block">
+          <h3>Matériel</h3>
+          <EquipmentChoice />
+          <p className="muted hint">Les listes d’exercices montrent d’abord ce que tu peux faire avec. Tes séances ne changent pas.</p>
         </section>
 
         <GarminSection />

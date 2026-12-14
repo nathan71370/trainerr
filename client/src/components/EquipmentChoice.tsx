@@ -1,0 +1,61 @@
+import { useRef, useState } from 'react';
+import { useStore } from '../store';
+import { EQUIPMENT_LABELS } from '../library';
+import { EQUIPMENT, type Equipment, type EquipmentProfile } from '../types';
+
+const TAGS = EQUIPMENT.filter((t) => t !== 'bodyweight');
+
+/** Gym (everything, nothing to tick) or home (tick what you own; bodyweight always counts). Saved at each change. */
+export function EquipmentChoice() {
+  const saved = useStore((s) => s.boot!.settings.equipment);
+  const { setEquipment, notify } = useStore();
+  // local copy so quick taps do not wait for the reload of each save
+  const [profile, setProfile] = useState<EquipmentProfile | null>(saved);
+  // one save at a time, in tap order, so the last tap is the one that stays
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const home = profile?.mode === 'home' ? profile.items : null;
+
+  const save = (next: EquipmentProfile) => {
+    setProfile(next);
+    queue.current = queue.current.then(() => setEquipment(next)).catch((e) => notify(e instanceof Error ? e.message : 'erreur', true));
+  };
+  const toggle = (tag: Equipment) => {
+    if (!home) return;
+    const items = home.includes(tag) ? home.filter((t) => t !== tag) : EQUIPMENT.filter((t) => t === tag || home.includes(t));
+    save({ mode: 'home', items });
+  };
+
+  return (
+    <div className="equip">
+      <div className="equip-modes">
+        <button type="button" className="equip-mode" aria-pressed={profile?.mode === 'gym'} onClick={() => profile?.mode !== 'gym' && save({ mode: 'gym' })}>
+          <b>Salle de sport</b>
+          <span>Tout le matériel d’une salle, rien à cocher.</span>
+        </button>
+        <button type="button" className="equip-mode" aria-pressed={home !== null} onClick={() => home === null && save({ mode: 'home', items: [] })}>
+          <b>À la maison</b>
+          <span>Coche ce que tu as.</span>
+        </button>
+      </div>
+      {home && (
+        <ul className="equip-list" aria-label="Ton matériel">
+          <li>
+            <span className="equip-item" aria-disabled="true">
+              <i aria-hidden="true" className="on" />
+              <span>{EQUIPMENT_LABELS.bodyweight}</span>
+              <small className="muted">toujours inclus</small>
+            </span>
+          </li>
+          {TAGS.map((t) => (
+            <li key={t}>
+              <button type="button" className="equip-item" aria-pressed={home.includes(t)} onClick={() => toggle(t)}>
+                <i aria-hidden="true" />
+                <span>{EQUIPMENT_LABELS[t]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

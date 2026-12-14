@@ -3,6 +3,8 @@ import { EQUIPMENT as SERVER_EQUIPMENT, MUSCLE_GROUPS as SERVER_GROUPS } from '.
 import { KNOWN_ANIMS } from '../../server/src/catalog/anims.ts';
 import { EQUIPMENT, MUSCLE_GROUPS } from './types';
 import { ANIM_LIST } from './anim/catalog';
+import { EQUIPMENT_LABELS, GROUP_LABELS, filterExercises, type LibraryFilter } from './library';
+import type { Equipment, Exercise, MuscleGroup } from './types';
 
 describe('exercise library', () => {
   test('the client and the server share the same muscle groups and equipment tags', () => {
@@ -12,5 +14,54 @@ describe('exercise library', () => {
 
   test('the server knows exactly the figures of the client', () => {
     expect([...KNOWN_ANIMS]).toEqual(ANIM_LIST.map((a) => a.slug));
+  });
+});
+
+const ex = (id: number, name: string, group: MuscleGroup | null, equipment: Equipment[] = []): Exercise => ({
+  id, name, muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null,
+  builtin: group !== null, slug: group ? `s${id}` : null, group, equipment,
+});
+const ALL: Exercise[] = [
+  ex(1, 'Squat barre', 'quadriceps', ['barbell']),
+  ex(2, 'Développé couché', 'chest', ['barbell', 'bench']),
+  ex(3, 'Développé couché aux haltères', 'chest', ['dumbbells', 'bench']),
+  ex(4, 'Pompes', 'chest', ['bodyweight']),
+  ex(5, 'Mon gainage maison', null),
+  ex(6, 'Rowing haltère', 'back', ['dumbbells', 'bench']),
+  ex(7, 'Tractions', 'back', ['pull-up-bar']),
+  ex(8, 'Abdos express', null),
+];
+const F = (f: Partial<LibraryFilter>): LibraryFilter => ({ query: '', group: null, mineOnly: false, ...f });
+const ids = (list: Exercise[]) => list.map((e) => e.id);
+
+describe('filterExercises', () => {
+  test('the query ignores case and accents', () => {
+    expect(ids(filterExercises(ALL, F({ query: 'developpe' }), null))).toEqual([2, 3]);
+    expect(ids(filterExercises(ALL, F({ query: 'DÉVELOPPÉ' }), null))).toEqual([2, 3]);
+  });
+  test('every word of the query must match, in any order', () => {
+    expect(ids(filterExercises(ALL, F({ query: 'haltères couché' }), null))).toEqual([3]);
+    expect(ids(filterExercises(ALL, F({ query: '  couche   developpe ' }), null))).toEqual([2, 3]);
+  });
+  test('a group keeps that group only and drops personal exercises', () => {
+    expect(ids(filterExercises(ALL, F({ group: 'back' }), null))).toEqual([6, 7]);
+  });
+  test('mineOnly with a home profile keeps what can be done, bodyweight and personal ones included', () => {
+    const home = { mode: 'home' as const, items: ['dumbbells', 'bench'] as Equipment[] };
+    expect(ids(filterExercises(ALL, F({ mineOnly: true }), home))).toEqual([8, 5, 3, 4, 6]);
+    expect(ids(filterExercises(ALL, F({ mineOnly: true }), { mode: 'home', items: [] }))).toEqual([8, 5, 4]);
+    expect(filterExercises(ALL, F({ mineOnly: true }), null)).toHaveLength(ALL.length);
+  });
+  test('personal exercises first, then the catalogue by group order then name', () => {
+    expect(ids(filterExercises(ALL, F({}), null))).toEqual([8, 5, 2, 3, 4, 6, 7, 1]);
+  });
+});
+
+describe('labels', () => {
+  test('every muscle group and equipment tag has a French label', () => {
+    for (const g of MUSCLE_GROUPS) expect(GROUP_LABELS[g]).toMatch(/\S/);
+    for (const t of EQUIPMENT) expect(EQUIPMENT_LABELS[t]).toMatch(/\S/);
+    expect(GROUP_LABELS['full-body']).toBe('Corps entier');
+    expect(EQUIPMENT_LABELS['ez-bar']).toBe('Barre EZ');
   });
 });

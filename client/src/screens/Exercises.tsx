@@ -1,13 +1,29 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { selectExercise, useStore } from '../store';
 import { Confirm, Field, Media, Toggle, Top } from '../components/ui';
 import type { Exercise, Mode } from '../types';
 import { ANIM_LIST } from '../anim/catalog';
 import { ExerciseAnim } from '../anim/ExerciseAnim';
+import { EquipmentChoice } from '../components/EquipmentChoice';
+import { ExerciseFilter, LibraryResults, initialFilter } from '../components/ExerciseFilter';
+import { EQUIPMENT_LABELS, GROUP_LABELS, type LibraryFilter } from '../library';
 
 export function Exercises() {
   const boot = useStore((s) => s.boot)!;
   const go = useStore((s) => s.go);
+  const profile = boot.settings.equipment;
+  const [filter, setFilter] = useState<LibraryFilter>(() => initialFilter(profile));
+  // the card stays for the whole visit once shown, so ticking "À la maison" does not make it vanish
+  const [asking, setAsking] = useState(profile === null);
+  const hadProfile = useRef(profile !== null);
+  useEffect(() => {
+    // first choice made in the card: "Mon matériel" turns on, as it would on the next visit
+    if (profile !== null && !hadProfile.current) {
+      hadProfile.current = true;
+      setFilter((f) => ({ ...f, mineOnly: true }));
+    }
+  }, [profile]);
+
   return (
     <>
       <Top title="Exercices">
@@ -15,28 +31,20 @@ export function Exercises() {
           Nouvel exercice
         </button>
       </Top>
-      <div className="cards">
-        {boot.exercises.map((ex) => (
-          <button key={ex.id} className="card" onClick={() => go({ name: 'exercise', id: ex.id })}>
-            {ex.media ? (
-              <img className="thumb" src={ex.media} alt="" />
-            ) : ex.anim ? (
-              <div className="thumb">
-                <ExerciseAnim slug={ex.anim} title={ex.name} />
-              </div>
-            ) : null}
-            <h3>{ex.name}</h3>
-            <span className="meta">
-              {ex.muscles || 'Muscles non renseignés'}
-              {ex.mode === 'time' ? ' · au temps' : ''}
-              {ex.weighted ? ' · avec charge' : ''}
-              {ex.unilateral ? ' · par côté' : ''}
-            </span>
-          </button>
-        ))}
-        <button className="card add" onClick={() => go({ name: 'exercise', id: null })}>
-          + Ajouter un exercice
-        </button>
+      {asking && (
+        <section className="surface-block equip-card">
+          <h3>Dis-nous ce que tu as, on te montre ce qui te va.</h3>
+          <EquipmentChoice />
+          {profile !== null && (
+            <button type="button" className="btn equip-done" onClick={() => setAsking(false)}>
+              C’est bon
+            </button>
+          )}
+        </section>
+      )}
+      <div className="library">
+        <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} />
+        <LibraryResults all={boot.exercises} filter={filter} onChange={setFilter} profile={profile} onPick={(ex) => go({ name: 'exercise', id: ex.id })} />
       </div>
     </>
   );
@@ -57,6 +65,14 @@ function CatalogueSheet({ exercise }: { exercise: Exercise }) {
       <Top title={exercise.name}>
         <p className="muted small">Exercice du catalogue</p>
       </Top>
+      <ul className="tags" aria-label="Groupe et matériel">
+        {exercise.group && <li className="pill">{GROUP_LABELS[exercise.group]}</li>}
+        {exercise.equipment.map((t) => (
+          <li key={t} className="pill">
+            {EQUIPMENT_LABELS[t]}
+          </li>
+        ))}
+      </ul>
       <div className="form catalogue">
         <div className="group">
           <span>Muscles travaillés</span>
