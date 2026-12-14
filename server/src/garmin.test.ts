@@ -1,26 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityName, buildActivity, buildExerciseSets, garminExercise, localStart, type SyncSet } from './garmin.ts';
+import { BY_ANIM, activityName, buildActivity, buildExerciseSets, garminExercise, localStart, type SyncSet } from './garmin.ts';
 import { SEED_EXERCISES } from './seed.ts';
+import { openDb } from './db.ts';
+import { LEGACY_ENTRIES } from './catalog/entries/legacy.ts';
 
-const set = (over: Partial<SyncSet>): SyncSet => ({ exerciseName: 'Dips', anim: 'dip', reps: 10, seconds: null, weight: null, doneAt: null, ...over });
+const set = (over: Partial<SyncSet>): SyncSet => ({ exerciseName: 'Dips', anim: 'dip', garminCategory: null, garminName: null, reps: 10, seconds: null, weight: null, doneAt: null, ...over });
 
 test('every exercise of the program has its equivalent in the Garmin catalogue', () => {
   for (const e of SEED_EXERCISES) {
-    const g = garminExercise(e.anim, e.name);
+    const g = garminExercise({ garminCategory: null, garminName: null, anim: e.anim, name: e.name });
     assert.notEqual(g.category, 'TOTAL_BODY', `${e.name} sans équivalent`);
     assert.match(g.category, /^[A-Z_]+$/);
   }
-  assert.deepEqual(garminExercise('pullup', 'Tractions'), { category: 'PULL_UP', name: 'PULL_UP' });
-  assert.deepEqual(garminExercise('ab-wheel', 'Roue abdominale'), { category: 'CORE', name: 'KNEELING_AB_WHEEL' });
-  assert.deepEqual(garminExercise('long-plank', 'Gainage long levier'), { category: 'PLANK', name: 'EXTENDED_PLANK' });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: 'pullup', name: 'Tractions' }), { category: 'PULL_UP', name: 'PULL_UP' });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: 'ab-wheel', name: 'Roue abdominale' }), { category: 'CORE', name: 'KNEELING_AB_WHEEL' });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: 'long-plank', name: 'Gainage long levier' }), { category: 'PLANK', name: 'EXTENDED_PLANK' });
 });
 
 test('a deleted exercise is found by its name, an unknown one goes to the generic category without a name', () => {
-  assert.deepEqual(garminExercise(null, 'Curl marteau'), { category: 'CURL', name: 'DUMBBELL_HAMMER_CURL' });
-  assert.deepEqual(garminExercise(null, 'Rowing haltère à un bras'), { category: 'ROW', name: 'ONE_ARM_BENT_OVER_ROW' });
-  assert.deepEqual(garminExercise(null, 'Tirage élastique maison'), { category: 'TOTAL_BODY', name: null });
-  assert.deepEqual(garminExercise('silhouette-inconnue', 'Truc'), { category: 'TOTAL_BODY', name: null });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: null, name: 'Curl marteau' }), { category: 'CURL', name: 'DUMBBELL_HAMMER_CURL' });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: null, name: 'Rowing haltère à un bras' }), { category: 'ROW', name: 'ONE_ARM_BENT_OVER_ROW' });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: null, name: 'Tirage élastique maison' }), { category: 'TOTAL_BODY', name: null });
+  assert.deepEqual(garminExercise({ garminCategory: null, garminName: null, anim: 'silhouette-inconnue', name: 'Truc' }), { category: 'TOTAL_BODY', name: null });
 });
 
 test('the start time is given in local time, summer and winter alike', () => {
@@ -108,4 +110,39 @@ test('inconsistent timestamps fall back to the even spread', () => {
   const { exerciseSets } = buildExerciseSets(session, [set({ doneAt: start + 200_000 }), set({ doneAt: start + 100_000 })]);
   const active = exerciseSets.filter((s) => s.setType === 'ACTIVE');
   assert.equal(Date.parse(`${active[1].startTime.slice(0, 19)}Z`) + active[1].duration * 1000, start + 300_000);
+});
+
+const none = { garminCategory: null, garminName: null };
+
+test('a catalogue label wins over the figure', () => {
+  assert.deepEqual(garminExercise({ garminCategory: 'BENCH_PRESS', garminName: null, anim: 'incline-press', name: 'Développé couché' }), { category: 'BENCH_PRESS', name: null });
+  assert.deepEqual(garminExercise({ garminCategory: 'CURL', garminName: 'DUMBBELL_HAMMER_CURL', anim: 'pullup', name: 'X' }), { category: 'CURL', name: 'DUMBBELL_HAMMER_CURL' });
+});
+
+test('a personal exercise with a figure keeps today\'s label', () => {
+  assert.deepEqual(garminExercise({ ...none, anim: 'dip', name: 'Mes dips' }), { category: 'TRICEPS_EXTENSION', name: 'BODY_WEIGHT_DIP' });
+});
+
+test('no label and no figure is TOTAL_BODY', () => {
+  assert.deepEqual(garminExercise({ ...none, anim: null, name: 'Inconnu' }), { category: 'TOTAL_BODY', name: null });
+});
+
+test('the 24 legacy entries give exactly the label they gave before', () => {
+  assert.equal(LEGACY_ENTRIES.length, 24);
+  for (const e of LEGACY_ENTRIES) {
+    const before = BY_ANIM[e.anim ?? ''];
+    assert.ok(before, e.name);
+    const [garminCategory, garminName] = e.garmin ?? [null, null];
+    assert.deepEqual(garminExercise({ garminCategory, garminName, anim: e.anim, name: e.name }), { category: before[0], name: before[1] }, e.name);
+  }
+});
+
+test('a migrated database row of each legacy entry gives the same label as before', () => {
+  const db = openDb(':memory:');
+  for (const e of LEGACY_ENTRIES) {
+    const row = db.prepare('SELECT garmin_category, garmin_name, anim, name FROM exercises WHERE slug = ?').get(e.slug) as { garmin_category: string | null; garmin_name: string | null; anim: string | null; name: string } | undefined;
+    assert.ok(row, `${e.name}: row found by slug`);
+    const before = BY_ANIM[e.anim ?? ''];
+    assert.deepEqual(garminExercise({ garminCategory: row.garmin_category, garminName: row.garmin_name, anim: row.anim, name: row.name }), { category: before[0], name: before[1] }, e.name);
+  }
 });

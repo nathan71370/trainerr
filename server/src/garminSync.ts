@@ -66,7 +66,7 @@ export function createGarminSync({ db, bridge, userId, timeZone = process.env.TR
       WHERE s.user_id = ? AND (s.garmin_activity_id IS NULL OR s.garmin_sets_ok = 0)
       ORDER BY s.started_at, s.id`),
     sets: db.prepare(`
-      SELECT ss.exercise_name, e.anim, ss.reps, ss.seconds, ss.weight, ss.done_at
+      SELECT ss.exercise_name, e.anim, e.garmin_category, e.garmin_name, ss.reps, ss.seconds, ss.weight, ss.done_at
       FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id
       WHERE ss.session_id = ? ORDER BY ss.id`),
     link: db.prepare('UPDATE sessions SET garmin_activity_id = ?, garmin_error = NULL WHERE id = ? AND user_id = ?'),
@@ -173,8 +173,8 @@ export function createGarminSync({ db, bridge, userId, timeZone = process.env.TR
           // the link is written right away: whatever happens next, this session will not be recreated
           q.link.run(activityId, row.id, userId);
         }
-        const sets = (q.sets.all(row.id) as unknown as { exercise_name: string; anim: string | null; reps: number | null; seconds: number | null; weight: number | null; done_at: number | null }[]).map(
-          (r): SyncSet => ({ exerciseName: r.exercise_name, anim: r.anim, reps: r.reps, seconds: r.seconds, weight: r.weight, doneAt: r.done_at }),
+        const sets = (q.sets.all(row.id) as unknown as { exercise_name: string; anim: string | null; garmin_category: string | null; garmin_name: string | null; reps: number | null; seconds: number | null; weight: number | null; done_at: number | null }[]).map(
+          (r): SyncSet => ({ exerciseName: r.exercise_name, anim: r.anim, garminCategory: r.garmin_category, garminName: r.garmin_name, reps: r.reps, seconds: r.seconds, weight: r.weight, doneAt: r.done_at }),
         );
         const payload = buildExerciseSets(s, sets);
         const sent = await session.send({ cmd: 'sets', activityId, payload });

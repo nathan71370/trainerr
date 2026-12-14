@@ -43,8 +43,21 @@ export const BY_ANIM: Record<string, [string, string]> = {
 /** Exercises deleted since: the history only keeps their name. */
 const ANIM_BY_NAME = new Map<string, string>([...SEED_EXERCISES.map((e) => [e.name, e.anim] as [string, string]), ['Rowing haltère à un bras', 'row']]);
 
-export function garminExercise(anim: string | null, name: string): GarminExercise {
-  const hit = BY_ANIM[anim ?? ''] ?? BY_ANIM[ANIM_BY_NAME.get(name) ?? ''];
+export interface ExerciseLabelSource {
+  /** Garmin pair stored on the exercise row (catalogue entries); null for personal exercises */
+  garminCategory: string | null;
+  garminName: string | null;
+  anim: string | null;
+  name: string;
+}
+
+/**
+ * Label of an exercise: the catalogue's own pair when the row has one; otherwise the figure,
+ * then the name of a deleted built-in exercise (personal and deleted exercises keep this rule).
+ */
+export function garminExercise(ex: ExerciseLabelSource): GarminExercise {
+  if (ex.garminCategory) return { category: ex.garminCategory, name: ex.garminName };
+  const hit = BY_ANIM[ex.anim ?? ''] ?? BY_ANIM[ANIM_BY_NAME.get(ex.name) ?? ''];
   // Garmin refuses an unknown category; a null name under a valid category is accepted.
   return hit ? { category: hit[0], name: hit[1] } : { category: 'TOTAL_BODY', name: null };
 }
@@ -60,6 +73,8 @@ export interface SyncSession {
 export interface SyncSet {
   exerciseName: string;
   anim: string | null;
+  garminCategory: string | null;
+  garminName: string | null;
   reps: number | null;
   seconds: number | null;
   weight: number | null;
@@ -134,7 +149,7 @@ export function buildExerciseSets(session: SyncSession, sets: SyncSet[]): { exer
     if (i > 0 && start > cursor) {
       out.push({ exercises: [], duration: Math.round((start - cursor) / 1000), setType: 'REST', startTime: gmt(cursor), wktStepIndex: step, messageIndex: out.length });
     }
-    const ex = garminExercise(s.anim, s.exerciseName);
+    const ex = garminExercise({ garminCategory: s.garminCategory, garminName: s.garminName, anim: s.anim, name: s.exerciseName });
     out.push({
       // non-zero probability: at 0, Garmin Connect shows "Unknown"
       exercises: [{ category: ex.category, name: ex.name, probability: 100 }],
