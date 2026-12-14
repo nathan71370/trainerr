@@ -7,6 +7,7 @@ import { GarminSection } from './GarminSection';
 import { Confirm, Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { NotificationSettings } from '../components/NotificationSettings';
+import { AiSection } from './AiSection';
 import { detachPush } from '../push';
 
 const REST_CHOICES = [60, 90, 120, 150, 180];
@@ -71,6 +72,8 @@ export function Settings() {
         </section>
 
         {boot.authMode === 'oidc' && boot.push && <NotificationSettings publicKey={boot.push.publicKey} />}
+
+        <AiSection />
 
         <GarminSection />
 

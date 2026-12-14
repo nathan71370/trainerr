@@ -66,7 +66,11 @@ interface State {
   setSchedule(days: (number | null)[]): Promise<void>;
   setRest(restSeconds: number): Promise<void>;
   setEquipment(profile: EquipmentProfile): Promise<void>;
+  /** The member's AI key was saved or deleted: other screens read `boot.ai.configured`. */
+  setAiConfigured(configured: boolean): void;
   setNotifications(prefs: NotificationPrefs): Promise<void>;
+  /** The member's AI key was saved or deleted: other screens read `boot.ai.configured`. */
+  setAiConfigured(configured: boolean): void;
   deleteSession(id: number): Promise<void>;
   saveName(name: string): Promise<void>;
   copyProgram(memberId: number): Promise<void>;
@@ -308,6 +312,10 @@ export const useStore = create<State>((set, get) => ({
   async setEquipment(equipment) {
     await api.setSettings({ equipment });
     await get().load();
+  },
+  setAiConfigured(configured) {
+    const boot = get().boot;
+    if (boot?.ai) set({ boot: { ...boot, ai: { configured } } });
   },
   async setNotifications(notifications) {
     await api.setSettings({ notifications });

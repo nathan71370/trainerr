@@ -1,8 +1,10 @@
 import { currentPage, loginHref, SignedOutError } from './account';
+import type { AiSettings, AiSettingsBody } from './ai';
 import type { Bootstrap, EquipmentProfile, NotificationPrefs, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** `code`: the machine code of an AI error (`no_key`, `limit`…); the message is the sentence to show */
+  constructor(public status: number, message: string, public code?: string) {
     super(message);
   }
 }
@@ -16,13 +18,13 @@ async function call<T>(path: string, init: RequestInit = {}, { ownSignOut = fals
     ...init,
     headers: init.body instanceof FormData ? init.headers : { 'content-type': 'application/json', ...(init.headers ?? {}) },
   });
-  const body = (await res.json().catch(() => ({}))) as { error?: string; loginUrl?: string };
+  const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string; loginUrl?: string };
   if (res.status === 401 && body.error === 'signed_out') {
     const err = new SignedOutError(body.loginUrl ?? '/auth/login');
     if (!ownSignOut) location.assign(loginHref(err.loginUrl, currentPage()));
     throw err;
   }
-  if (!res.ok) throw new ApiError(res.status, body.error ?? `erreur ${res.status}`);
+  if (!res.ok) throw new ApiError(res.status, body.message ?? body.error ?? `erreur ${res.status}`, body.message ? body.error : undefined);
   return body as T;
 }
 
@@ -80,6 +82,10 @@ export const api = {
   memberStats: (id: number, from: string | null, to: string) => call<StatsSummary>(`/api/members/${id}/stats?${from ? `from=${from}&` : ''}to=${to}&date=${localDate()}`),
   memberProgram: (id: number) => call<MemberProgram>(`/api/members/${id}/program`),
   copyProgram: (id: number) => call<MemberProgram>(`/api/members/${id}/program/copy`, { method: 'POST' }),
+
+  aiSettings: () => call<{ settings: AiSettings | null }>('/api/ai/settings').then((r) => r.settings),
+  saveAiSettings: (b: AiSettingsBody) => call<AiSettings>('/api/ai/settings', { method: 'PUT', body: json(b) }),
+  deleteAiSettings: () => call<unknown>('/api/ai/settings', { method: 'DELETE' }),
 
   mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
   createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),

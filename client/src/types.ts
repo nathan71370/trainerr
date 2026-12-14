@@ -178,6 +178,8 @@ export interface Bootstrap {
   settings: { restSeconds: number; equipment: EquipmentProfile | null; notifications: NotificationPrefs };
   /** Web Push key; null without sign-in or when the server cannot send notifications */
   push: { publicKey: string } | null;
+  /** AI coach: null when the server has it switched off (no SECRET_KEY) */
+  ai: { configured: boolean } | null;
   exercises: Exercise[];
   workouts: Workout[];
   /** Monday = index 0; workout id or null (rest) */
