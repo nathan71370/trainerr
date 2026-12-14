@@ -16,6 +16,7 @@ export function Run() {
   const workout = boot.workouts.find((w) => w.id === run.workoutId);
   const signedOut = useStore((s) => s.signedOut);
   const saveFailed = useStore((s) => s.saveFailed);
+  const saving = useStore((s) => s.saving);
   const now = useNow(true);
 
   useWakeLock();
@@ -46,9 +47,10 @@ export function Run() {
           {saveFailed ? (
             <>
               <p className="expired-note">La séance n’a pas pu être enregistrée.</p>
-              <button className="big" onClick={() => void finish()}>
-                Réessayer
+              <button className="big" disabled={saving} onClick={() => void finish()}>
+                {saving ? 'Envoi…' : 'Réessayer'}
               </button>
+              <AbandonUnsaved onAbandon={abandon} />
             </>
           ) : (
             <p className="muted">Enregistrement…</p>
@@ -132,6 +134,31 @@ export function Run() {
           hasNext={!!nextStep}
         />
       )}
+    </div>
+  );
+}
+
+/** Way out of a run the server keeps refusing: dropped from the device after a confirmation. */
+function AbandonUnsaved({ onAbandon }: { onAbandon: () => void }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button className="btn btn-quiet abandon-unsaved" onClick={() => setAsking(true)}>
+        Abandonner cette séance
+      </button>
+    );
+  }
+  return (
+    <div className="abandon-confirm" role="group" aria-label="Abandonner cette séance">
+      <p>Cette séance ne sera pas enregistrée.</p>
+      <div className="row">
+        <button className="btn btn-quiet danger" onClick={onAbandon}>
+          Abandonner
+        </button>
+        <button className="btn btn-quiet" onClick={() => setAsking(false)}>
+          Annuler
+        </button>
+      </div>
     </div>
   );
 }

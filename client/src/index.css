@@ -937,6 +937,22 @@ body {
   font-size: 19px;
   max-width: 40ch;
 }
+/* way out of a run the server keeps refusing: secondary, under "Réessayer" */
+.abandon-unsaved {
+  margin-top: 6px;
+}
+.abandon-confirm {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.abandon-confirm p {
+  color: var(--muted);
+}
+.abandon-confirm .row {
+  justify-content: center;
+}
 /* the sign-in link of an expired session, in the shape of the big button */
 .expired-login {
   display: flex;
