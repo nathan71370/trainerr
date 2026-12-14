@@ -1,11 +1,19 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { useStore } from '../store';
-import { fmtDuration, fmtLongDate, fmtShortDate, fmtWeight, plural } from '../format';
+import { fmtDuration, fmtLongDate, fmtShortDate, plural } from '../format';
 import { Confirm, Top } from '../components/ui';
-import type { SessionDetail } from '../types';
+import { SessionSets } from '../components/SessionSets';
+import type { Bootstrap, SessionDetail } from '../types';
 
-export function History() {
+/** « 12 séances · 2 140 XP · 480 min d’effort » */
+export function historySub(boot: Bootstrap): string {
+  const totalMinutes = Math.round(boot.recentSessions.reduce((n, s) => n + s.durationSeconds, 0) / 60);
+  return `${plural(boot.profile.sessions, 'séance')} · ${boot.profile.totalXp} XP · ${totalMinutes} min d’effort`;
+}
+
+/** `embedded`: inside the Fil screen (segment « Moi »), which has the header. */
+export function History({ embedded = false }: { embedded?: boolean }) {
   const boot = useStore((s) => s.boot)!;
   const { deleteSession, notify, go } = useStore();
   const [open, setOpen] = useState<number | null>(null);
@@ -25,11 +33,9 @@ export function History() {
     }
   };
 
-  const totalMinutes = Math.round(boot.recentSessions.reduce((n, s) => n + s.durationSeconds, 0) / 60);
-
   return (
     <>
-      <Top title="Historique" sub={<>{plural(boot.profile.sessions, 'séance')} · {boot.profile.totalXp} XP · {totalMinutes} min d’effort</>} />
+      {!embedded && <Top title="Historique" sub={historySub(boot)} />}
       <button className="week-link" onClick={() => go({ name: 'stats' })}>
         <span>
           <b>Stats</b>
@@ -66,16 +72,7 @@ export function History() {
                       <p className="muted">Chargement…</p>
                     ) : (
                       <>
-                        <table>
-                          <tbody>
-                            {groupSets(detail).map((g) => (
-                              <tr key={g.name}>
-                                <td>{g.name}</td>
-                                <td className="num">{g.values.join(' · ')}{g.weight ? ` @ ${fmtWeight(g.weight)}` : ''}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                        <SessionSets detail={detail} />
                         <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
                           <Confirm
                             label="Supprimer cette séance"
@@ -100,17 +97,4 @@ export function History() {
       )}
     </>
   );
-}
-
-function groupSets(d: SessionDetail): { name: string; values: string[]; weight: number | null }[] {
-  const out: { name: string; values: string[]; weight: number | null }[] = [];
-  for (const s of d.sets) {
-    let g = out.find((x) => x.name === s.exerciseName);
-    if (!g) {
-      g = { name: s.exerciseName, values: [], weight: s.weight };
-      out.push(g);
-    }
-    g.values.push(s.seconds !== null ? `${s.seconds} s` : String(s.reps ?? '–'));
-  }
-  return out;
 }

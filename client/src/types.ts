@@ -80,6 +80,40 @@ export interface SessionSet {
 
 export interface SessionDetail extends SessionSummary {
   sets: SessionSet[];
+  /** records beaten by this session (0 on sessions from before records were counted) */
+  records?: number;
+  /** whose session it is (a member may open any member's session) */
+  member?: { id: number; name: string };
+  likes?: number;
+  /** liked by the member signed in */
+  liked?: boolean;
+}
+
+/** A finished session in the activity feed (GET /api/feed), newest first. */
+export interface FeedItem {
+  id: number;
+  member: { id: number; name: string; level: number };
+  workoutName: string;
+  /** local YYYY-MM-DD */
+  date: string;
+  finishedAt: number;
+  durationSeconds: number;
+  setsDone: number;
+  /** kg (reps × weight), 0 without weights */
+  volume: number;
+  xp: number;
+  records: number;
+  likes: number;
+  /** liked by the member signed in */
+  liked: boolean;
+  /** the member signed in's own session: cannot be liked */
+  mine: boolean;
+}
+
+/** A page of the feed: `next` is an opaque cursor to pass back as `before`, null at the end. */
+export interface FeedPage {
+  items: FeedItem[];
+  next: string | null;
 }
 
 export interface PerformedSet {

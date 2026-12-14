@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { Bootstrap, EquipmentProfile, Exercise, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import type { Bootstrap, EquipmentProfile, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -61,6 +61,12 @@ export const api = {
     call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }, { ownSignOut: true }),
   session: (id: number) => call<SessionDetail>(`/api/sessions/${id}`),
   deleteSession: (id: number) => call<{ ok: true; profile: Profile }>(`/api/sessions/${id}`, { method: 'DELETE' }),
+
+  /** Everyone's finished sessions, newest first; `before`: the `next` of the page before (opaque). */
+  feed: (before?: string | null) => call<FeedPage>(`/api/feed${before ? `?before=${encodeURIComponent(before)}` : ''}`),
+  like: (id: number) => call<{ likes: number; liked: true; first: boolean }>(`/api/sessions/${id}/like`, { method: 'PUT' }),
+  unlike: (id: number) => call<{ likes: number; liked: false }>(`/api/sessions/${id}/like`, { method: 'DELETE' }),
+  likers: (id: number) => call<{ id: number; name: string }[]>(`/api/sessions/${id}/likes`),
 
   /** Without `from`: everything since the first session. */
   stats: (from: string | null, to: string) => call<StatsSummary>(`/api/stats?${from ? `from=${from}&` : ''}to=${to}&date=${localDate()}`),
