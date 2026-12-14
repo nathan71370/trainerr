@@ -37,6 +37,8 @@ interface State {
   signedOut: string | null;
   /** the run could not be saved for another reason (network, server): kept on the device, to send again */
   saveFailed: boolean;
+  /** a finished run is being sent */
+  saving: boolean;
 
   load(): Promise<void>;
   go(screen: Screen): void;
@@ -64,32 +66,55 @@ interface State {
   copyProgram(memberId: number): Promise<void>;
 }
 
-const RUN_KEY = 'trainerr.run';
+/** Each member's run has its own key: one member never overwrites or clears another's run on a shared device. */
+const runKey = (memberId: number) => `trainerr.run.${memberId}`;
+/** Key of the runs kept before members (a single run for the device). */
+const LEGACY_RUN_KEY = 'trainerr.run';
 
 /**
- * A run as kept on the device. `memberId`: whose run it is (missing on runs kept before members: the current member's).
+ * A run as kept on the device. `memberId`: whose run it is.
  * `unsaved`: finished at `finishedAt` and being sent, or its save failed: kept until the server has it.
  */
 type SavedRun = RunState & { unsaved?: boolean; finishedAt?: number; memberId?: number };
 
-function loadRun(): SavedRun | null {
+function loadRun(memberId: number): SavedRun | null {
   try {
-    const raw = localStorage.getItem(RUN_KEY);
+    const raw = localStorage.getItem(runKey(memberId));
     return raw ? (JSON.parse(raw) as SavedRun) : null;
   } catch {
     return null;
   }
 }
-function persistRun(run: SavedRun | null): void {
+function persistRun(memberId: number | undefined, run: SavedRun | null): void {
+  if (memberId === undefined) return;
   try {
-    if (run) localStorage.setItem(RUN_KEY, JSON.stringify(run));
-    else localStorage.removeItem(RUN_KEY);
+    if (run) localStorage.setItem(runKey(memberId), JSON.stringify({ ...run, memberId }));
+    else localStorage.removeItem(runKey(memberId));
   } catch {
     /* storage unavailable */
   }
 }
+/**
+ * The run kept under the legacy key goes to its member's key: the current member's when it has no member id
+ * (kept before members), otherwise the member it names. A run already under that key is newer and wins.
+ */
+function migrateLegacyRun(currentMemberId: number): void {
+  try {
+    const raw = localStorage.getItem(LEGACY_RUN_KEY);
+    if (!raw) return;
+    const run = JSON.parse(raw) as SavedRun;
+    const owner = run.memberId ?? currentMemberId;
+    if (localStorage.getItem(runKey(owner)) === null) localStorage.setItem(runKey(owner), JSON.stringify({ ...run, memberId: owner }));
+    localStorage.removeItem(LEGACY_RUN_KEY);
+  } catch {
+    /* unreadable or storage unavailable: nothing to move */
+  }
+}
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'erreur inconnue');
+
+/** Whose run is on screen: the member it was started by, else the member signed in. */
+const memberOf = (s: State): number | undefined => (s.run as SavedRun | null)?.memberId ?? s.boot?.me.id;
 
 /** True while a finished session is being sent: a second tap on the last set must not send it twice. */
 let finishing = false;
@@ -103,22 +128,25 @@ export const useStore = create<State>((set, get) => ({
   toast: null,
   signedOut: null,
   saveFailed: false,
+  saving: false,
 
   async load() {
     try {
       const boot = await api.bootstrap();
-      const saved = loadRun();
-      // the run of another member on this device stays there for them
-      const theirs = !!saved && saved.memberId !== undefined && saved.memberId !== boot.me.id;
+      const me = boot.me.id;
+      migrateLegacyRun(me);
+      const saved = loadRun(me);
       const unsaved = !!saved && saved.phase === 'done' && saved.unsaved === true;
       // a finished run is only kept when its save failed: it is sent again now, however old;
       // a session forgotten for more than 6 h is not resumed
       const runStillValid =
-        !!saved && !theirs && boot.workouts.some((w) => w.id === saved.workoutId) && (unsaved || (saved.phase !== 'done' && Date.now() - saved.startedAt <= 6 * 3600 * 1000));
+        !!saved && boot.workouts.some((w) => w.id === saved.workoutId) && (unsaved || (saved.phase !== 'done' && Date.now() - saved.startedAt <= 6 * 3600 * 1000));
       const run = runStillValid ? saved : null;
-      set({ boot, error: null, signedOut: null, saveFailed: false, run, screen: run ? { name: 'run' } : get().screen });
-      if (!run && !theirs) persistRun(null);
-      else if (run?.phase === 'done') void get().finish();
+      // the failure of a run still on screen stays shown while it is sent again
+      const saveFailed = !!run && run.phase === 'done' && get().saveFailed;
+      set({ boot, error: null, signedOut: null, saveFailed, run, screen: run ? { name: 'run' } : get().screen });
+      if (!run) persistRun(me, null);
+      else if (run.phase === 'done') void get().finish();
     } catch (e) {
       if (e instanceof SignedOutError) {
         // nobody signed in: straight to the sign-in page, which brings back here
@@ -143,7 +171,7 @@ export const useStore = create<State>((set, get) => ({
   startWorkout(workoutId) {
     const workout = get().boot?.workouts.find((w) => w.id === workoutId);
     const run: SavedRun = { ...startRun(workoutId, Date.now(), warmupLines(workout?.warmup).length > 0), memberId: get().boot?.me.id };
-    persistRun(run);
+    persistRun(run.memberId, run);
     set({ run, summary: null, screen: { name: 'run' } });
   },
 
@@ -158,14 +186,14 @@ export const useStore = create<State>((set, get) => ({
     const { run } = get();
     if (!run) return;
     const next = endWarmup(run);
-    persistRun(next);
+    persistRun(memberOf(get()), next);
     set({ run: next });
   },
   completeSet(result) {
     const { run, boot } = get();
     if (!run || !boot) return;
     const next = completeSet(run, get().steps(), result, Date.now(), boot.settings.restSeconds);
-    persistRun(next);
+    persistRun(memberOf(get()), next);
     set({ run: next });
     if (next.phase === 'done') void get().finish();
   },
@@ -173,27 +201,27 @@ export const useStore = create<State>((set, get) => ({
     const { run } = get();
     if (!run) return;
     const next = skipRest(run);
-    persistRun(next);
+    persistRun(memberOf(get()), next);
     set({ run: next });
   },
   extendRest(seconds) {
     const { run } = get();
     if (!run) return;
     const next = extendRest(run, seconds);
-    persistRun(next);
+    persistRun(memberOf(get()), next);
     set({ run: next });
   },
   skipExercise() {
     const { run } = get();
     if (!run) return;
     const next = skipExercise(run, get().steps());
-    persistRun(next);
+    persistRun(memberOf(get()), next);
     set({ run: next });
     if (next.phase === 'done') void get().finish();
   },
   abandon() {
-    persistRun(null);
-    set({ run: null, screen: { name: 'home' } });
+    persistRun(memberOf(get()), null);
+    set({ run: null, saveFailed: false, signedOut: null, screen: { name: 'home' } });
   },
 
   async finish() {
@@ -212,9 +240,10 @@ export const useStore = create<State>((set, get) => ({
     // recognises it (same member, workout and start) and saves it once
     const finishedAt = (run as SavedRun).finishedAt ?? Date.now();
     // kept on the device, marked finished, until the server has it: closing the app now loses nothing
-    const kept: SavedRun = { ...run, phase: 'done', restEndsAt: null, unsaved: true, finishedAt, memberId: (run as SavedRun).memberId ?? boot.me.id };
-    persistRun(kept);
-    set({ saveFailed: false });
+    const memberId = (run as SavedRun).memberId ?? boot.me.id;
+    const kept: SavedRun = { ...run, phase: 'done', restEndsAt: null, unsaved: true, finishedAt, memberId };
+    persistRun(memberId, kept);
+    set({ saving: true });
     try {
       const res = await api.finishSession({ workoutId: run.workoutId, date: localDate(new Date(finishedAt)), startedAt: run.startedAt, finishedAt, sets: run.log });
       const summary: Summary = {
@@ -226,8 +255,8 @@ export const useStore = create<State>((set, get) => ({
         durationSeconds: Math.round((finishedAt - run.startedAt) / 1000),
         hints: progressionHints(workout, boot.exercises, run),
       };
-      persistRun(null);
-      set({ run: null, summary });
+      persistRun(memberId, null);
+      set({ run: null, summary, saveFailed: false });
       await get().load();
     } catch (e) {
       // the run stays on the device: load() or "Réessayer" sends it again with the same start and end
@@ -235,6 +264,7 @@ export const useStore = create<State>((set, get) => ({
       else set({ run: kept, saveFailed: true });
     } finally {
       finishing = false;
+      set({ saving: false });
     }
   },
   closeSummary() {

@@ -44,7 +44,9 @@ describe('call', () => {
 
 // ---- finishing a run while signed out ----
 
-const RUN_KEY = 'trainerr.run';
+/** the run of member 2 (the member of `boot`) on this device; `trainerr.run` is the key of the runs kept before members */
+const RUN_KEY = 'trainerr.run.2';
+const LEGACY_KEY = 'trainerr.run';
 const workout: Workout = {
   id: 7,
   name: 'Séance B',
@@ -295,37 +297,178 @@ describe('the kept run and its member', () => {
     expect(kept()).toMatchObject({ workoutId: 7, memberId: 2 });
   });
 
-  test('another member’s run is neither resumed nor deleted', async () => {
-    const theirs = { ...running, memberId: 5 };
-    storage.setItem(RUN_KEY, JSON.stringify(theirs));
-    vi.stubGlobal('fetch', vi.fn(reply(200, boot)));
-
-    await useStore.getState().load();
-
-    expect(useStore.getState().run).toBeNull();
-    expect(useStore.getState().screen).toEqual({ name: 'home' });
-    expect(kept()).toEqual(theirs);
-  });
-
-  test('another member’s unsaved finished run is not sent with this member’s sign-in', async () => {
+  test('another member’s run (under their own key) is neither resumed, nor sent, nor deleted', async () => {
     const theirs = { ...running, phase: 'done', unsaved: true, finishedAt: startedAt + 1000, memberId: 5, log: [{ exerciseId: 1, setIndex: 0, reps: 8, seconds: null, weight: null }] };
-    storage.setItem(RUN_KEY, JSON.stringify(theirs));
+    storage.setItem('trainerr.run.5', JSON.stringify(theirs));
     const { fetch } = server(reply(201, { id: 1, xp: 20, profile: boot.profile }));
 
     await useStore.getState().load();
 
     expect(fetch).toHaveBeenCalledTimes(1);
-    expect(kept()).toEqual(theirs);
+    expect(useStore.getState().run).toBeNull();
+    expect(useStore.getState().screen).toEqual({ name: 'home' });
+    expect(JSON.parse(storage.getItem('trainerr.run.5')!)).toEqual(theirs);
   });
 
-  test('a run kept before the member was recorded is the current member’s', async () => {
-    storage.setItem(RUN_KEY, JSON.stringify(running));
+  test('legacy key without member id: the current member’s, moved to their key and resumed', async () => {
+    storage.setItem(LEGACY_KEY, JSON.stringify(running));
     vi.stubGlobal('fetch', vi.fn(reply(200, boot)));
 
     await useStore.getState().load();
 
     expect(useStore.getState().run).toMatchObject({ workoutId: 7, startedAt });
     expect(useStore.getState().screen).toEqual({ name: 'run' });
+    expect(kept()).toMatchObject({ workoutId: 7, startedAt, memberId: 2 });
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  test('legacy key with the current member’s id: moved to their key and resumed', async () => {
+    storage.setItem(LEGACY_KEY, JSON.stringify({ ...running, memberId: 2 }));
+    vi.stubGlobal('fetch', vi.fn(reply(200, boot)));
+
+    await useStore.getState().load();
+
+    expect(useStore.getState().run).toMatchObject({ workoutId: 7, startedAt });
+    expect(kept()).toMatchObject({ startedAt, memberId: 2 });
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  test('legacy key with another member’s id: moved to that member’s key, not resumed, not sent', async () => {
+    const theirs = { ...running, phase: 'done', unsaved: true, finishedAt: startedAt + 1000, memberId: 5, log: [{ exerciseId: 1, setIndex: 0, reps: 8, seconds: null, weight: null }] };
+    storage.setItem(LEGACY_KEY, JSON.stringify(theirs));
+    const { fetch } = server(reply(201, { id: 1, xp: 20, profile: boot.profile }));
+
+    await useStore.getState().load();
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(useStore.getState().run).toBeNull();
+    expect(JSON.parse(storage.getItem('trainerr.run.5')!)).toEqual(theirs);
+    expect(kept()).toBeNull();
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  test('without sign-in (member 1), a run in progress under the legacy key is resumed as before', async () => {
+    const local: Bootstrap = { ...boot, authMode: 'none', me: { id: 1, name: 'Membre', isAdmin: false } };
+    storage.setItem(LEGACY_KEY, JSON.stringify({ ...running, stepIndex: 0, log: [] }));
+    vi.stubGlobal('fetch', vi.fn(reply(200, local)));
+
+    await useStore.getState().load();
+
+    expect(useStore.getState().run).toMatchObject({ workoutId: 7, startedAt, phase: 'work', stepIndex: 0 });
+    expect(useStore.getState().screen).toEqual({ name: 'run' });
+    expect(JSON.parse(storage.getItem('trainerr.run.1')!)).toMatchObject({ workoutId: 7, startedAt, memberId: 1 });
+    expect(storage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  test('A’s unsaved run survives B training on the same device, and is sent when A comes back', async () => {
+    const bootB: Bootstrap = { ...boot, me: { id: 3, name: 'Bob', isAdmin: false } };
+    const done: RunState = { ...running, phase: 'done', log: [{ exerciseId: 1, setIndex: 0, reps: 8, seconds: null, weight: null, doneAt: startedAt + 60_000 }] };
+    // A finishes while the network is down
+    useStore.setState({ boot, run: done, screen: { name: 'run' } });
+    server(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    await useStore.getState().finish();
+    const aRun = kept()!;
+    expect(aRun).toMatchObject({ unsaved: true, memberId: 2 });
+
+    // B signs in on the same device, starts and finishes a workout
+    const sentB: { startedAt: number }[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (path: string, init?: RequestInit) => {
+        if (path.startsWith('/api/sessions') && init?.method === 'POST') {
+          sentB.push(JSON.parse(String(init.body)) as { startedAt: number });
+          return reply(201, { id: 2, xp: 20, profile: boot.profile })();
+        }
+        return reply(200, bootB)();
+      }),
+    );
+    useStore.setState({ boot: null, run: null, saveFailed: false, screen: { name: 'home' } });
+    await useStore.getState().load();
+    expect(useStore.getState().run).toBeNull();
+    useStore.getState().startWorkout(7);
+    const bRun = useStore.getState().run!;
+    useStore.setState({ run: { ...bRun, phase: 'done', log: done.log } });
+    await useStore.getState().finish();
+    expect(sentB).toHaveLength(1);
+    expect(sentB[0].startedAt).toBe(bRun.startedAt);
+    expect(storage.getItem('trainerr.run.3')).toBeNull();
+    expect(kept()).toEqual(aRun);
+
+    // A signs back in: the run is resumed and sent with its own start and end
+    useStore.setState({ boot: null, run: null, summary: null, screen: { name: 'home' } });
+    const back = server(reply(201, { id: 3, xp: 20, profile: boot.profile }));
+    await useStore.getState().load();
+    await vi.waitFor(() => expect(useStore.getState().summary).not.toBeNull());
+    expect(back.sent).toMatchObject([{ startedAt: aRun.startedAt, finishedAt: aRun.finishedAt }]);
+    expect(kept()).toBeNull();
+  });
+});
+
+// ---- a run the server refuses for good ----
+
+describe('abandoning an unsaved run', () => {
+  const startedAt = Date.now() - 20 * 60 * 1000;
+  const doneRun: RunState = {
+    workoutId: 7,
+    startedAt,
+    stepIndex: 0,
+    phase: 'done',
+    restEndsAt: null,
+    log: [{ exerciseId: 1, setIndex: 0, reps: 10, seconds: null, weight: null, doneAt: startedAt + 60_000 }],
+  };
+  const refused = reply(400, { error: 'exercice inconnu dans les séries' });
+
+  beforeEach(() => {
+    storage = memoryStorage();
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('window', { setTimeout, clearTimeout, scrollTo: () => {} });
+    useStore.setState({ boot, run: doneRun, summary: null, toast: null, error: null, signedOut: null, saveFailed: false, screen: { name: 'run' } });
+  });
+
+  test('after a refusal, abandoning clears the stored run and the run state, back home', async () => {
+    server(refused);
+    await useStore.getState().finish();
+    expect(useStore.getState().saveFailed).toBe(true);
+    expect(kept()).not.toBeNull();
+
+    useStore.getState().abandon();
+
+    const s = useStore.getState();
+    expect(kept()).toBeNull();
+    expect(s.run).toBeNull();
+    expect(s.saveFailed).toBe(false);
+    expect(s.screen).toEqual({ name: 'home' });
+  });
+
+  test('without abandoning, the refused run is still kept, also after a reload', async () => {
+    server(refused);
+    await useStore.getState().finish();
+
+    useStore.setState({ boot: null, run: null, saveFailed: false, screen: { name: 'home' } });
+    server(refused);
+    await useStore.getState().load();
+    await vi.waitFor(() => expect(useStore.getState().saveFailed).toBe(true));
+
+    expect(useStore.getState().run).toMatchObject({ startedAt, phase: 'done' });
+    expect(kept()).toMatchObject({ startedAt, unsaved: true });
+  });
+
+  test('load() does not hide the failure while the failed run is on screen', async () => {
+    server(refused);
+    await useStore.getState().finish();
+    expect(useStore.getState().saveFailed).toBe(true);
+
+    // a load happens (e.g. after another action) while the server is slow to answer the new send
+    const seen: boolean[] = [];
+    const unsub = useStore.subscribe((st) => seen.push(st.saveFailed));
+    server(() => new Promise<Response>(() => {}));
+    await useStore.getState().load();
+    unsub();
+
+    expect(seen.every((v) => v)).toBe(true);
+    expect(useStore.getState().saveFailed).toBe(true);
   });
 });
 
