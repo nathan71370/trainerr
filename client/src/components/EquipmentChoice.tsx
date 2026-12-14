@@ -17,7 +17,11 @@ export function EquipmentChoice() {
 
   const save = (next: EquipmentProfile) => {
     setProfile(next);
-    queue.current = queue.current.then(() => setEquipment(next)).catch((e) => notify(e instanceof Error ? e.message : 'erreur', true));
+    queue.current = queue.current.then(() => setEquipment(next)).catch((e) => {
+      // not saved: show what is saved again, not the choice that failed
+      setProfile(useStore.getState().boot?.settings.equipment ?? null);
+      notify(e instanceof Error ? e.message : 'erreur', true);
+    });
   };
   const toggle = (tag: Equipment) => {
     if (!home) return;

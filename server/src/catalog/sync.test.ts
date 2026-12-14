@@ -5,7 +5,7 @@ import { openDb } from '../db.ts';
 import { SEED_EXERCISES } from '../seed.ts';
 import { CATALOG } from './index.ts';
 import { LEGACY_ENTRIES } from './entries/legacy.ts';
-import { migrateBuiltinsToCatalog, syncCatalog } from './sync.ts';
+import { FROZEN_LEGACY_SLUGS, migrateBuiltinsToCatalog, syncCatalog } from './sync.ts';
 
 /** Schema of the release before the catalogue (the tables the fixture fills). */
 const RELEASED_SCHEMA = `
@@ -153,4 +153,9 @@ test('a fresh database gets the catalogue and the seeded programme points to cat
   assert.equal(one(db, 'SELECT COUNT(*) AS n FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE e.slug IS NULL OR e.builtin = 0').n, 0);
   assert.equal(one(db, 'SELECT COUNT(*) AS n FROM workout_items').n, 18);
   assert.deepEqual(LEGACY_ENTRIES.map((e) => e.slug).filter((s) => !rows.some((r) => r.slug === s)), []);
+});
+
+test('the frozen legacy name to slug map equals the legacy entries of today', () => {
+  // a rename in entries/legacy.ts must be a conscious decision: the frozen map keeps the OLD name
+  assert.deepEqual([...FROZEN_LEGACY_SLUGS].sort(), LEGACY_ENTRIES.map((e) => [e.name, e.slug]).sort());
 });

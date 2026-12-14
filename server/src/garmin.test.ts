@@ -140,10 +140,10 @@ test('the 24 legacy entries give exactly the label they gave before', () => {
 test('a migrated database row of each legacy entry gives the same label as before', () => {
   const db = openDb(':memory:');
   for (const e of LEGACY_ENTRIES) {
-    const row = db.prepare('SELECT garmin_category, garmin_name, anim, name FROM exercises WHERE slug = ?').get(e.slug) as { garmin_category: string | null; garmin_name: string | null; anim: string | null; name: string } | undefined;
+    const row = db.prepare('SELECT garmin_category, garmin_name, anim, name, slug FROM exercises WHERE slug = ?').get(e.slug) as { garmin_category: string | null; garmin_name: string | null; anim: string | null; name: string; slug: string | null } | undefined;
     assert.ok(row, `${e.name}: row found by slug`);
     const before = BY_ANIM[e.anim ?? ''];
-    assert.deepEqual(garminExercise({ catalogue: false, garminCategory: row.garmin_category, garminName: row.garmin_name, anim: row.anim, name: row.name }), { category: before[0], name: before[1] }, e.name);
+    assert.deepEqual(garminExercise({ catalogue: row.slug !== null, garminCategory: row.garmin_category, garminName: row.garmin_name, anim: row.anim, name: row.name }), { category: before[0], name: before[1] }, e.name);
   }
 });
 

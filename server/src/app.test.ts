@@ -499,6 +499,11 @@ test('schedule and rest time can be changed', async () => {
   assert.equal(r.body.restSeconds, 120);
   r = await json('/api/settings', { method: 'PUT', body: JSON.stringify({ restSeconds: 2 }) });
   assert.equal(r.status, 400);
+  for (const body of ['null', '[]', '"x"', '7']) {
+    r = await json('/api/settings', { method: 'PUT', body });
+    assert.equal(r.status, 400, body);
+    assert.equal(r.body.error, 'réglage manquant');
+  }
   cleanup();
 });
 

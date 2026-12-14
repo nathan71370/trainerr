@@ -30,7 +30,7 @@ export const BACK_ENTRIES: CatalogEntry[] = [
   {
     slug: 'close-grip-pulldown', name: 'Tirage vertical prise serrée', group: 'back', muscles: 'Grand dorsal, biceps', equipment: ['cable'],
     mode: 'reps', weighted: true, unilateral: false, anim: null, garmin: ['PULL_UP', null],
-    notes: 'Poignée triangle accrochée à la poulie haute, paumes face à face, cuisses calées. Tire la poignée vers le haut de la poitrine en gardant les coudes près du corps, poitrine sortie, puis remonte jusqu’à l’étirement complet. L’amplitude est plus grande qu’en prise large : va chercher l’étirement en haut.',
+    notes: 'Poignée triangle accrochée à la poulie haute, paumes face à face, cuisses calées. Tire la poignée vers le haut de la poitrine en gardant les coudes près du corps, poitrine sortie, puis remonte jusqu’à l’étirement complet.',
   },
   {
     slug: 'seated-cable-row', name: 'Tirage horizontal à la poulie', group: 'back', muscles: 'Dos, arrière d’épaule, biceps', equipment: ['cable'],

@@ -5,6 +5,9 @@ import type { CatalogEntry } from '../types.ts';
  * SEED_EXERCISES) and the one-arm row, removed from the seed but still in the databases.
  * Their slug is their figure (except the one-arm row) and their Garmin pair is the one
  * BY_ANIM gave them.
+ *
+ * Careful: `seedIfEmpty` (server/src/db.ts) resolves the seeded workouts (SEED_WORKOUTS) by
+ * catalogue NAME. Renaming an entry used there requires mapping the seed by slug first.
  */
 export const LEGACY_ENTRIES: CatalogEntry[] = [
   {

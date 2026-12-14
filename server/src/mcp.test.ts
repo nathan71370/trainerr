@@ -121,7 +121,11 @@ test('the tools read the real data: review, sessions, program, history of an exe
   ]);
   assert.equal(prog.workouts.length, 3);
   assert.deepEqual(prog.workouts[0].items[0], { exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null });
-  assert.equal(prog.exercises.length, CATALOG.length);
+  // only what the member uses: the exercises of the workouts and of the history (here the curl is in both)
+  const used = new Set<number>(prog.workouts.flatMap((w: { items: { exerciseId: number }[] }) => w.items.map((i) => i.exerciseId)));
+  assert.ok(used.has(pull) && used.has(curl));
+  assert.deepEqual(prog.exercises.map((e: { id: number }) => e.id).sort((x: number, y: number) => x - y), [...used].sort((x, y) => x - y));
+  assert.ok(prog.exercises.length < CATALOG.length);
   assert.equal(prog.restSeconds, 90);
 
   const byName = (await call('get_exercise_history', { exerciseName: 'curl haltères' })).data;
@@ -137,7 +141,18 @@ test('the tools read the real data: review, sessions, program, history of an exe
   const ambiguous = await call('get_exercise_history', { exerciseName: 'curl' });
   assert.equal(ambiguous.isError, true);
   assert.match(ambiguous.text, /Plusieurs exercices/);
-  assert.equal((await call('get_exercise_history', { exerciseName: 'zumba' })).isError, true);
+  const unknown = await call('get_exercise_history', { exerciseName: 'zumba' });
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.text, /Aucun exercice/);
+  assert.ok(unknown.text.length < 300, 'the catalogue is not dumped');
+  // a partial name that matches many: at most 10 listed
+  const many = await call('get_exercise_history', { exerciseName: 'e' });
+  assert.equal(many.isError, true);
+  assert.ok((many.text.match(/\(id \d+\)/g) ?? []).length <= 10);
+  // an exact name outside the member's workouts is still found across the whole catalogue
+  const outside = CATALOG[CATALOG.length - 1];
+  assert.ok(!prog.exercises.some((e: { name: string }) => e.name === outside.name));
+  assert.equal((await call('get_exercise_history', { exerciseName: outside.name })).data.exercise.name, outside.name);
   assert.equal((await call('get_exercise_history', {})).isError, true);
 
   assert.equal(changes(), written, 'aucune écriture en base depuis le MCP');

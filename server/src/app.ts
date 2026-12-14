@@ -454,7 +454,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   app.put('/api/settings', async (c) => {
-    const b = (await c.req.json().catch(() => ({}))) as Json;
+    const raw = await c.req.json().catch(() => null);
+    const b = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Json;
     const hasRest = b.restSeconds !== undefined;
     const hasEquipment = b.equipment !== undefined;
     if (!hasRest && !hasEquipment) return c.json({ error: 'réglage manquant' }, 400);

@@ -3,7 +3,6 @@ import { SEED_EXERCISES } from '../seed.ts';
 import { LEGACY_ISOLATION_NOTES, LEGACY_LEG_RAISE_NOTES, LEGACY_PULLUP_NOTES, LEGACY_ROW_NAME } from '../migrations.ts';
 import { LOCAL_USER_ID } from '../users.ts';
 import { CATALOG } from './index.ts';
-import { LEGACY_ENTRIES } from './entries/legacy.ts';
 import type { CatalogEntry } from './types.ts';
 
 const MARKER = 'migrated:catalogue-slugs';
@@ -35,17 +34,50 @@ interface BuiltinRow {
   anim: string | null;
 }
 
+/**
+ * The name each legacy built-in had in the databases from before the catalogue, with its slug.
+ * Frozen on purpose: the one-time migration below must keep finding those old rows even if an
+ * entry of entries/legacy.ts is renamed later. Renaming an entry is a conscious decision, so
+ * the test of this file fails until this map is looked at (it keeps the OLD name).
+ */
+export const FROZEN_LEGACY_SLUGS: ReadonlyMap<string, string> = new Map([
+  ['Tractions', 'pullup'],
+  ['Chin-ups', 'chinup'],
+  ['Rowing buste appuyé sur banc incliné', 'chest-row'],
+  ['Oiseau buste penché', 'reverse-fly'],
+  ['Curl incliné sur banc', 'incline-curl'],
+  ['Relevés de jambes', 'leg-raise'],
+  ['Dips', 'dip'],
+  ['Développé incliné', 'incline-press'],
+  ['Développé épaules assis', 'shoulder-press'],
+  ['Élévations latérales', 'lateral-raise'],
+  ['Gainage', 'plank'],
+  ['Rowing inversé', 'inverted-row'],
+  ['Curl haltères debout', 'standing-curl'],
+  ['Tractions négatives', 'negative-pullup'],
+  ['Roue abdominale', 'ab-wheel'],
+  ['Curl marteau', 'hammer-curl'],
+  ['Extension triceps au-dessus de la tête', 'triceps-extension'],
+  ['Pompes sur poignées', 'deficit-pushup'],
+  ['Gainage long levier', 'long-plank'],
+  ['Fente bulgare', 'bulgarian-split-squat'],
+  ['Soulevé de terre jambes tendues', 'rdl'],
+  ['Squat goblet', 'goblet-squat'],
+  ['Mollets sur une marche', 'calf-raise'],
+  ['Rowing haltère à un bras', 'one-arm-row'],
+]);
+
 /** Slug of the legacy entry an untouched built-in row stands for, or null if the row was edited. */
 function legacySlugOf(row: BuiltinRow): string | null {
   if (row.media !== null) return null;
-  const entry = LEGACY_ENTRIES.find((e) => e.name === row.name);
-  if (!entry) return null;
+  const slug = FROZEN_LEGACY_SLUGS.get(row.name);
+  if (!slug) return null;
   // the one-arm row left the seed long ago: its name is enough
-  if (row.name === LEGACY_ROW_NAME) return entry.slug;
+  if (row.name === LEGACY_ROW_NAME) return slug;
   const seed = SEED_EXERCISES.find((e) => e.name === row.name);
   if (!seed) return null;
   const notesOk = row.notes === seed.notes || (EARLIER_NOTES[row.name] ?? []).includes(row.notes);
-  return notesOk && row.muscles === seed.muscles && row.anim === seed.anim ? entry.slug : null;
+  return notesOk && row.muscles === seed.muscles && row.anim === seed.anim ? slug : null;
 }
 
 /**

@@ -56,7 +56,18 @@ function recentSessions(db: DatabaseSync, userId: number, limit: number) {
 }
 
 function program(db: DatabaseSync, userId: number) {
-  const exercises = (db.prepare('SELECT id, name, muscles, mode, weighted, unilateral FROM exercises WHERE user_id IS NULL OR user_id = ? ORDER BY id').all(userId) as Row[]).map((e) => ({
+  // only the exercises the member uses (workouts, history) and their own: the catalogue is searched by name in get_exercise_history
+  const exercises = (
+    db
+      .prepare(
+        `SELECT id, name, muscles, mode, weighted, unilateral FROM exercises
+         WHERE user_id = ?1
+            OR (user_id IS NULL AND (id IN (SELECT i.exercise_id FROM workout_items i JOIN workouts w ON w.id = i.workout_id WHERE w.user_id = ?1)
+                                  OR id IN (SELECT ss.exercise_id FROM session_sets ss JOIN sessions s ON s.id = ss.session_id WHERE s.user_id = ?1)))
+         ORDER BY id`,
+      )
+      .all(userId) as Row[]
+  ).map((e) => ({
     id: e.id,
     name: e.name,
     muscles: e.muscles,
@@ -93,6 +104,12 @@ function program(db: DatabaseSync, userId: number) {
   return { restSeconds: Number(rest?.value ?? 90), schedule, workouts, exercises };
 }
 
+/** At most 10 exercises, so a short word never dumps the whole catalogue. */
+function listed(list: { id: number; name: string }[]): string {
+  const shown = list.slice(0, 10).map((e) => `${e.name} (id ${e.id})`).join(', ');
+  return list.length > 10 ? `${shown} et ${list.length - 10} autres` : shown;
+}
+
 function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?: number; exerciseName?: string; limit: number }) {
   const all = db.prepare('SELECT id, name, mode, weighted FROM exercises WHERE user_id IS NULL OR user_id = ? ORDER BY id').all(userId) as { id: number; name: string; mode: string; weighted: number }[];
   let ex: (typeof all)[number] | undefined;
@@ -102,12 +119,16 @@ function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?:
     const want = input.exerciseName.trim().toLowerCase();
     const exact = all.filter((e) => e.name.toLowerCase() === want);
     const matches = exact.length ? exact : all.filter((e) => e.name.toLowerCase().includes(want));
-    if (matches.length > 1) throw new ToolError(`Plusieurs exercices correspondent : ${matches.map((e) => `${e.name} (id ${e.id})`).join(', ')}.`);
+    if (matches.length > 1) throw new ToolError(`Plusieurs exercices correspondent : ${listed(matches)}.`);
     ex = matches[0];
   } else {
     throw new ToolError('Indiquer exerciseId ou exerciseName.');
   }
-  if (!ex) throw new ToolError(`Exercice inconnu. Exercices : ${all.map((e) => `${e.name} (id ${e.id})`).join(', ')}.`);
+  if (!ex) {
+    const want = input.exerciseName?.trim().toLowerCase();
+    const close = want ? all.filter((e) => e.name.toLowerCase().includes(want)) : [];
+    throw new ToolError(close.length ? `Exercice inconnu. Les plus proches : ${listed(close)}.` : 'Aucun exercice de ce nom ni approchant. Chercher avec un mot plus court, ou donner exerciseId (voir get_program).');
+  }
   const sets = db.prepare('SELECT set_index, reps, seconds, weight FROM session_sets WHERE session_id = ? AND exercise_id = ? ORDER BY id');
   const sessions = db
     .prepare(

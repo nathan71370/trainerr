@@ -1410,14 +1410,14 @@ body {
 .lib-thumb .anim .prop-hole {
   fill: var(--sunk);
 }
-/* the plain tile: same box, group label in small muted capitals, nothing else (2 px sides: "QUADRICEPS" fits) */
+/* the plain tile: same box, group label in small muted capitals, nothing else (1 px sides and tight tracking: "QUADRICEPS" fits at 10 px) */
 .lib-thumb.plain {
-  padding: 4px 2px;
+  padding: 4px 1px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
   font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.02em;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
   text-transform: uppercase;
   text-align: center;
 }
