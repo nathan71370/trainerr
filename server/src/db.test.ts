@@ -45,7 +45,7 @@ function legacyDb(): DatabaseSync {
     INSERT INTO schedule (weekday, workout_id) VALUES (0, 1);
     INSERT INTO sessions (id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (1, 1, 'Séance A', '2026-11-06', 1, 2, 10);
     INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps) VALUES (1, 1, 'Mine', 0, 8);
-    INSERT INTO settings (key, value) VALUES ('restSeconds', '120'), ('garminEmail', 'x'), ('seeded', '1');
+    INSERT INTO settings (key, value) VALUES ('restSeconds', '120'), ('garminEmail', 'x'), ('garmin:name', 'Alex'), ('seeded', '1');
   `);
   return db;
 }
@@ -63,6 +63,8 @@ test('a database from before accounts is migrated to member 1', () => {
   assert.equal(getUserSetting(db, 1, 'restSeconds'), '120');
   assert.equal(getSetting(db, 'restSeconds'), undefined);
   assert.equal(getSetting(db, 'garminEmail'), 'x');
+  assert.equal(getUserSetting(db, 1, 'garmin:name'), 'Alex');
+  assert.equal(getSetting(db, 'garmin:name'), undefined);
   assert.equal(getSetting(db, 'seeded'), '1');
   assert.equal(count(db, 'session_sets'), 1);
   const users = db.prepare('SELECT id, oidc_sub, name FROM users').all();

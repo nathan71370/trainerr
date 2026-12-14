@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
 import { authFromEnv, type AuthLayer } from './auth.ts';
 import { openDb } from './db.ts';
-import { processBridge } from './garminBridge.ts';
-import { createGarminSync } from './garminSync.ts';
+import { LOCAL_USER_ID } from './users.ts';
+import { moveLegacyGarminTokens, processBridge } from './garminBridge.ts';
+import { createGarminSync, type GarminSync } from './garminSync.ts';
 
 const port = Number(process.env.PORT ?? 3000);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -24,16 +25,26 @@ try {
 const db = openDb(join(dataDir, 'trainerr.db'));
 // Garmin Connect: Python bridge next to the server, token in the data volume.
 const garminDir = process.env.GARMIN_DIR ?? join(here, '..', 'garmin');
-const garmin = createGarminSync({
-  db,
-  bridge: processBridge({
-    command: process.env.GARMIN_PYTHON ?? join(garminDir, '.venv', 'bin', 'python'),
-    args: [join(garminDir, 'bridge.py')],
-    tokensDir: join(dataDir, 'garmin'),
-  }),
-});
+moveLegacyGarminTokens(dataDir);
+const syncs = new Map<number, GarminSync>();
+const garmin = (userId: number): GarminSync => {
+  let sync = syncs.get(userId);
+  if (!sync) {
+    sync = createGarminSync({
+      db,
+      userId,
+      bridge: processBridge({
+        command: process.env.GARMIN_PYTHON ?? join(garminDir, '.venv', 'bin', 'python'),
+        args: [join(garminDir, 'bridge.py')],
+        tokensDir: join(dataDir, 'garmin', String(userId)),
+      }),
+    });
+    syncs.set(userId, sync);
+  }
+  return sync;
+};
 const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth });
 
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
-  console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin.status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);
+  console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin(LOCAL_USER_ID).status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);
 });

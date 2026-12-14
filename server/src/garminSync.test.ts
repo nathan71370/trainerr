@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDb } from './db.ts';
+import { getUserSetting, openDb } from './db.ts';
+import { LOCAL_USER_ID } from './users.ts';
 import { createApp } from './app.ts';
 import { createGarminSync, type BridgeReply, type GarminBridge } from './garminSync.ts';
 
@@ -41,8 +42,8 @@ function setup(custom?: Parameters<typeof fakeBridge>[0]) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const fake = fakeBridge(custom);
-  const garmin = createGarminSync({ db, bridge: fake.bridge, timeZone: 'Europe/Paris' });
-  const app = createApp({ db, mediaDir, garmin, now: () => Date.parse('2026-12-02T19:00:00Z') });
+  const garmin = createGarminSync({ db, bridge: fake.bridge, userId: LOCAL_USER_ID, timeZone: 'Europe/Paris' });
+  const app = createApp({ db, mediaDir, garmin: () => garmin, now: () => Date.parse('2026-12-02T19:00:00Z') });
   const json = async (path: string, init: RequestInit = {}) => {
     const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
     return { status: res.status, body: await res.json() };
@@ -286,11 +287,64 @@ test('logging out erases the token but keeps the links already made', async () =
 test('without the Garmin bridge installed, the screen knows it and nothing is attempted', async () => {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
-  const garmin = createGarminSync({ db, bridge: { available: false, open: () => Promise.reject(new Error('absent')) } });
-  const app = createApp({ db, mediaDir, garmin });
+  const garmin = createGarminSync({ db, bridge: { available: false, open: () => Promise.reject(new Error('absent')) }, userId: LOCAL_USER_ID });
+  const app = createApp({ db, mediaDir, garmin: () => garmin });
   const res = await app.request('/api/garmin', { headers: { host: 'trainerr.test' } });
   assert.equal((await res.json()).available, false);
   const login = await app.request('/api/garmin/login', { method: 'POST', body: JSON.stringify({ email: 'a@example.com', password: 'x' }), headers: { 'content-type': 'application/json', host: 'trainerr.test' } });
   assert.equal(login.status, 409);
   rmSync(mediaDir, { recursive: true, force: true });
+});
+
+/** Two members on one database, each with its own sync and its own fake Garmin. */
+function twoMembers() {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 'b', 'Bea', 0, 1)").run();
+  const fakeA = fakeBridge();
+  // the unique index on the Garmin activity id is global: the two accounts hand out different ids
+  const fakeB = fakeBridge((cmd) => (cmd.cmd === 'activity' ? { ok: true, activityId: '900', adopted: false } : undefined));
+  const a = createGarminSync({ db, bridge: fakeA.bridge, userId: 1, timeZone: 'Europe/Paris' });
+  const b = createGarminSync({ db, bridge: fakeB.bridge, userId: 2, timeZone: 'Europe/Paris' });
+  const ins = db.prepare("INSERT INTO sessions (user_id, workout_name, local_date, started_at, finished_at, xp) VALUES (?, ?, '2026-11-09', ?, ?, 10)");
+  const sessionA = Number(ins.run(1, 'Séance A', 1_000, 2_000).lastInsertRowid);
+  const sessionB = Number(ins.run(2, 'Séance B', 3_000, 4_000).lastInsertRowid);
+  return { db, a, b, fakeA, fakeB, sessionA, sessionB };
+}
+
+test('a member\'s sync never sends another member\'s sessions', async () => {
+  const t = twoMembers();
+  await t.a.login('a@example.com', 'x');
+  await t.b.login('b@example.com', 'x');
+  t.fakeA.calls.length = 0;
+  t.fakeB.calls.length = 0;
+  t.a.start();
+  t.b.start();
+  await Promise.all([t.a.idle(), t.b.idle()]);
+  const created = (calls: Cmd[]) => calls.filter((c) => c.cmd === 'activity');
+  assert.equal(created(t.fakeA.calls).length, 1);
+  assert.equal(created(t.fakeB.calls).length, 1);
+  assert.match(created(t.fakeA.calls)[0].payload.activityName, /A/);
+  assert.match(created(t.fakeB.calls)[0].payload.activityName, /B/);
+  const link = (id: number) => (t.db.prepare('SELECT garmin_activity_id AS a FROM sessions WHERE id = ?').get(id) as { a: string | null }).a;
+  assert.notEqual(link(t.sessionA), null);
+  assert.notEqual(link(t.sessionB), null);
+  // asking for the other member's session by id sends nothing
+  t.fakeA.calls.length = 0;
+  t.a.start([t.sessionB]);
+  await t.a.idle();
+  assert.equal(t.fakeA.calls.length, 0);
+});
+
+test('status counts only the member\'s sessions, and the link is the member\'s own', async () => {
+  const t = twoMembers();
+  t.db.prepare("INSERT INTO sessions (user_id, workout_name, local_date, started_at, finished_at, xp) VALUES (2, 'Séance B', '2026-11-10', 5000, 6000, 10)").run();
+  assert.equal(t.a.status().total, 1);
+  assert.equal(t.b.status().total, 2);
+  await t.b.login('b@example.com', 'x');
+  assert.equal(t.b.status().connected, true);
+  assert.equal(t.a.status().connected, false);
+  assert.equal(getUserSetting(t.db, 2, 'garmin:name'), 'Alex');
+  assert.equal(getUserSetting(t.db, 1, 'garmin:name'), undefined);
+  await t.b.logout();
+  assert.equal(getUserSetting(t.db, 2, 'garmin:name'), undefined);
 });

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { processBridge } from './garminBridge.ts';
+import { moveLegacyGarminTokens, processBridge } from './garminBridge.ts';
 
 /** A fake bridge in JavaScript: same protocol, one JSON line per command. */
 function fakeScript(body: string) {
@@ -49,4 +49,26 @@ test('without Python installed, the bridge reports itself unavailable', async ()
   const bridge = processBridge({ command: '/chemin/absent/python', args: ['pont.py'], tokensDir: '/data/garmin' });
   assert.equal(bridge.available, false);
   await assert.rejects(bridge.open());
+});
+
+test('legacy token files move to garmin/1 once', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'trainerr-tokens-'));
+  mkdirSync(join(dir, 'garmin'));
+  writeFileSync(join(dir, 'garmin', 'oauth1_token.json'), '{"a":1}');
+  moveLegacyGarminTokens(dir);
+  assert.equal(existsSync(join(dir, 'garmin', 'oauth1_token.json')), false);
+  assert.equal(existsSync(join(dir, 'garmin', '1', 'oauth1_token.json')), true);
+  moveLegacyGarminTokens(dir);
+  assert.deepEqual(readdirSync(join(dir, 'garmin')), ['1']);
+  assert.deepEqual(readdirSync(join(dir, 'garmin', '1')), ['oauth1_token.json']);
+  // only numeric folders: untouched
+  mkdirSync(join(dir, 'garmin', '2'));
+  moveLegacyGarminTokens(dir);
+  assert.deepEqual(readdirSync(join(dir, 'garmin')).sort(), ['1', '2']);
+  // no garmin folder at all: nothing happens, nothing is created
+  const empty = mkdtempSync(join(tmpdir(), 'trainerr-tokens-'));
+  moveLegacyGarminTokens(empty);
+  assert.equal(existsSync(join(empty, 'garmin')), false);
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(empty, { recursive: true, force: true });
 });

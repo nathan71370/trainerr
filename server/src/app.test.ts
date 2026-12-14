@@ -7,6 +7,7 @@ import { openDb } from './db.ts';
 import { LEGACY_ISOLATION_NOTES, LEGACY_LEG_RAISE_NOTES, LEGACY_PULLUP_NOTES, LEGACY_ROW_NAME } from './migrations.ts';
 import { createApp } from './app.ts';
 import type { AuthLayer } from './auth.ts';
+import type { GarminSync } from './garminSync.ts';
 
 function setup() {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
@@ -906,4 +907,40 @@ test('renaming: PUT /api/me trims and limits the name', async () => {
   assert.equal(r.body.name, 'Robert');
   assert.equal((await bob('/api/bootstrap')).body.me.name, 'Robert', 'kept at the next sign-in');
   cleanup();
+});
+
+test('each member has their own Garmin link, and a finished session is sent on its owner\'s sync only', async () => {
+  const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
+  const db = openDb(':memory:');
+  const auth: AuthLayer = { mode: 'oidc', identify: (c) => ({ sub: c.req.header('x-sub')!, name: c.req.header('x-sub')!, isAdmin: c.req.header('x-admin') === '1' }) };
+  const started: [number, number[] | undefined][] = [];
+  const syncs = new Map<number, GarminSync>();
+  const fake = (userId: number, name: string | null) => {
+    const sync = {
+      status: () => ({ available: true, connected: name !== null, name, needsMfa: false, total: 0, sent: 0, pending: 0, running: false, progress: null, error: null }),
+      start: (ids?: number[]) => (started.push([userId, ids]), true),
+    } as unknown as GarminSync;
+    syncs.set(userId, sync);
+  };
+  fake(1, 'Alex');
+  fake(2, null);
+  const app = createApp({ db, mediaDir, auth, garmin: (id) => syncs.get(id)!, now: () => Date.parse('2026-11-06T18:00:00Z') });
+  const as = (sub: string, admin = false) => async (path: string, init: RequestInit = {}) => {
+    const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', 'x-sub': sub, 'x-admin': admin ? '1' : '0', ...(init.headers ?? {}) } });
+    return { status: res.status, body: await res.json() };
+  };
+  const ada = as('a', true);
+  const bea = as('b');
+  assert.equal((await ada('/api/garmin')).body.name, 'Alex');
+  assert.equal((await bea('/api/garmin')).body.name, null);
+  assert.equal((await bea('/api/garmin')).body.connected, false);
+  // Bea finishes a session: only her sync is asked
+  const w = await bea('/api/workouts', post({ name: 'Mine' }));
+  const ex = await bea('/api/exercises', post({ name: 'Pompes', mode: 'reps' }));
+  const done = await bea('/api/sessions', post({ workoutId: w.body.id, startedAt: Date.parse('2026-11-06T17:00:00Z'), sets: [{ exerciseId: ex.body.id, setIndex: 0, reps: 6 }] }));
+  assert.ok(done.status < 300, JSON.stringify(done.body));
+  assert.equal(started.length, 1);
+  assert.equal(started[0][0], 2);
+  assert.deepEqual(started[0][1], [done.body.id]);
+  rmSync(mediaDir, { recursive: true, force: true });
 });

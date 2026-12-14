@@ -198,9 +198,9 @@ function migrateSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id, finished_at DESC);
     CREATE INDEX IF NOT EXISTS workouts_by_user ON workouts (user_id, position);
   `);
-  // The rest time is personal; the Garmin keys follow in a later step.
-  db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key = 'restSeconds'").run(LOCAL_USER_ID);
-  db.exec("DELETE FROM settings WHERE key = 'restSeconds'");
+  // The rest time and the Garmin link are personal.
+  db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key IN ('restSeconds', 'garmin:name')").run(LOCAL_USER_ID);
+  db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");
 }
 
 /** First start: exercises, workouts A/B and the weekly schedule. Returns true if the seeding took place. */

@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { extname, join } from 'node:path';
 import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
 import { levelFor, sessionXp } from './xp.ts';
-import { createGarminSync, GarminError, type GarminSync } from './garminSync.ts';
+import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
 import { statsSummary } from './stats.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
@@ -20,7 +20,7 @@ export interface AppOptions {
   staticDir?: string;
   now?: () => number;
   /** upload to Garmin Connect; absent = feature unavailable */
-  garmin?: GarminSync;
+  garmin?: GarminFor;
   /** who is making the request; default: nobody signs in, everything is the local member's */
   auth?: AuthLayer;
 }
@@ -86,7 +86,17 @@ function localDate(ms: number): string {
 
 export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth }: AppOptions): Hono {
   const app = new Hono();
-  const garmin = garminOpt ?? createGarminSync({ db, bridge: { available: false, open: () => Promise.reject(new Error('Garmin indisponible')) } });
+  const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
+  const garmin: GarminFor =
+    garminOpt ??
+    ((userId) => {
+      let sync = unavailable.get(userId);
+      if (!sync) {
+        sync = createGarminSync({ db, userId, bridge: { available: false, open: () => Promise.reject(new Error('Garmin indisponible')) } });
+        unavailable.set(userId, sync);
+      }
+      return sync;
+    });
   mkdirSync(mediaDir, { recursive: true });
 
   // ---- prepared statements ----
@@ -483,7 +493,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       throw e;
     }
     // the session goes to Garmin in the background; a failure never affects what was saved
-    garmin.start([id]);
+    garmin(uid).start([id]);
     return c.json({ id, xp, profile: profileJson(uid) }, 201);
   });
 
@@ -629,39 +639,39 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   // ---- Garmin Connect ----
   const garminFailure = (e: unknown) => (e instanceof GarminError ? e.message : 'Garmin injoignable');
-  app.get('/api/garmin', (c) => c.json(garmin.status()));
+  app.get('/api/garmin', (c) => c.json(garmin(me(c)).status()));
 
   app.post('/api/garmin/login', async (c) => {
-    if (!garmin.status().available) return c.json({ error: 'Garmin n’est pas installé sur ce serveur' }, 409);
+    if (!garmin(me(c)).status().available) return c.json({ error: 'Garmin n’est pas installé sur ce serveur' }, 409);
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const email = str(b.email);
     const password = typeof b.password === 'string' ? b.password : '';
     if (!email || !password) return c.json({ error: 'e-mail et mot de passe requis' }, 400);
     try {
-      return c.json(await garmin.login(email, password));
+      return c.json(await garmin(me(c)).login(email, password));
     } catch (e) {
       return c.json({ error: garminFailure(e) }, 502);
     }
   });
 
   app.post('/api/garmin/mfa', async (c) => {
-    if (!garmin.status().needsMfa) return c.json({ error: 'aucune connexion en attente de code' }, 409);
+    if (!garmin(me(c)).status().needsMfa) return c.json({ error: 'aucune connexion en attente de code' }, 409);
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const code = str(b.code, 20);
     if (!code) return c.json({ error: 'code requis' }, 400);
     try {
-      return c.json(await garmin.mfa(code));
+      return c.json(await garmin(me(c)).mfa(code));
     } catch (e) {
       return c.json({ error: garminFailure(e) }, 502);
     }
   });
 
   app.post('/api/garmin/sync', (c) => {
-    if (!garmin.start()) return c.json({ error: 'connecte d’abord ton compte Garmin' }, 409);
-    return c.json(garmin.status(), 202);
+    if (!garmin(me(c)).start()) return c.json({ error: 'connecte d’abord ton compte Garmin' }, 409);
+    return c.json(garmin(me(c)).status(), 202);
   });
 
-  app.delete('/api/garmin', async (c) => c.json(await garmin.logout()));
+  app.delete('/api/garmin', async (c) => c.json(await garmin(me(c)).logout()));
 
   app.notFound((c) => (c.req.path.startsWith('/api/') ? c.json({ error: 'introuvable' }, 404) : c.text('introuvable', 404)));
 

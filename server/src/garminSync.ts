@@ -6,7 +6,7 @@
  *  - before creating, the bridge looks for an activity already there at the same time.
  */
 import type { DatabaseSync } from 'node:sqlite';
-import { getSetting, setSetting } from './db.ts';
+import { getUserSetting, setUserSetting } from './db.ts';
 import { buildActivity, buildExerciseSets, localStart, type SyncSession, type SyncSet } from './garmin.ts';
 
 export type BridgeReply = { ok: true; [k: string]: unknown } | { ok: false; error: string; kind?: 'auth' | 'rate' | 'other' };
@@ -54,22 +54,25 @@ interface PendingRow {
   garmin_activity_id: string | null;
 }
 
-export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_TZ ?? 'Europe/Paris', now = () => Date.now() }: { db: DatabaseSync; bridge: GarminBridge; timeZone?: string; now?: () => number }) {
+/** One sync per member, created on first use and kept. */
+export type GarminFor = (userId: number) => GarminSync;
+
+export function createGarminSync({ db, bridge, userId, timeZone = process.env.TRAINERR_TZ ?? 'Europe/Paris', now = () => Date.now() }: { db: DatabaseSync; bridge: GarminBridge; userId: number; timeZone?: string; now?: () => number }) {
   const q = {
-    counts: db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(garmin_activity_id IS NOT NULL AND garmin_sets_ok = 1), 0) AS sent FROM sessions'),
+    counts: db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(garmin_activity_id IS NOT NULL AND garmin_sets_ok = 1), 0) AS sent FROM sessions WHERE user_id = ?'),
     pending: db.prepare(`
       SELECT s.id, s.workout_name, COALESCE(w.subtitle, '') AS subtitle, s.local_date, s.started_at, s.finished_at, s.garmin_activity_id
       FROM sessions s LEFT JOIN workouts w ON w.id = s.workout_id
-      WHERE s.garmin_activity_id IS NULL OR s.garmin_sets_ok = 0
+      WHERE s.user_id = ? AND (s.garmin_activity_id IS NULL OR s.garmin_sets_ok = 0)
       ORDER BY s.started_at, s.id`),
     sets: db.prepare(`
       SELECT ss.exercise_name, e.anim, ss.reps, ss.seconds, ss.weight, ss.done_at
       FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id
       WHERE ss.session_id = ? ORDER BY ss.id`),
-    link: db.prepare('UPDATE sessions SET garmin_activity_id = ?, garmin_error = NULL WHERE id = ?'),
-    confirm: db.prepare('UPDATE sessions SET garmin_sets_ok = 1, garmin_error = NULL WHERE id = ?'),
-    fail: db.prepare('UPDATE sessions SET garmin_error = ? WHERE id = ?'),
-    forget: db.prepare('DELETE FROM settings WHERE key = ?'),
+    link: db.prepare('UPDATE sessions SET garmin_activity_id = ?, garmin_error = NULL WHERE id = ? AND user_id = ?'),
+    confirm: db.prepare('UPDATE sessions SET garmin_sets_ok = 1, garmin_error = NULL WHERE id = ? AND user_id = ?'),
+    fail: db.prepare('UPDATE sessions SET garmin_error = ? WHERE id = ? AND user_id = ?'),
+    forget: db.prepare('DELETE FROM user_settings WHERE user_id = ? AND key = ?'),
   };
 
   let running: Promise<void> | null = null;
@@ -79,11 +82,11 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
   let error: string | null = null;
   let mfa: { state: unknown; at: number } | null = null;
 
-  const name = () => getSetting(db, NAME_KEY) || null;
+  const name = () => getUserSetting(db, userId, NAME_KEY) || null;
   const mfaPending = () => mfa !== null && now() - mfa.at < MFA_TTL_MS;
 
   function status(): GarminStatus {
-    const c = q.counts.get() as { total: number; sent: number };
+    const c = q.counts.get(userId) as { total: number; sent: number };
     const n = name();
     return { available: bridge.available, connected: n !== null, name: n, needsMfa: mfaPending(), total: c.total, sent: c.sent, pending: c.total - c.sent, running: running !== null, progress, error };
   }
@@ -107,7 +110,7 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
   }
 
   function connected(reply: BridgeReply & { ok: true }): GarminStatus {
-    setSetting(db, NAME_KEY, typeof reply.name === 'string' && reply.name.trim() ? reply.name.trim() : 'compte Garmin');
+    setUserSetting(db, userId, NAME_KEY, typeof reply.name === 'string' && reply.name.trim() ? reply.name.trim() : 'compte Garmin');
     mfa = null;
     error = null;
     return status();
@@ -131,7 +134,7 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
 
   async function logout(): Promise<GarminStatus> {
     await once({ cmd: 'logout' }).catch(() => {});
-    q.forget.run(NAME_KEY);
+    q.forget.run(userId, NAME_KEY);
     mfa = null;
     error = null;
     return status();
@@ -150,9 +153,9 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
     try {
       for (const row of rows) {
         const refuse = (reply: { error: string; kind?: string }) => {
-          q.fail.run(reply.error, row.id);
+          q.fail.run(reply.error, row.id, userId);
           if (reply.kind === 'auth') {
-            q.forget.run(NAME_KEY);
+            q.forget.run(userId, NAME_KEY);
             error = 'Garmin a refusé la connexion enregistrée : reconnecte-toi.';
           } else {
             error = `${row.workout_name} du ${row.local_date} : ${reply.error}`;
@@ -168,7 +171,7 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
           if (made.activityId === undefined || made.activityId === null) return refuse({ error: 'Garmin n’a pas renvoyé d’identifiant d’activité' });
           activityId = String(made.activityId);
           // the link is written right away: whatever happens next, this session will not be recreated
-          q.link.run(activityId, row.id);
+          q.link.run(activityId, row.id, userId);
         }
         const sets = (q.sets.all(row.id) as unknown as { exercise_name: string; anim: string | null; reps: number | null; seconds: number | null; weight: number | null; done_at: number | null }[]).map(
           (r): SyncSet => ({ exerciseName: r.exercise_name, anim: r.anim, reps: r.reps, seconds: r.seconds, weight: r.weight, doneAt: r.done_at }),
@@ -180,7 +183,7 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
           const kept = Number(sent.active) || 0;
           return refuse({ error: `Garmin n’a gardé que ${kept} série${kept > 1 ? 's' : ''} sur ${sets.length}` });
         }
-        q.confirm.run(row.id);
+        q.confirm.run(row.id, userId);
         progress.done += 1;
       }
       error = null;
@@ -199,7 +202,7 @@ export function createGarminSync({ db, bridge, timeZone = process.env.TRAINERR_T
       const ids = new Set(wantIds);
       wantAll = false;
       wantIds.clear();
-      const rows = (q.pending.all() as unknown as PendingRow[]).filter((r) => all || ids.has(r.id));
+      const rows = (q.pending.all(userId) as unknown as PendingRow[]).filter((r) => all || ids.has(r.id));
       if (rows.length === 0) continue;
       if (!(await sendBatch(rows))) {
         wantAll = false;
