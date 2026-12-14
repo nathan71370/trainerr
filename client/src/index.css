@@ -2612,3 +2612,76 @@ button.split-row[aria-pressed='true'] {
     justify-self: start;
   }
 }
+
+/* ---------- performance analysis (AI) ---------- */
+.ai-findings h2,
+.ai-suggestions h2 {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.ai-findings ul,
+.ai-suggestions ul {
+  border-top: 1px solid var(--line);
+}
+.ai-findings li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ai-tag {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ai-sug {
+  display: grid;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ai-sug-label {
+  overflow-wrap: anywhere;
+}
+.ai-sug-reason {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.ai-sug-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ai-sug-state {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-sug.applied .ai-sug-label,
+.ai-sug.ignored .ai-sug-label,
+.ai-sug.ignored .ai-sug-reason {
+  color: var(--muted);
+}
+.ai-sug.ignored {
+  opacity: 0.65;
+}
+.ai-sug.ignored .ai-sug-label {
+  font-weight: 500;
+  text-decoration: line-through;
+}
+@media (min-width: 761px) {
+  .ai-sug-actions {
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
+}
+/* after a long report the new-analysis button sits at the end of the page, not over the cards */
+.ai-actions.ai-actions-end {
+  position: static;
+  padding: 4px 0 0;
+  border-top: 0;
+  background: none;
+}

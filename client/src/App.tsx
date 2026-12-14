@@ -8,6 +8,7 @@ import { Stats } from './screens/Stats';
 import { Workouts, WorkoutEdit } from './screens/Workouts';
 import { Exercises, ExerciseEdit } from './screens/Exercises';
 import { AiProgram } from './screens/AiProgram';
+import { AiAnalysis } from './screens/AiAnalysis';
 import { Settings } from './screens/Settings';
 import { Feed } from './screens/Feed';
 import { MemberPage } from './screens/Member';
@@ -127,7 +128,7 @@ export default function App() {
       ? 'workouts'
       : screen.name === 'exercise'
         ? 'exercises'
-        : screen.name === 'weekly'
+        : screen.name === 'weekly' || screen.name === 'aiAnalysis'
           ? 'stats'
           : screen.name === 'member' || (social && screen.name === 'history')
             ? 'feed'
@@ -180,6 +181,7 @@ export default function App() {
           {screen.name === 'workouts' && <Workouts />}
           {screen.name === 'workout' && <WorkoutEdit id={screen.id} />}
           {screen.name === 'aiProgram' && <AiProgram />}
+          {screen.name === 'aiAnalysis' && <AiAnalysis />}
           {screen.name === 'exercise' && <ExerciseEdit id={screen.id} />}
           {screen.name === 'exercises' && <Exercises />}
           {screen.name === 'settings' && <Settings />}

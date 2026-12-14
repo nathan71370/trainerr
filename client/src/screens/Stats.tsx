@@ -23,6 +23,7 @@ const dayNumber = (date: string) => Math.round(Date.parse(`${date}T12:00:00Z`) /
  */
 export function Stats({ memberId }: { memberId?: number } = {}) {
   const { go } = useStore();
+  const ai = useStore((st) => st.boot?.ai ?? null);
   const today = localDate();
   const [period, setPeriod] = useState<Period>(loadPeriod);
   const [data, setData] = useState<{ period: Period; stats: StatsSummary } | null>(null);
@@ -61,6 +62,11 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
           <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'weekly' })}>
             Bilan de la semaine
           </button>
+          {ai !== null && (
+            <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'aiAnalysis' })}>
+              Analyse IA
+            </button>
+          )}
         </Top>
       )}
 

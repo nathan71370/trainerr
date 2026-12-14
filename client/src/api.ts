@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { AiSettings, AiSettingsBody, ApplyBody, ProgrammeBody, ProgrammeProposal } from './ai';
+import type { AiSettings, AiSettingsBody, ApplyBody, Report, ProgrammeBody, ProgrammeProposal } from './ai';
 import type { Bootstrap, EquipmentProfile, NotificationPrefs, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
@@ -90,6 +90,13 @@ export const api = {
   aiProgramme: (b: ProgrammeBody) => call<ProgrammeProposal>(`/api/ai/programme?date=${localDate()}`, { method: 'POST', body: json(b) }),
   /** Writes the draft into the programme: `replace` or `add` next to the existing workouts. */
   applyAiProgramme: (b: ApplyBody) => call<{ workouts: number[] }>('/api/ai/programme/apply', { method: 'POST', body: json(b) }),
+
+  /** The stored analysis of the last 8 weeks, or null when none was made yet. */
+  aiReport: () => call<{ report: Report | null }>('/api/ai/analysis'),
+  /** A new analysis (up to a minute): replaces the stored one. */
+  aiAnalyse: () => call<Report>(`/api/ai/analysis?date=${localDate()}`, { method: 'POST' }),
+  /** Applies or ignores one suggestion: the report as it is now. */
+  aiSuggestion: (id: number, action: 'apply' | 'ignore') => call<{ report: Report }>(`/api/ai/analysis/suggestions/${id}`, { method: 'POST', body: json({ action }) }),
 
   mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
   createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),

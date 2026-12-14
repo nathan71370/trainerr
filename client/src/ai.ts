@@ -168,3 +168,54 @@ export function draftProgram(draft: ProgrammeDraft, described: DraftExercise[]):
 /** The week of a draft, Monday first: the name of the workout of each day, null on a rest day. */
 export const weekRows = (draft: ProgrammeDraft): { day: string; name: string | null }[] =>
   WEEKDAYS.map((day, i) => ({ day, name: draft.schedule[i] === null || draft.schedule[i] === undefined ? null : draft.workouts[draft.schedule[i]!]?.name ?? null }));
+
+// ---------- performance analysis ----------
+
+export type FindingKind = 'progress' | 'plateau' | 'regression' | 'imbalance' | 'recovery';
+export interface Finding {
+  kind: FindingKind;
+  text: string;
+}
+/** What the server returns for each suggestion: `label` and `reason` are the sentences to show, the rest is for the server. */
+export interface Suggestion {
+  id: number;
+  kind: 'weight' | 'sets' | 'range' | 'swap' | 'add' | 'remove';
+  workoutId: number;
+  reason: string;
+  label: string;
+  status: 'pending' | 'applied' | 'ignored';
+  [more: string]: unknown;
+}
+export interface Report {
+  createdAt: number;
+  summary: string;
+  findings: Finding[];
+  suggestions: Suggestion[];
+}
+
+/** The plain-text tag of each kind of finding (nothing is coloured). */
+export const FINDING_TAGS: Record<FindingKind, string> = {
+  progress: 'Progression',
+  plateau: 'Plateau',
+  regression: 'Recul',
+  imbalance: 'Déséquilibre',
+  recovery: 'Récupération',
+};
+
+const MONTH_NAMES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+/** « Analyse du 14 décembre » from the report's date (ms), with the year only when it is not the current one. */
+export function analysisDate(createdAt: number, now: Date = new Date()): string {
+  const d = new Date(createdAt);
+  const day = d.getDate() === 1 ? '1er' : String(d.getDate());
+  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return `Analyse du ${day} ${MONTH_NAMES[d.getMonth()]}${year}`;
+}
+
+const STATUS_ORDER: Record<Suggestion['status'], number> = { pending: 0, applied: 1, ignored: 2 };
+/** Pending first, applied next, ignored at the end; the server's order inside each group. */
+export const orderedSuggestions = (list: Suggestion[]): Suggestion[] =>
+  list.map((s, i) => ({ s, i })).sort((a, b) => STATUS_ORDER[a.s.status] - STATUS_ORDER[b.s.status] || a.i - b.i).map((x) => x.s);
+
+/** Error codes that mean the key has to be pasted again in the settings. */
+export const KEY_CODES = ['no_key', 'unreadable_key', 'bad_key'];

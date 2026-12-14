@@ -9,6 +9,7 @@ import type { Delta, WeeklyExercise, WeeklySummary } from '../types';
 /** Weekly review: what was done, compared with the week before. The computation comes from the server. */
 export function Weekly() {
   const { go } = useStore();
+  const ai = useStore((st) => st.boot?.ai ?? null);
   const today = localDate();
   const [date, setDate] = useState(today);
   const [data, setData] = useState<WeeklySummary | null>(null);
@@ -43,6 +44,11 @@ export function Weekly() {
         <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'stats' })}>
           ‹ Stats
         </button>
+        {ai !== null && (
+          <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'aiAnalysis' })}>
+            Analyse IA
+          </button>
+        )}
       </Top>
 
       <div className="week-nav">

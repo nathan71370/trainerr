@@ -17,6 +17,7 @@ export type Screen =
   | { name: 'workouts' }
   | { name: 'workout'; id: number | null }
   | { name: 'aiProgram' }
+  | { name: 'aiAnalysis' }
   | { name: 'exercises' }
   | { name: 'exercise'; id: number | null }
   | { name: 'settings' };

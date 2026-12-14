@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { AI_DEFAULT_MODEL, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
+import { AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
 
 const KEY = 'sk-test-0123456789abcdefghij';
 const saved: AiSettings = { provider: 'anthropic', keyLast4: '1234', baseUrl: null, model: null };
@@ -127,5 +127,31 @@ describe('notesProblem', () => {
   test('500 characters at most', () => {
     expect(notesProblem('a'.repeat(500))).toBeNull();
     expect(notesProblem('a'.repeat(501))).toMatch(/500/);
+  });
+});
+
+describe('analysisDate', () => {
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+  test('day and month in French, no year in the current year', () => {
+    expect(analysisDate(at(2026, 12, 14), new Date(2026, 11, 20))).toBe('Analyse du 14 décembre');
+  });
+  test('the year when it differs; « 1er » on the first', () => {
+    expect(analysisDate(at(2025, 3, 2), new Date(2026, 11, 20))).toBe('Analyse du 2 mars 2025');
+    expect(analysisDate(at(2026, 2, 1), new Date(2026, 11, 20))).toBe('Analyse du 1er février');
+  });
+});
+
+describe('FINDING_TAGS', () => {
+  test('a plain label for each kind', () => {
+    expect(FINDING_TAGS).toEqual({ progress: 'Progression', plateau: 'Plateau', regression: 'Recul', imbalance: 'Déséquilibre', recovery: 'Récupération' });
+  });
+});
+
+describe('orderedSuggestions', () => {
+  const s = (id: number, status: Suggestion['status']): Suggestion => ({ id, status, kind: 'remove', workoutId: 1, ref: 'x', reason: 'r', label: 'l' });
+  test('pending first, applied next, ignored at the end; original order kept inside each group', () => {
+    const list = [s(1, 'ignored'), s(2, 'pending'), s(3, 'applied'), s(4, 'pending'), s(5, 'ignored')];
+    expect(orderedSuggestions(list).map((x) => x.id)).toEqual([2, 4, 3, 1, 5]);
+    expect(list.map((x) => x.id)).toEqual([1, 2, 3, 4, 5]);
   });
 });
