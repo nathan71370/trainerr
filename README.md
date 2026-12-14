@@ -23,8 +23,9 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 - **Guided run**: one set at a time, with a giant rep target readable from across the room (or a timer for holds), the reps and weight of last time, and a single button. It starts the rest timer, with beeps at 3-2-1 and a vibration, then moves on to the next set.
 - **XP and levels**: every session earns 50 XP plus 10 per set. During a workout, one yellow mark per set done and a counter show what has been earned so far.
 - **Stats**: sessions, volume lifted, reps, sets, time trained and XP over a period of your choice (4 weeks, 3 months, 6 months, 1 year, everything), each compared with the period before, with charts per week or month and the progression of every exercise.
+- **Your equipment**: say once that you train at a gym, or tick what you have at home; lists and the exercise picker then show what you can actually do, with search and muscle-group filters. One switch shows the rest.
 - **Weekly review**: what was done from Monday to Sunday against the week before, with the trend of each exercise and the records beaten. A plain computation, no AI.
-- **Your own program**: workouts, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. The built-in exercises come with an animated SVG figure (more than twenty movements) and are read-only; your own exercises can show a figure, an uploaded photo or gif, or a gif from a URL.
+- **Your own program**: workouts, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. A built-in catalogue of 150 exercises, read-only, sorted by muscle group and tagged with the equipment each one needs (more than twenty have an animated SVG figure); your own exercises can show a figure, an uploaded photo or gif, or a gif from a URL.
 - **Alone or with friends**: without any setup the app serves one person. Behind an OpenID Connect provider, everyone signs in and gets their own program, history, XP, Garmin link and MCP tokens, and a newcomer can start by copying a member's program.
 - **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its sets, and the whole history can be sent in one click, without duplicates.
 - **MCP server**: a read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets an assistant read your program, sessions and weekly review.
@@ -111,7 +112,7 @@ A token can also come from the environment: `MCP_TOKEN=…` (for example `openss
 | --- | --- | --- |
 | `get_weekly_summary` | `date?` (YYYY-MM-DD, default: today in Paris) | review of the week and differences with the one before |
 | `get_recent_sessions` | `limit?` (default 5, max 50) | latest sessions with their sets |
-| `get_program` | none | schedule, workouts, exercises, rest time |
+| `get_program` | none | schedule, workouts, the exercises you use or created, rest time |
 | `get_exercise_history` | `exerciseId?` or `exerciseName?`, `limit?` (default 10, max 100) | sets of an exercise, session by session |
 
 ## Garmin Connect
@@ -122,7 +123,7 @@ Every finished session becomes a strength activity in Garmin Connect, with its s
 - **Token**: the password only passes through to log in; only the token returned by Garmin is written, in `DATA_DIR/garmin/`. Treat that folder like a password.
 - **No duplicates**: a session keeps the id of its activity as soon as it is created; only sessions without a link are sent, a single upload runs at a time, and before creating an activity the bridge looks for a strength activity already there at the same time.
 - **Stops at the first refusal**: if Garmin refuses a session, the upload stops there and resumes at the next click, without recreating what exists.
-- **Exercise mapping**: `server/src/garmin.ts`, by animated figure (`anim`). An exercise without an equivalent goes to the generic category.
+- **Exercise mapping**: catalogue entries carry their own Garmin label (`server/src/catalog/entries`); your own exercises are mapped by animated figure (`server/src/garmin.ts`). An exercise without an equivalent goes to the generic category.
 
 The image ships the bridge and its Python environment. In development the bridge needs its own:
 
