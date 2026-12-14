@@ -3,11 +3,14 @@ import { estimateMinutes, fmtDuration, fmtLongDate, fmtShortDate, fmtSpec, fmtWe
 import { WEEKDAYS_SHORT } from '../types';
 import { otherWorkouts } from '../home';
 import { LevelBadge, Top } from '../components/ui';
+import { Welcome } from './Welcome';
 
 export function Home() {
   const boot = useStore((s) => s.boot)!;
   const { go, startWorkout } = useStore();
   const { today, workouts, exercises, schedule, recentSessions, settings } = boot;
+  // nothing to train with yet: the first screen
+  if (workouts.length === 0) return <Welcome />;
   const workout = workouts.find((w) => w.id === today.workoutId);
   const done = today.sessionId !== null;
   const doneSession = recentSessions.find((s) => s.id === today.sessionId);
@@ -86,11 +89,6 @@ export function Home() {
                   {w.name}
                 </button>
               ))}
-              {workouts.length === 0 && (
-                <button className="btn" onClick={() => go({ name: 'workout', id: null })}>
-                  Créer une séance
-                </button>
-              )}
             </div>
           </div>
         )}

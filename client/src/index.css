@@ -283,6 +283,27 @@ body {
 .rest-day {
   padding: 8px 0 32px;
 }
+/* first screen of a member without any workout */
+.welcome {
+  max-width: 880px;
+}
+.welcome-step {
+  margin-top: 8px;
+}
+.welcome-cards {
+  margin-top: 24px;
+}
+.welcome-cards .card {
+  min-height: 132px;
+  justify-content: center;
+}
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+}
 .rest-day .today-title {
   color: var(--muted);
 }
@@ -889,6 +910,17 @@ body {
   max-width: 520px;
   margin-top: 22px;
 }
+.expired-note {
+  font-size: 19px;
+  max-width: 40ch;
+}
+/* the sign-in link of an expired session, in the shape of the big button */
+.expired-login {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 
 /* ---------- lists and forms ---------- */
 .cards {
@@ -997,6 +1029,61 @@ body {
 .garmin-note {
   font-size: 14px;
   margin-top: 12px;
+}
+.account-logout {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.mcp p {
+  line-height: 1.45;
+}
+.mcp-url {
+  margin-top: 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.mcp-secret {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--ink);
+  border-radius: 12px;
+}
+.mcp-secret .field {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 14px;
+}
+.mcp-once {
+  flex: 1 1 100%;
+  font-weight: 600;
+}
+.mcp-tokens {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.mcp-tokens li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.mcp-tokens li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mcp-tokens li .btn {
+  flex: 0 0 auto;
+}
+.mcp-form {
+  margin-top: 16px;
 }
 .toggle {
   display: flex;

@@ -1,4 +1,5 @@
-import type { Bootstrap, Exercise, GarminStatus, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import { SignedOutError } from './account';
+import type { Bootstrap, Exercise, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -11,8 +12,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     ...init,
     headers: init.body instanceof FormData ? init.headers : { 'content-type': 'application/json', ...(init.headers ?? {}) },
   });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, (body as { error?: string }).error ?? `erreur ${res.status}`);
+  const body = (await res.json().catch(() => ({}))) as { error?: string; loginUrl?: string };
+  if (res.status === 401 && body.error === 'signed_out') throw new SignedOutError(body.loginUrl ?? '/auth/login');
+  if (!res.ok) throw new ApiError(res.status, body.error ?? `erreur ${res.status}`);
   return body as T;
 }
 
@@ -55,6 +57,15 @@ export const api = {
   /** Without `from`: everything since the first session. */
   stats: (from: string | null, to: string) => call<StatsSummary>(`/api/stats?${from ? `from=${from}&` : ''}to=${to}&date=${localDate()}`),
   weekly: (date: string) => call<WeeklySummary>(`/api/stats/weekly?date=${date}`),
+
+  setName: (name: string) => call<Me>('/api/me', { method: 'PUT', body: json({ name }) }),
+  members: () => call<Member[]>('/api/members'),
+  memberProgram: (id: number) => call<MemberProgram>(`/api/members/${id}/program`),
+  copyProgram: (id: number) => call<MemberProgram>(`/api/members/${id}/program/copy`, { method: 'POST' }),
+
+  mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
+  createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),
+  deleteMcpToken: (id: number) => call<{ ok: true }>(`/api/mcp-tokens/${id}`, { method: 'DELETE' }),
 
   garmin: () => call<GarminStatus>('/api/garmin'),
   garminLogin: (email: string, password: string) => call<GarminStatus>('/api/garmin/login', { method: 'POST', body: json({ email, password }) }),

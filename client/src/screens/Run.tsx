@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, type Summary as SummaryData } from '../store';
+import { currentPage, loginHref } from '../account';
 import { fmtClock, fmtDuration, fmtTarget, fmtWeight } from '../format';
 import { finalBeep, primeAudio, tick } from '../sound';
 import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
@@ -13,9 +14,26 @@ export function Run() {
   const step = steps[run.stepIndex];
   const exercise = step ? boot.exercises.find((e) => e.id === step.exerciseId) : undefined;
   const workout = boot.workouts.find((w) => w.id === run.workoutId);
+  const signedOut = useStore((s) => s.signedOut);
   const now = useNow(true);
 
   useWakeLock();
+
+  if (signedOut) {
+    // the run is kept on the device: once signed in again, it is saved
+    return (
+      <div className="run">
+        <div className="run-summary">
+          <p className="kicker">Séance terminée</p>
+          {workout && <h1>{workout.name}</h1>}
+          <p className="expired-note">Session expirée. Reconnecte-toi pour enregistrer ta séance.</p>
+          <a className="big expired-login" href={loginHref(signedOut, currentPage())}>
+            Se reconnecter
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   // change of exercise: what is needed to set up the weights during the break
   const prep = step && exercise ? prepFor(steps, run.stepIndex, exercise, boot.lastPerformance[String(exercise.id)]) : null;

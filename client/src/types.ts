@@ -76,7 +76,41 @@ export interface PerformedSet {
   weight: number | null;
 }
 
+/** The signed-in member (the local one without sign-in). */
+export interface Me {
+  id: number;
+  name: string;
+  isAdmin: boolean;
+}
+
+/** Another member, as listed by GET /api/members. */
+export interface Member {
+  id: number;
+  name: string;
+  level: number;
+  sessions: number;
+}
+
+/** A member's program, read-only (GET /api/members/:id/program). */
+export interface MemberProgram {
+  workouts: Workout[];
+  /** Monday = index 0 */
+  schedule: (number | null)[];
+  exercises: Exercise[];
+}
+
+/** A personal MCP token; its secret is only given once, on creation. */
+export interface McpToken {
+  id: number;
+  label: string;
+  createdAt: number;
+  lastUsedAt: number | null;
+}
+
 export interface Bootstrap {
+  /** `none`: one local member, no sign-in */
+  authMode: 'none' | 'oidc';
+  me: Me;
   settings: { restSeconds: number };
   exercises: Exercise[];
   workouts: Workout[];
