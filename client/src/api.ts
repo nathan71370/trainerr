@@ -1,4 +1,4 @@
-import { SignedOutError } from './account';
+import { currentPage, loginHref, SignedOutError } from './account';
 import type { Bootstrap, Exercise, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
@@ -7,13 +7,21 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+/**
+ * `ownSignOut`: the caller handles an expired sign-in itself (bootstrap, finishing a run).
+ * Any other call goes straight to the sign-in page, which brings back to the current page.
+ */
+async function call<T>(path: string, init: RequestInit = {}, { ownSignOut = false } = {}): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: init.body instanceof FormData ? init.headers : { 'content-type': 'application/json', ...(init.headers ?? {}) },
   });
   const body = (await res.json().catch(() => ({}))) as { error?: string; loginUrl?: string };
-  if (res.status === 401 && body.error === 'signed_out') throw new SignedOutError(body.loginUrl ?? '/auth/login');
+  if (res.status === 401 && body.error === 'signed_out') {
+    const err = new SignedOutError(body.loginUrl ?? '/auth/login');
+    if (!ownSignOut) location.assign(loginHref(err.loginUrl, currentPage()));
+    throw err;
+  }
   if (!res.ok) throw new ApiError(res.status, body.error ?? `erreur ${res.status}`);
   return body as T;
 }
@@ -30,7 +38,7 @@ export type ItemInput = Pick<WorkoutItem, 'exerciseId' | 'sets' | 'targetMin' | 
 export type ExerciseInput = Partial<Pick<Exercise, 'name' | 'muscles' | 'mode' | 'weighted' | 'unilateral' | 'notes'>> & { mediaUrl?: string | null; anim?: string | null };
 
 export const api = {
-  bootstrap: () => call<Bootstrap>(`/api/bootstrap?date=${localDate()}`),
+  bootstrap: () => call<Bootstrap>(`/api/bootstrap?date=${localDate()}`, {}, { ownSignOut: true }),
 
   createExercise: (e: ExerciseInput) => call<Exercise>('/api/exercises', { method: 'POST', body: json(e) }),
   updateExercise: (id: number, e: ExerciseInput) => call<Exercise>(`/api/exercises/${id}`, { method: 'PUT', body: json(e) }),
@@ -50,7 +58,7 @@ export const api = {
   setSettings: (s: { restSeconds: number }) => call<{ restSeconds: number }>('/api/settings', { method: 'PUT', body: json(s) }),
 
   finishSession: (s: { workoutId: number; date: string; startedAt: number; finishedAt: number; sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt?: number }[] }) =>
-    call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }),
+    call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }, { ownSignOut: true }),
   session: (id: number) => call<SessionDetail>(`/api/sessions/${id}`),
   deleteSession: (id: number) => call<{ ok: true; profile: Profile }>(`/api/sessions/${id}`, { method: 'DELETE' }),
 

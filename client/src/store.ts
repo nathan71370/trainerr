@@ -35,6 +35,8 @@ interface State {
   toast: { text: string; error?: boolean } | null;
   /** the run could not be saved because the sign-in expired: login URL to go back with */
   signedOut: string | null;
+  /** the run could not be saved for another reason (network, server): kept on the device, to send again */
+  saveFailed: boolean;
 
   load(): Promise<void>;
   go(screen: Screen): void;
@@ -64,17 +66,16 @@ interface State {
 
 const RUN_KEY = 'trainerr.run';
 
-/** A run as kept on the device; `unsaved`: finished at `finishedAt`, but the save was refused because the sign-in had expired. */
-type SavedRun = RunState & { unsaved?: boolean; finishedAt?: number };
+/**
+ * A run as kept on the device. `memberId`: whose run it is (missing on runs kept before members: the current member's).
+ * `unsaved`: finished at `finishedAt` and being sent, or its save failed: kept until the server has it.
+ */
+type SavedRun = RunState & { unsaved?: boolean; finishedAt?: number; memberId?: number };
 
 function loadRun(): SavedRun | null {
   try {
     const raw = localStorage.getItem(RUN_KEY);
-    if (!raw) return null;
-    const r = JSON.parse(raw) as SavedRun;
-    // a session forgotten for more than 6 h is not resumed
-    if (Date.now() - r.startedAt > 6 * 3600 * 1000) return null;
-    return r;
+    return raw ? (JSON.parse(raw) as SavedRun) : null;
   } catch {
     return null;
   }
@@ -101,17 +102,23 @@ export const useStore = create<State>((set, get) => ({
   summary: null,
   toast: null,
   signedOut: null,
+  saveFailed: false,
 
   async load() {
     try {
       const boot = await api.bootstrap();
       const saved = loadRun();
-      // a finished run is only kept when its save was refused for an expired sign-in: it is sent again now
-      const runStillValid = !!saved && boot.workouts.some((w) => w.id === saved.workoutId) && (saved.phase !== 'done' || saved.unsaved === true);
+      // the run of another member on this device stays there for them
+      const theirs = !!saved && saved.memberId !== undefined && saved.memberId !== boot.me.id;
+      const unsaved = !!saved && saved.phase === 'done' && saved.unsaved === true;
+      // a finished run is only kept when its save failed: it is sent again now, however old;
+      // a session forgotten for more than 6 h is not resumed
+      const runStillValid =
+        !!saved && !theirs && boot.workouts.some((w) => w.id === saved.workoutId) && (unsaved || (saved.phase !== 'done' && Date.now() - saved.startedAt <= 6 * 3600 * 1000));
       const run = runStillValid ? saved : null;
-      set({ boot, error: null, signedOut: null, run, screen: run ? { name: 'run' } : get().screen });
-      if (!run) persistRun(null);
-      else if (run.phase === 'done') void get().finish();
+      set({ boot, error: null, signedOut: null, saveFailed: false, run, screen: run ? { name: 'run' } : get().screen });
+      if (!run && !theirs) persistRun(null);
+      else if (run?.phase === 'done') void get().finish();
     } catch (e) {
       if (e instanceof SignedOutError) {
         // nobody signed in: straight to the sign-in page, which brings back here
@@ -135,7 +142,7 @@ export const useStore = create<State>((set, get) => ({
 
   startWorkout(workoutId) {
     const workout = get().boot?.workouts.find((w) => w.id === workoutId);
-    const run = startRun(workoutId, Date.now(), warmupLines(workout?.warmup).length > 0);
+    const run: SavedRun = { ...startRun(workoutId, Date.now(), warmupLines(workout?.warmup).length > 0), memberId: get().boot?.me.id };
     persistRun(run);
     set({ run, summary: null, screen: { name: 'run' } });
   },
@@ -201,10 +208,15 @@ export const useStore = create<State>((set, get) => ({
     // one save at a time: the run stays on screen until the server has answered
     if (finishing) return;
     finishing = true;
-    // a run sent again after a sign-in keeps the time it was really finished at
+    // a run sent again (after a failure or a sign-in) keeps the time it was really finished at, so the server
+    // recognises it (same member, workout and start) and saves it once
     const finishedAt = (run as SavedRun).finishedAt ?? Date.now();
+    // kept on the device, marked finished, until the server has it: closing the app now loses nothing
+    const kept: SavedRun = { ...run, phase: 'done', restEndsAt: null, unsaved: true, finishedAt, memberId: (run as SavedRun).memberId ?? boot.me.id };
+    persistRun(kept);
+    set({ saveFailed: false });
     try {
-      const res = await api.finishSession({ workoutId: run.workoutId, date: localDate(), startedAt: run.startedAt, finishedAt, sets: run.log });
+      const res = await api.finishSession({ workoutId: run.workoutId, date: localDate(new Date(finishedAt)), startedAt: run.startedAt, finishedAt, sets: run.log });
       const summary: Summary = {
         workoutName: workout.name,
         xp: res.xp,
@@ -218,14 +230,9 @@ export const useStore = create<State>((set, get) => ({
       set({ run: null, summary });
       await get().load();
     } catch (e) {
-      if (e instanceof SignedOutError) {
-        // the run stays on the device, marked finished: after sign-in, load() sends it again with the same start
-        const kept: SavedRun = { ...run, phase: 'done', restEndsAt: null, unsaved: true, finishedAt };
-        persistRun(kept);
-        set({ run: kept, signedOut: e.loginUrl });
-      } else {
-        get().notify(`Enregistrement impossible : ${msg(e)}`, true);
-      }
+      // the run stays on the device: load() or "Réessayer" sends it again with the same start and end
+      if (e instanceof SignedOutError) set({ run: kept, signedOut: e.loginUrl });
+      else set({ run: kept, saveFailed: true });
     } finally {
       finishing = false;
     }

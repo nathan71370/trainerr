@@ -15,6 +15,7 @@ export function Run() {
   const exercise = step ? boot.exercises.find((e) => e.id === step.exerciseId) : undefined;
   const workout = boot.workouts.find((w) => w.id === run.workoutId);
   const signedOut = useStore((s) => s.signedOut);
+  const saveFailed = useStore((s) => s.saveFailed);
   const now = useNow(true);
 
   useWakeLock();
@@ -30,6 +31,28 @@ export function Run() {
           <a className="big expired-login" href={loginHref(signedOut, currentPage())}>
             Se reconnecter
           </a>
+        </div>
+      </div>
+    );
+  }
+
+  if (run.phase === 'done' && run.log.length > 0) {
+    // finished: being sent, or kept on the device after a failed save until "Réessayer" gets it through
+    return (
+      <div className="run">
+        <div className="run-summary">
+          <p className="kicker">Séance terminée</p>
+          {workout && <h1>{workout.name}</h1>}
+          {saveFailed ? (
+            <>
+              <p className="expired-note">La séance n’a pas pu être enregistrée.</p>
+              <button className="big" onClick={() => void finish()}>
+                Réessayer
+              </button>
+            </>
+          ) : (
+            <p className="muted">Enregistrement…</p>
+          )}
         </div>
       </div>
     );
