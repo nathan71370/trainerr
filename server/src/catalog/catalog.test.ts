@@ -64,11 +64,11 @@ test('every seeded exercise has a legacy entry with the same text', () => {
 
 const HOME_KIT = new Set(['bodyweight', 'dumbbells', 'bench', 'bands']);
 const atHome = (e: CatalogEntry) => e.equipment.every((t) => HOME_KIT.has(t));
-for (const [group, min] of [['chest', 16], ['back', 20], ['shoulders', 16]] as const) {
+for (const [group, min, home] of [['chest', 16, 3], ['back', 20, 3], ['shoulders', 16, 3], ['biceps', 12, 3], ['triceps', 12, 3], ['forearms', 5, 2], ['core', 18, 3]] as const) {
   test(`${group} has at least ${min} entries`, () => {
     assert.ok(CATALOG.filter((e) => e.group === group).length >= min, `${CATALOG.filter((e) => e.group === group).length} ${group} entries`);
   });
-  test(`${group}: at least 3 entries need nothing but bodyweight, dumbbells, bench or bands`, () => {
-    assert.ok(CATALOG.filter((e) => e.group === group && atHome(e)).length >= 3);
+  test(`${group}: at least ${home} entries need nothing but bodyweight, dumbbells, bench or bands`, () => {
+    assert.ok(CATALOG.filter((e) => e.group === group && atHome(e)).length >= home, `${CATALOG.filter((e) => e.group === group && atHome(e)).length} ${group} entries at home`);
   });
 }

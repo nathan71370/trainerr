@@ -1,15 +1,19 @@
 import { BY_ANIM } from '../garmin.ts';
 import { KNOWN_ANIMS } from './anims.ts';
 import { BACK_ENTRIES } from './entries/back.ts';
+import { BICEPS_ENTRIES } from './entries/biceps.ts';
 import { CHEST_ENTRIES } from './entries/chest.ts';
+import { CORE_ENTRIES } from './entries/core.ts';
+import { FOREARMS_ENTRIES } from './entries/forearms.ts';
 import { LEGACY_ENTRIES } from './entries/legacy.ts';
 import { SHOULDERS_ENTRIES } from './entries/shoulders.ts';
+import { TRICEPS_ENTRIES } from './entries/triceps.ts';
 import { EQUIPMENT, MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
 
 export type { CatalogEntry } from './types.ts';
 
 /** Every built-in exercise: all the entries files, concatenated. */
-export const CATALOG: CatalogEntry[] = [...LEGACY_ENTRIES, ...CHEST_ENTRIES, ...BACK_ENTRIES, ...SHOULDERS_ENTRIES];
+export const CATALOG: CatalogEntry[] = [...LEGACY_ENTRIES, ...CHEST_ENTRIES, ...BACK_ENTRIES, ...SHOULDERS_ENTRIES, ...BICEPS_ENTRIES, ...TRICEPS_ENTRIES, ...FOREARMS_ENTRIES, ...CORE_ENTRIES];
 
 const SLUG = /^[a-z0-9-]{2,48}$/;
 const MIN_NOTES = 60;
