@@ -325,6 +325,22 @@ test('apply replace: old workouts gone, past sessions keep their name, the 7 day
   cleanup();
 });
 
+test('apply replace drops the member’s stored analysis (workout ids are reused, a stale suggestion would hit another workout); add keeps it; other members keep theirs', async () => {
+  const { ada, bob, cleanup, db } = await members();
+  const uid = (id: string) => (db.prepare('SELECT id FROM users WHERE oidc_sub = ?').get(id) as any).id as number;
+  await ada('/api/workouts', post({ name: 'Ancienne A' }));
+  await bob('/api/workouts', post({ name: 'Bob A' }));
+  const body = JSON.stringify({ summary: 'x', findings: [], suggestions: [] });
+  for (const id of ['ada', 'bob']) db.prepare('INSERT INTO ai_reports (user_id, created_at, body) VALUES (?, 1, ?)').run(uid(id), body);
+  const reports = (id: string) => (db.prepare('SELECT COUNT(*) AS n FROM ai_reports WHERE user_id = ?').get(uid(id)) as any).n;
+  assert.equal((await apply(ada, { draft: draft(), mode: 'add', equipment: HOME })).status, 201);
+  assert.equal(reports('ada'), 1, 'add keeps the report');
+  assert.equal((await apply(ada, { draft: draft(), mode: 'replace', equipment: HOME })).status, 201);
+  assert.equal(reports('ada'), 0, 'replace drops the report');
+  assert.equal(reports('bob'), 1, 'another member keeps theirs');
+  cleanup();
+});
+
 test('apply replace is one transaction: a failure leaves the old programme whole', async () => {
   const { ada, app, cleanup, db } = await members();
   await ada('/api/workouts', post({ name: 'Ancienne A' }));

@@ -236,7 +236,11 @@ export function aiProgrammeRoutes(app: Hono, o: { db: DatabaseSync; ask: Ask; me
       workouts.push({ name: w.name, subtitle: w.subtitle, warmup: w.warmup, items });
     }
     const created = inTransaction(db, () => {
-      if (b.mode === 'replace') db.prepare('DELETE FROM workouts WHERE user_id = ?').run(uid); // items go with them; sessions keep workout_name; schedule days become NULL
+      if (b.mode === 'replace') {
+        db.prepare('DELETE FROM workouts WHERE user_id = ?').run(uid); // items go with them; sessions keep workout_name; schedule days become NULL
+        // The stored analysis speaks of workout ids that the new workouts take again (ids restart after the delete): drop it.
+        db.prepare('DELETE FROM ai_reports WHERE user_id = ?').run(uid);
+      }
       const created = appendWorkouts(db, uid, now(), workouts);
       const days = draft.schedule.map((d) => (d === null ? null : created[d]));
       if (b.mode === 'replace') days.forEach((d, day) => setScheduleDay(db, uid, day, d));
