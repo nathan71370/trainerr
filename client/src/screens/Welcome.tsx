@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useStore } from '../store';
 import { fmtLongDate, plural } from '../format';
 import { Top } from '../components/ui';
+import { ofName } from '../account';
 import type { Member, MemberProgram } from '../types';
 
 type Candidate = { member: Member; program: MemberProgram };
@@ -38,7 +39,7 @@ export function Welcome() {
     setBusy(true);
     try {
       await copyProgram(c.member.id);
-      notify(`Programme de ${c.member.name} copié.`);
+      notify(`Programme ${ofName(c.member.name)}${c.member.name} copié.`);
     } catch (e) {
       notify(message(e), true);
       setBusy(false);
@@ -54,7 +55,8 @@ export function Welcome() {
         {picked ? (
           <section className="welcome-step">
             <p className="today-sub">
-              Le programme de <strong>{picked.member.name}</strong> : ses séances et sa semaine, sans ses charges. Tu pourras tout changer ensuite.
+              Le programme {ofName(picked.member.name)}
+              <strong>{picked.member.name}</strong> : ses séances et sa semaine, sans ses charges. Tu pourras tout changer ensuite.
             </p>
             <ul className="exlist">
               {picked.program.workouts.map((w) => (

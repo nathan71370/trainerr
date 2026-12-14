@@ -15,3 +15,8 @@ export function loginHref(loginUrl: string, here: string): string {
 export function currentPage(): string {
   return `${location.pathname}${location.search}${location.hash}`;
 }
+
+/** French "de" before a member's name: « de Bob », but « d’Ada » before a vowel. */
+export function ofName(name: string): string {
+  return /^[aeiouyàâäéèêëîïôöùûü]/i.test(name) ? 'd’' : 'de ';
+}

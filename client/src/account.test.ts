@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { loginHref, SignedOutError } from './account';
+import { loginHref, ofName, SignedOutError } from './account';
 import { api, ApiError } from './api';
 import { useStore } from './store';
 import type { Bootstrap, Workout } from './types';
@@ -14,6 +14,14 @@ afterEach(() => {
 describe('loginHref', () => {
   test('sends back to the current page after sign-in', () => {
     expect(loginHref('/auth/login', '/#/run')).toBe('/auth/login?next=%2F%23%2Frun');
+  });
+});
+
+describe('ofName', () => {
+  test('elides "de" before a vowel', () => {
+    expect(ofName('Ada')).toBe('d’');
+    expect(ofName('Émile')).toBe('d’');
+    expect(ofName('Bob')).toBe('de ');
   });
 });
 
