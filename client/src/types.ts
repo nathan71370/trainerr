@@ -6,6 +6,8 @@ export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press'] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
+export type EquipmentProfile = { mode: 'gym' } | { mode: 'home'; items: Equipment[] };
+
 export interface Exercise {
   id: number;
   name: string;
@@ -121,7 +123,8 @@ export interface Bootstrap {
   /** `none`: one local member, no sign-in */
   authMode: 'none' | 'oidc';
   me: Me;
-  settings: { restSeconds: number };
+  /** equipment: null = never chosen */
+  settings: { restSeconds: number; equipment: EquipmentProfile | null };
   exercises: Exercise[];
   workouts: Workout[];
   /** Monday = index 0; workout id or null (rest) */

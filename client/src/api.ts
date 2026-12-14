@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { Bootstrap, Exercise, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import type { Bootstrap, EquipmentProfile, Exercise, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -55,7 +55,7 @@ export const api = {
   deleteWorkout: (id: number) => call<{ ok: true; schedule: (number | null)[] }>(`/api/workouts/${id}`, { method: 'DELETE' }),
 
   setSchedule: (days: (number | null)[]) => call<{ schedule: (number | null)[] }>('/api/schedule', { method: 'PUT', body: json({ days }) }),
-  setSettings: (s: { restSeconds: number }) => call<{ restSeconds: number }>('/api/settings', { method: 'PUT', body: json(s) }),
+  setSettings: (s: { restSeconds?: number; equipment?: EquipmentProfile }) => call<{ restSeconds: number; equipment: EquipmentProfile | null }>('/api/settings', { method: 'PUT', body: json(s) }),
 
   finishSession: (s: { workoutId: number; date: string; startedAt: number; finishedAt: number; sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt?: number }[] }) =>
     call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }, { ownSignOut: true }),

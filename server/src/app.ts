@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileS
 import { randomBytes } from 'node:crypto';
 import { extname, join } from 'node:path';
 import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
+import { parseProfile, readProfile } from './equipment.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
@@ -148,6 +149,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     return days;
   };
   const restSeconds = (userId: number) => Number(getUserSetting(db, userId, 'restSeconds') ?? 90);
+  const equipmentOf = (userId: number) => readProfile(getUserSetting(db, userId, 'equipment'));
   const exerciseOf = (id: unknown, userId: number) => (isInt(id) ? (q.exercise.get(id, userId) as unknown as ExerciseRow | undefined) : undefined);
   const workoutOf = (id: unknown, userId: number) => (isInt(id) ? (q.workout.get(id, userId) as unknown as WorkoutRow | undefined) : undefined);
   const programJson = (userId: number) => ({
@@ -225,7 +227,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     return c.json({
       authMode: auth.mode,
       me: meJson(uid),
-      settings: { restSeconds: restSeconds(uid) },
+      settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid) },
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
       workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
@@ -453,9 +455,15 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   app.put('/api/settings', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
-    if (!isInt(b.restSeconds) || b.restSeconds < 10 || b.restSeconds > 600) return c.json({ error: 'repos entre 10 et 600 s' }, 400);
-    setUserSetting(db, me(c), 'restSeconds', String(b.restSeconds));
-    return c.json({ restSeconds: restSeconds(me(c)) });
+    const hasRest = b.restSeconds !== undefined;
+    const hasEquipment = b.equipment !== undefined;
+    if (!hasRest && !hasEquipment) return c.json({ error: 'réglage manquant' }, 400);
+    if (hasRest && (!isInt(b.restSeconds) || b.restSeconds < 10 || b.restSeconds > 600)) return c.json({ error: 'repos entre 10 et 600 s' }, 400);
+    const profile = hasEquipment ? parseProfile(b.equipment) : undefined;
+    if (hasEquipment && !profile) return c.json({ error: 'matériel invalide' }, 400);
+    if (hasRest) setUserSetting(db, me(c), 'restSeconds', String(b.restSeconds));
+    if (profile) setUserSetting(db, me(c), 'equipment', JSON.stringify(profile));
+    return c.json({ restSeconds: restSeconds(me(c)), equipment: equipmentOf(me(c)) });
   });
 
   // ---- completed sessions (history) ----

@@ -1068,3 +1068,27 @@ test('a photo cannot be uploaded to another member’s custom exercise', async (
   assert.deepEqual(readdirSync(mediaDir), []);
   cleanup();
 });
+
+test('the equipment profile is saved per member, validated, and restSeconds alone still works', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { name: 'Ada' });
+  const bob = as('b', { name: 'Bob' });
+  assert.equal((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, null);
+  let r = await ada('/api/settings', put({ equipment: { mode: 'home', items: ['dumbbells', 'bodyweight', 'dumbbells'] } }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { restSeconds: 90, equipment: { mode: 'home', items: ['dumbbells'] } });
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'home', items: ['dumbbells'] });
+  assert.equal((await bob('/api/bootstrap?date=2026-11-06')).body.settings.equipment, null);
+  r = await bob('/api/settings', put({ equipment: { mode: 'gym' } }));
+  assert.deepEqual(r.body.equipment, { mode: 'gym' });
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'home', items: ['dumbbells'] });
+  r = await ada('/api/settings', put({ equipment: { mode: 'home', items: ['trampoline'] } }));
+  assert.deepEqual(r, { status: 400, body: { error: 'matériel invalide' } });
+  assert.equal((await ada('/api/settings', put({}))).status, 400);
+  r = await ada('/api/settings', put({ restSeconds: 120 }));
+  assert.deepEqual(r.body, { restSeconds: 120, equipment: { mode: 'home', items: ['dumbbells'] } });
+  r = await ada('/api/settings', put({ restSeconds: 2, equipment: { mode: 'gym' } }));
+  assert.equal(r.status, 400);
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'home', items: ['dumbbells'] }, 'a refused request changes nothing');
+  cleanup();
+});

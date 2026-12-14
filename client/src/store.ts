@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { api, localDate, type ExerciseInput, type ItemInput } from './api';
 import { currentPage, loginHref, SignedOutError } from './account';
 import { buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, warmupLines, type RunState, type Step } from './runner';
-import type { Bootstrap, Exercise, PerformedSet, Profile, Workout } from './types';
+import type { Bootstrap, EquipmentProfile, Exercise, PerformedSet, Profile, Workout } from './types';
 
 export type Screen =
   | { name: 'home' }
@@ -61,6 +61,7 @@ interface State {
   deleteWorkout(id: number): Promise<void>;
   setSchedule(days: (number | null)[]): Promise<void>;
   setRest(restSeconds: number): Promise<void>;
+  setEquipment(profile: EquipmentProfile): Promise<void>;
   deleteSession(id: number): Promise<void>;
   saveName(name: string): Promise<void>;
   copyProgram(memberId: number): Promise<void>;
@@ -297,6 +298,10 @@ export const useStore = create<State>((set, get) => ({
   },
   async setRest(restSeconds) {
     await api.setSettings({ restSeconds });
+    await get().load();
+  },
+  async setEquipment(equipment) {
+    await api.setSettings({ equipment });
     await get().load();
   },
   async deleteSession(id) {
