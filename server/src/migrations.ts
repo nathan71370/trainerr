@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { SEED_EXERCISES, SEED_WORKOUTS } from './seed.ts';
+import { sessionRecords } from './records.ts';
 
 /** Content of the first release, to recognise what the user has not edited. */
 export const LEGACY_ROW_NAME = 'Rowing haltère à un bras';
@@ -205,6 +206,15 @@ const DATA_MIGRATIONS: DataMigration[] = [
         const book = db.prepare('UPDATE schedule SET workout_id = ? WHERE weekday = ? AND workout_id IS NULL');
         for (const weekday of [2, 5]) book.run(wid, weekday); // Wednesday and Saturday, Monday = 0
       }
+    },
+  },
+  {
+    // Feed: each session shows its personal records, counted when it is saved. The sessions saved
+    // before get theirs once, in the order they were finished (each against the ones finished before it).
+    id: 'session-records',
+    run(db) {
+      const up = db.prepare('UPDATE sessions SET records = ? WHERE id = ?');
+      for (const { id } of db.prepare('SELECT id FROM sessions ORDER BY finished_at, id').all() as { id: number }[]) up.run(sessionRecords(db, id), id);
     },
   },
 ];

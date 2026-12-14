@@ -10,19 +10,7 @@ import { CATALOG } from './catalog/index.ts';
 import { LEGACY_ENTRIES } from './catalog/entries/legacy.ts';
 import type { AuthLayer } from './auth.ts';
 import type { GarminSync } from './garminSync.ts';
-
-function setup() {
-  const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
-  const db = openDb(':memory:');
-  const app = createApp({ db, mediaDir, now: () => Date.parse('2026-11-06T18:00:00Z') });
-  const req = (path: string, init: RequestInit = {}) =>
-    app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
-  const json = async (path: string, init: RequestInit = {}) => {
-    const res = await req(path, init);
-    return { status: res.status, body: await res.json() };
-  };
-  return { db, app, req, json, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
-}
+import { DEL, post, put, setup, setupMembers, type Body } from './testHelpers.ts';
 
 test('the empty database is seeded with the exercises, workouts A/B/C and the schedule', async () => {
   const { json, cleanup } = setup();
@@ -715,33 +703,6 @@ test('stats over a period: defaults, everything, and invalid dates', async () =>
 });
 
 // ---- members (AUTH_MODE=oidc) ----
-
-type Body = any;
-
-/** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-function setupMembers() {
-  const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
-  const db = openDb(':memory:');
-  const auth: AuthLayer = {
-    mode: 'oidc',
-    identify: (c) => {
-      const sub = c.req.header('x-sub');
-      return sub ? { sub, name: c.req.header('x-name') ?? sub, isAdmin: c.req.header('x-admin') === '1' } : undefined;
-    },
-  };
-  const app = createApp({ db, mediaDir, now: () => Date.parse('2026-11-06T18:00:00Z'), auth });
-  /** a `json` function for that person; null = signed out */
-  const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
-    async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {
-      const who: Record<string, string> = sub === null ? {} : { 'x-sub': sub, 'x-name': name ?? sub, 'x-admin': admin ? '1' : '0' };
-      const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...who, ...(init.headers ?? {}) } });
-      return { status: res.status, body: await res.json() };
-    };
-  return { db, app, as, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
-}
-const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
-const put = (body: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(body) });
-const DEL: RequestInit = { method: 'DELETE' };
 
 test('signed out: the API answers 401 with the login URL, health stays open', async () => {
   const { as, cleanup } = setupMembers();

@@ -215,8 +215,12 @@ function migrateSchema(db: DatabaseSync): void {
       ALTER TABLE schedule_new RENAME TO schedule;
     `);
   }
+  // Feed: personal records counted when the session is saved (backfilled by the data migration 'session-records'),
+  // and every member's sessions read by finished_at (the rowid breaks ties).
+  if (!scols.includes('records')) db.exec('ALTER TABLE sessions ADD COLUMN records INTEGER NOT NULL DEFAULT 0');
   db.exec(`
     CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id, finished_at DESC);
+    CREATE INDEX IF NOT EXISTS sessions_by_finished ON sessions (finished_at);
     CREATE INDEX IF NOT EXISTS workouts_by_user ON workouts (user_id, position);
   `);
   // The rest time and the Garmin link are personal.

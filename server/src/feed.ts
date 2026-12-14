@@ -1,0 +1,116 @@
+/** Activity feed: every member's finished sessions, newest first. Read only. */
+import type { DatabaseSync } from 'node:sqlite';
+import { levelFor } from './xp.ts';
+import { round } from './weekly.ts';
+
+export interface FeedItem {
+  id: number;
+  member: { id: number; name: string; level: number };
+  workoutName: string;
+  date: string;
+  finishedAt: number;
+  durationSeconds: number;
+  setsDone: number;
+  volume: number;
+  xp: number;
+  records: number;
+  likes: number;
+  liked: boolean;
+  mine: boolean;
+}
+
+export const FEED_DEFAULT_LIMIT = 20;
+export const FEED_MAX_LIMIT = 50;
+
+/**
+ * Position in the feed: sessions are ordered by finished_at then id (both descending), so the cursor carries
+ * both and sessions finished at the same time are neither dropped nor repeated between pages.
+ * Opaque to the client, which only passes `next` back as `before`.
+ */
+export interface FeedCursor {
+  finishedAt: number;
+  id: number;
+}
+
+export const encodeCursor = (c: FeedCursor): string => `${c.finishedAt}_${c.id}`;
+
+/** undefined = not a cursor */
+export function decodeCursor(s: string): FeedCursor | undefined {
+  const at = s.lastIndexOf('_');
+  if (at <= 0) return undefined;
+  const f = s.slice(0, at);
+  const i = s.slice(at + 1);
+  const finishedAt = Number(f);
+  if (!/^\d+$/.test(i) || !/^-?[\d.e+-]+$/i.test(f) || !Number.isFinite(finishedAt)) return undefined;
+  const id = Number(i);
+  return Number.isSafeInteger(id) ? { finishedAt, id } : undefined;
+}
+
+interface Row {
+  id: number;
+  user_id: number;
+  member_name: string;
+  workout_name: string;
+  local_date: string;
+  started_at: number;
+  finished_at: number;
+  xp: number;
+  records: number;
+  sets_done: number;
+  volume: number;
+  likes: number;
+  liked: number;
+}
+
+/** Throws RangeError on a `before` that is not a cursor given by an earlier page. */
+export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: string; limit?: number }): { items: FeedItem[]; next: string | null } {
+  const limit = Math.min(FEED_MAX_LIMIT, Math.max(1, Number.isFinite(opts.limit) ? Math.floor(opts.limit as number) : FEED_DEFAULT_LIMIT));
+  const cursor = opts.before === undefined ? undefined : decodeCursor(opts.before);
+  if (opts.before !== undefined && !cursor) throw new RangeError('curseur invalide');
+  // one row more than the page tells whether another page follows
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.user_id, u.name AS member_name, s.workout_name, s.local_date, s.started_at, s.finished_at, s.xp, s.records,
+              (SELECT COUNT(*) FROM session_sets ss WHERE ss.session_id = s.id) AS sets_done,
+              (SELECT COALESCE(SUM(COALESCE(ss.reps, 0) * COALESCE(ss.weight, 0)), 0) FROM session_sets ss WHERE ss.session_id = s.id) AS volume,
+              -- likes come with their table (next task): only these two columns change
+              0 AS likes,
+              0 AS liked
+       FROM sessions s JOIN users u ON u.id = s.user_id
+       ${cursor ? 'WHERE (s.finished_at, s.id) < (?, ?)' : ''}
+       ORDER BY s.finished_at DESC, s.id DESC
+       LIMIT ?`,
+    )
+    .all(...(cursor ? [cursor.finishedAt, cursor.id] : []), limit + 1) as unknown as Row[];
+  const page = rows.slice(0, limit);
+
+  // current level of each member on the page
+  const xpOf = db.prepare('SELECT COALESCE(SUM(xp), 0) AS xp FROM sessions WHERE user_id = ?');
+  const levels = new Map<number, number>();
+  const levelOf = (userId: number) => {
+    let level = levels.get(userId);
+    if (level === undefined) {
+      level = levelFor((xpOf.get(userId) as { xp: number }).xp).level;
+      levels.set(userId, level);
+    }
+    return level;
+  };
+
+  const items = page.map((r): FeedItem => ({
+    id: r.id,
+    member: { id: r.user_id, name: r.member_name, level: levelOf(r.user_id) },
+    workoutName: r.workout_name,
+    date: r.local_date,
+    finishedAt: r.finished_at,
+    durationSeconds: Math.max(0, Math.round((r.finished_at - r.started_at) / 1000)),
+    setsDone: r.sets_done,
+    volume: round(r.volume, 2),
+    xp: r.xp,
+    records: r.records,
+    likes: r.likes,
+    liked: r.liked === 1,
+    mine: r.user_id === viewerId,
+  }));
+  const last = page[page.length - 1];
+  return { items, next: rows.length > limit && last ? encodeCursor({ finishedAt: last.finished_at, id: last.id }) : null };
+}

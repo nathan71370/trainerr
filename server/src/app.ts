@@ -14,6 +14,8 @@ import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './user
 import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
+import { sessionRecords } from './records.ts';
+import { feedPage } from './feed.ts';
 
 export interface AppOptions {
   db: DatabaseSync;
@@ -117,9 +119,9 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     profile: db.prepare('SELECT COALESCE(SUM(xp), 0) AS xp, COUNT(*) AS n FROM sessions WHERE user_id = ?'),
     sessionByDate: db.prepare('SELECT id FROM sessions WHERE user_id = ? AND local_date = ? AND workout_id = ? ORDER BY finished_at DESC LIMIT 1'),
     recent: db.prepare(`
-      SELECT s.id, s.workout_id, s.workout_name, s.local_date, s.started_at, s.finished_at, s.xp,
+      SELECT s.id, s.workout_id, s.workout_name, s.local_date, s.started_at, s.finished_at, s.xp, s.records, s.user_id, u.name AS member_name,
              (SELECT COUNT(*) FROM session_sets ss WHERE ss.session_id = s.id) AS sets_done
-      FROM sessions s WHERE s.user_id = ? ORDER BY s.finished_at DESC LIMIT ?`),
+      FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.user_id = ? ORDER BY s.finished_at DESC LIMIT ?`),
     lastPerf: db.prepare(`
       SELECT ss.exercise_id, ss.session_id, s.local_date, ss.set_index, ss.reps, ss.seconds, ss.weight
       FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
@@ -128,7 +130,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
                              WHERE ss2.exercise_id = ss.exercise_id AND s2.user_id = s.user_id ORDER BY s2.finished_at DESC LIMIT 1)
       ORDER BY ss.exercise_id, ss.set_index`),
     /** any member's session: the feed reads them */
-    session: db.prepare('SELECT * FROM sessions WHERE id = ?'),
+    session: db.prepare('SELECT s.*, u.name AS member_name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?'),
     sessionSets: db.prepare('SELECT * FROM session_sets WHERE session_id = ? ORDER BY id'),
   };
 
@@ -249,6 +251,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       durationSeconds: Math.max(0, Math.round(((r.finished_at as number) - (r.started_at as number)) / 1000)),
       xp: r.xp,
       setsDone: r.sets_done,
+      records: r.records,
+      member: { id: r.user_id, name: r.member_name },
     };
   }
 
@@ -508,6 +512,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       );
       const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
       for (const s of sets) ins.run(id, s.exerciseId, s.name, s.setIndex, s.reps, s.seconds, s.weight, s.doneAt);
+      // counted once, here: a replay (200 above) never recomputes them
+      db.prepare('UPDATE sessions SET records = ? WHERE id = ?').run(sessionRecords(db, id), id);
       db.prepare('COMMIT').run();
     } catch (e) {
       db.prepare('ROLLBACK').run();
@@ -538,6 +544,19 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const id = Number(c.req.param('id'));
     if (db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(id, me(c)).changes === 0) return c.json({ error: 'séance inconnue' }, 404);
     return c.json({ ok: true, profile: profileJson(me(c)) });
+  });
+
+  // ---- activity feed: every member's finished sessions (needs sign-in: alone there is nobody to follow) ----
+  const social = () => auth.mode !== 'none';
+  app.get('/api/feed', (c) => {
+    if (!social()) return c.json({ error: 'indisponible' }, 404);
+    const limit = c.req.query('limit');
+    try {
+      return c.json(feedPage(db, me(c), { before: c.req.query('before'), limit: limit === undefined ? undefined : Number(limit) }));
+    } catch (e) {
+      if (e instanceof RangeError) return c.json({ error: 'curseur invalide' }, 400);
+      throw e;
+    }
   });
 
   // ---- weekly review (Monday to Sunday) compared with the week before ----

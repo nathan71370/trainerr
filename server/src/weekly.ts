@@ -118,7 +118,7 @@ export function delta(current: number, previous: number): Delta {
 }
 
 /** A set counts for the "best set" if something was done. */
-const performed = (s: BestSet) => (s.reps ?? 0) > 0 || (s.seconds ?? 0) > 0;
+export const performed = (s: BestSet) => (s.reps ?? 0) > 0 || (s.seconds ?? 0) > 0;
 
 /** Weight first, then repetitions, then duration. > 0 if `a` is better than `b`. */
 export function compareSets(a: BestSet, b: BestSet): number {
