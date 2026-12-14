@@ -125,6 +125,15 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       created_at INTEGER NOT NULL,
       last_used_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS ai_settings (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      provider TEXT NOT NULL CHECK (provider IN ('anthropic','openai')),
+      key_cipher BLOB NOT NULL,
+      key_last4 TEXT NOT NULL,
+      base_url TEXT,
+      model TEXT,
+      updated_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

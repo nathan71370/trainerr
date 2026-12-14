@@ -13,6 +13,8 @@ import { statsSummary } from './stats.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
 import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
+import { aiSettingsRoutes } from './ai/settings.ts';
+import type { AiOptions } from './ai/types.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
 import { feedPage } from './feed.ts';
@@ -35,6 +37,8 @@ export interface AppOptions {
   auth?: AuthLayer;
   /** Web Push sender; absent = no notifications (always absent without sign-in) */
   push?: PushSender;
+  /** AI coach: the key box and the guarded fetch; absent or null = feature unavailable (no SECRET_KEY) */
+  ai?: AiOptions | null;
   /** tests: receives each notification job started after a response, to wait for it */
   onNotify?: (job: Promise<unknown>) => void;
 }
@@ -102,7 +106,7 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, onNotify }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, onNotify }: AppOptions): Hono {
   const app = new Hono();
   const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
   const garmin: GarminFor =
@@ -250,6 +254,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       me: meJson(uid),
       settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid), notifications: readPrefs(db, uid) },
       push: pusher() ? { publicKey: pusher()!.publicKey } : null,
+      ai: ai ? { configured: !!db.prepare('SELECT 1 FROM ai_settings WHERE user_id = ?').get(uid) } : null,
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
       workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
@@ -632,6 +637,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----
+  aiSettingsRoutes(app, { db, box: ai?.box ?? null, me, now });
+
   const noPush = (c: Context) => c.json({ error: 'indisponible' }, 404);
   app.post('/api/push/subscriptions', async (c) => {
     if (!pusher()) return noPush(c);

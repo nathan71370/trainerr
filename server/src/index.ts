@@ -8,6 +8,9 @@ import { LOCAL_USER_ID } from './users.ts';
 import { moveLegacyGarminTokens, processBridge } from './garminBridge.ts';
 import { createGarminSync, type GarminSync } from './garminSync.ts';
 import { webPushSender } from './webPush.ts';
+import { createSafeFetch } from './ai/safeFetch.ts';
+import { serverKeyBox } from './ai/keyBox.ts';
+import type { AiOptions } from './ai/types.ts';
 import { parsePushHosts, type PushSender } from './push.ts';
 
 const port = Number(process.env.PORT ?? 3000);
@@ -57,7 +60,15 @@ if (auth.mode === 'oidc') {
     console.error(`Notifications désactivées : ${why}.`);
   }
 }
-const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push });
+// AI coach: needs SECRET_KEY (16 characters or more) to seal the members' keys; without it the feature is off.
+const aiBox = serverKeyBox(process.env.SECRET_KEY);
+let ai: AiOptions | null = null;
+if (aiBox) {
+  ai = { box: aiBox, fetch: createSafeFetch({ allowedHosts: (process.env.AI_ALLOWED_HOSTS ?? '').split(',') }) };
+} else {
+  console.log('Coach IA désactivé : SECRET_KEY (16 caractères au moins) n’est pas défini.');
+}
+const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push, ai });
 
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin(LOCAL_USER_ID).status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);

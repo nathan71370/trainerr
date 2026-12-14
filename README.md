@@ -91,6 +91,8 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` |
 | `VAPID_SUBJECT` | contact given to the push services with notifications, an `https:` URL or a `mailto:` address; the VAPID keys are created in the database on first start | `APP_URL` |
 | `PUSH_HOSTS` | extra push-service hosts allowed as notification endpoints, comma-separated suffixes (the push services of Chrome, Firefox, Safari and Edge are always allowed) | unset |
+| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings; without it the AI coach is off. Keep it: changing it makes stored keys unreadable | unset |
+| `AI_ALLOWED_HOSTS` | hosts on a private network that members may use as their AI service, comma-separated (`host` or `host:port`); public hosts need nothing | unset |
 | `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |
 | `TRAINERR_TZ` | time zone used for the local start time of Garmin activities | `Europe/Paris` |
 | `TRAINERR_PORT` | port published by `compose.yaml` | `3000` |
@@ -101,6 +103,10 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 Outside the image, three more variables locate the pieces: `STATIC_DIR` (the built client, `client/dist`), `GARMIN_PYTHON` (the Python interpreter of the Garmin bridge, `server/garmin/.venv/bin/python`) and `GARMIN_DIR` (the folder of `bridge.py`). `GARMIN_PAUSE` is the pause in seconds before each call to Garmin (default `1`).
 
 The day shown as "today" is the one of the device; the server itself runs in UTC.
+
+## AI coach
+
+Each member can paste the key of their own AI service (Anthropic, or any OpenAI-compatible service) in Settings. The feature only exists when `SECRET_KEY` is set. Keys are sealed with AES-256-GCM, with a key derived from `SECRET_KEY` and the account id bound to each value: a copy of the database alone does not give them away, and a row moved to another account does not open. A key is never returned (only its last four characters), never logged, and is opened for one request at a time. Calls to the service go through a guarded fetch: https only, public addresses only unless the host is listed in `AI_ALLOWED_HOSTS`, bounded time and size, redirects never followed with the key.
 
 ## MCP server
 

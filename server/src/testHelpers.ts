@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { openDb } from './db.ts';
 import { createApp } from './app.ts';
 import type { AuthLayer } from './auth.ts';
+import { keyBoxFromSecret } from './ai/keyBox.ts';
+import type { AiOptions, AiProvider, Provider } from './ai/types.ts';
 import type { PushMessage, PushSender, PushTarget } from './push.ts';
 
 export const TEST_NOW = Date.parse('2026-11-06T18:00:00Z');
@@ -42,11 +44,20 @@ function notifications() {
   return { onNotify: (p: Promise<unknown>) => { pending.push(p); }, settle: async () => { await Promise.all(pending.splice(0)); } };
 }
 
+/** AI options for tests: a real box on a fixed secret and a fetch that fails the test if anything tries to reach the network. */
+export function testAi(providers?: Partial<Record<AiProvider, Provider>>): AiOptions {
+  return {
+    box: keyBoxFromSecret('test-secret-test-secret'),
+    fetch: async () => { throw new Error('the network must not be reached in tests'); },
+    providers,
+  };
+}
+
 /** App without sign-in (AUTH_MODE=none): everything is the local member's. */
-export function setup({ push, now = () => TEST_NOW }: { push?: PushSender; now?: () => number } = {}) {
+export function setup({ push, ai, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
-  const app = createApp({ db, mediaDir, now, push });
+  const app = createApp({ db, mediaDir, now, push, ai });
   const req = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
   const json = async (path: string, init: RequestInit = {}) => {
@@ -57,7 +68,7 @@ export function setup({ push, now = () => TEST_NOW }: { push?: PushSender; now?:
 }
 
 /** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-export function setupMembers({ push }: { push?: PushSender } = {}) {
+export function setupMembers({ push, ai }: { push?: PushSender; ai?: AiOptions | null } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const auth: AuthLayer = {
@@ -68,7 +79,7 @@ export function setupMembers({ push }: { push?: PushSender } = {}) {
     },
   };
   const { onNotify, settle } = notifications();
-  const app = createApp({ db, mediaDir, now: () => TEST_NOW, auth, push, onNotify });
+  const app = createApp({ db, mediaDir, now: () => TEST_NOW, auth, push, ai, onNotify });
   /** a `json` function for that person; null = signed out */
   const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
     async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {
