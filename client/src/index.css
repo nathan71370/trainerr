@@ -987,6 +987,24 @@ body {
 .form.settings {
   gap: 16px;
 }
+/* read-only sheet of a catalogue exercise */
+.top-actions > p {
+  align-self: center;
+}
+.form.sheet {
+  gap: 20px;
+}
+.sheet .media {
+  aspect-ratio: 16 / 9;
+  max-width: 520px;
+}
+.sheet p {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.sheet-notes {
+  white-space: pre-line;
+}
 .group {
   display: grid;
   gap: 6px;

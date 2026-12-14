@@ -271,10 +271,14 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     }
   }
 
+  // the catalogue (built-in exercises) is shared by every member: nobody edits or deletes it
+  const catalogueLocked = (c: Context) => c.json({ error: 'exercice du catalogue : non modifiable' }, 403);
+
   app.put('/api/exercises/:id', async (c) => {
     const id = Number(c.req.param('id'));
     const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
+    if (cur.builtin) return catalogueLocked(c);
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const name = b.name === undefined ? cur.name : str(b.name);
     if (!name) return c.json({ error: 'nom requis' }, 400);
@@ -305,6 +309,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const id = Number(c.req.param('id'));
     const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
+    if (cur.builtin) return catalogueLocked(c);
     removeLocalMedia(cur.media);
     db.prepare('DELETE FROM exercises WHERE id = ?').run(id);
     return c.json({ ok: true });
@@ -314,6 +319,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const id = Number(c.req.param('id'));
     const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
+    if (cur.builtin) return catalogueLocked(c);
     const body = await c.req.parseBody().catch(() => ({}));
     const file = (body as Record<string, unknown>).file;
     if (!(file instanceof File)) return c.json({ error: 'fichier manquant' }, 400);
@@ -331,6 +337,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const id = Number(c.req.param('id'));
     const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
+    if (cur.builtin) return catalogueLocked(c);
     removeLocalMedia(cur.media);
     db.prepare('UPDATE exercises SET media = NULL WHERE id = ?').run(id);
     return c.json(exerciseJson(exerciseOf(id, me(c))!));

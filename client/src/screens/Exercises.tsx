@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { selectExercise, useStore } from '../store';
-import { Confirm, Field, Toggle, Top } from '../components/ui';
-import type { Mode } from '../types';
+import { Confirm, Field, Media, Toggle, Top } from '../components/ui';
+import type { Exercise, Mode } from '../types';
 import { ANIM_LIST } from '../anim/catalog';
 import { ExerciseAnim } from '../anim/ExerciseAnim';
 
@@ -42,8 +42,42 @@ export function Exercises() {
   );
 }
 
+/** Rendered for any id: a catalogue exercise opens read-only, the others in the editor. */
 export function ExerciseEdit({ id }: { id: number | null }) {
   const exercise = useStore((s) => selectExercise(s, id));
+  if (exercise?.builtin) return <CatalogueSheet exercise={exercise} />;
+  return <ExerciseForm key={id ?? 'new'} id={id} exercise={exercise} />;
+}
+
+/** A catalogue exercise is shared by every member: shown, never edited. */
+function CatalogueSheet({ exercise }: { exercise: Exercise }) {
+  const details = [exercise.mode === 'time' ? 'au temps' : '', exercise.weighted ? 'avec charge' : '', exercise.unilateral ? 'par côté' : ''].filter(Boolean);
+  return (
+    <>
+      <Top title={exercise.name}>
+        <p className="muted small">Exercice du catalogue</p>
+      </Top>
+      <div className="form sheet">
+        <div className="group">
+          <span>Muscles travaillés</span>
+          <p>
+            {exercise.muscles || 'Non renseignés'}
+            {details.length > 0 && <span className="muted"> · {details.join(' · ')}</span>}
+          </p>
+        </div>
+        {(exercise.media || exercise.anim) && <Media exercise={exercise} />}
+        {exercise.notes && (
+          <div className="group">
+            <span>Comment faire</span>
+            <p className="sheet-notes">{exercise.notes}</p>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function ExerciseForm({ id, exercise }: { id: number | null; exercise: Exercise | undefined }) {
   const { go, saveExercise, deleteExercise, notify } = useStore();
   const [name, setName] = useState(exercise?.name ?? '');
   const [muscles, setMuscles] = useState(exercise?.muscles ?? '');

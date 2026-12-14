@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db.ts';
@@ -19,7 +19,7 @@ function setup() {
     const res = await req(path, init);
     return { status: res.status, body: await res.json() };
   };
-  return { db, app, req, json, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+  return { db, app, req, json, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 
 test('the empty database is seeded with the exercises, workouts A/B/C and the schedule', async () => {
@@ -350,17 +350,21 @@ test('an exercise can be created, edited and deleted', async () => {
 test('deleting an exercise used in a workout removes it from the workout', async () => {
   const { json, cleanup } = setup();
   const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
-  const exId = boot.workouts[0].items[0].exerciseId;
+  const w = boot.workouts[0];
+  const exId = (await json('/api/exercises', { method: 'POST', body: JSON.stringify({ name: 'Tirage maison' }) })).body.id;
+  const items = [...w.items, { exerciseId: exId, sets: 3, targetMin: 8, targetMax: 12, weight: null }];
+  assert.equal((await json(`/api/workouts/${w.id}`, { method: 'PUT', body: JSON.stringify({ ...w, items }) })).status, 200);
+  assert.equal((await json('/api/bootstrap?date=2026-11-06')).body.workouts[0].items.length, w.items.length + 1);
   await json(`/api/exercises/${exId}`, { method: 'DELETE' });
   const after = (await json('/api/bootstrap?date=2026-11-06')).body;
-  assert.equal(after.workouts[0].items.length, 6);
+  assert.equal(after.workouts[0].items.length, w.items.length);
+  assert.equal(after.workouts[0].items.some((it: { exerciseId: number }) => it.exerciseId === exId), false);
   cleanup();
 });
 
 test('a photo uploaded for an exercise is stored and served under /media', async () => {
   const { app, json, req, cleanup } = setup();
-  const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
-  const id = boot.exercises[0].id;
+  const id = (await json('/api/exercises', { method: 'POST', body: JSON.stringify({ name: 'Tirage maison' }) })).body.id;
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])], { type: 'image/png' }), 'photo.png');
   const res = await app.request(`/api/exercises/${id}/media`, { method: 'POST', body: form, headers: { host: 'trainerr.test' } });
@@ -374,6 +378,50 @@ test('a photo uploaded for an exercise is stored and served under /media', async
   assert.notEqual(bad.status, 200);
   const del = await json(`/api/exercises/${id}/media`, { method: 'DELETE' });
   assert.equal(del.body.media, null);
+  assert.equal((await req(ex.media)).status, 404, 'the file is removed with the photo');
+  cleanup();
+});
+
+/** Gives a built-in exercise a local photo file; returns its id, row and the file path. */
+function builtinWithMedia(db: ReturnType<typeof openDb>, mediaDir: string) {
+  const { id } = db.prepare('SELECT id FROM exercises WHERE builtin = 1 ORDER BY id LIMIT 1').get() as { id: number };
+  const file = join(mediaDir, `${id}-catalogue.png`);
+  writeFileSync(file, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  db.prepare('UPDATE exercises SET media = ? WHERE id = ?').run(`/media/${id}-catalogue.png`, id);
+  return { id, file, row: db.prepare('SELECT * FROM exercises WHERE id = ?').get(id) };
+}
+
+async function assertCatalogueLocked(
+  call: (path: string, init?: RequestInit) => Promise<{ status: number; body: unknown }>,
+  upload: (path: string, form: FormData) => Promise<{ status: number; body: unknown }>,
+  db: ReturnType<typeof openDb>,
+  mediaDir: string,
+) {
+  const { id, file, row } = builtinWithMedia(db, mediaDir);
+  const locked = { error: 'exercice du catalogue : non modifiable' };
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])], { type: 'image/png' }), 'photo.png');
+  for (const [what, r] of [
+    ['PUT', await call(`/api/exercises/${id}`, { method: 'PUT', body: JSON.stringify({ name: 'Renommé', mediaUrl: 'https://example.com/x.gif' }) })],
+    ['DELETE', await call(`/api/exercises/${id}`, { method: 'DELETE' })],
+    ['POST media', await upload(`/api/exercises/${id}/media`, form)],
+    ['DELETE media', await call(`/api/exercises/${id}/media`, { method: 'DELETE' })],
+  ] as const) {
+    assert.equal(r.status, 403, what);
+    assert.deepEqual(r.body, locked, what);
+  }
+  assert.deepEqual(db.prepare('SELECT * FROM exercises WHERE id = ?').get(id), row, 'the row is unchanged');
+  assert.equal(existsSync(file), true, 'the photo file of the catalogue exercise is kept');
+  assert.deepEqual(readdirSync(mediaDir), [`${id}-catalogue.png`], 'no file was written');
+}
+
+test('a catalogue exercise cannot be edited, deleted or get a photo (AUTH_MODE=none)', async () => {
+  const { db, app, json, mediaDir, cleanup } = setup();
+  const upload = async (path: string, form: FormData) => {
+    const res = await app.request(path, { method: 'POST', body: form, headers: { host: 'trainerr.test' } });
+    return { status: res.status, body: await res.json() };
+  };
+  await assertCatalogueLocked(json, upload, db, mediaDir);
   cleanup();
 });
 
@@ -663,7 +711,7 @@ function setupMembers() {
       const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...who, ...(init.headers ?? {}) } });
       return { status: res.status, body: await res.json() };
     };
-  return { db, app, as, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+  return { db, app, as, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 const put = (body: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(body) });
@@ -972,5 +1020,30 @@ test('MCP tokens: the eleventh token is refused', async () => {
   const ada = as('a', { name: 'Ada', admin: true });
   for (let i = 0; i < 10; i++) assert.equal((await ada('/api/mcp-tokens', post({ label: `t${i}` }))).status, 201);
   assert.equal((await ada('/api/mcp-tokens', post({ label: 'one too many' }))).status, 400);
+  cleanup();
+});
+
+test('a catalogue exercise cannot be edited, deleted or get a photo, even by the admin', async () => {
+  for (const admin of [true, false]) {
+    const { db, app, as, mediaDir, cleanup } = setupMembers();
+    const who = as('a', { admin });
+    const headers = { host: 'trainerr.test', 'x-sub': 'a', 'x-name': 'a', 'x-admin': admin ? '1' : '0' };
+    const upload = async (path: string, form: FormData) => {
+      const res = await app.request(path, { method: 'POST', body: form, headers });
+      return { status: res.status, body: await res.json() };
+    };
+    await assertCatalogueLocked(who, upload, db, mediaDir);
+    cleanup();
+  }
+});
+
+test('a photo cannot be uploaded to another member’s custom exercise', async () => {
+  const { app, as, mediaDir, cleanup } = setupMembers();
+  const ex = (await as('a', { admin: true })('/api/exercises', post({ name: 'Tirage maison' }))).body;
+  const form = new FormData();
+  form.append('file', new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1])], { type: 'image/png' }), 'photo.png');
+  const res = await app.request(`/api/exercises/${ex.id}/media`, { method: 'POST', body: form, headers: { host: 'trainerr.test', 'x-sub': 'b', 'x-name': 'b' } });
+  assert.equal(res.status, 404);
+  assert.deepEqual(readdirSync(mediaDir), []);
   cleanup();
 });
