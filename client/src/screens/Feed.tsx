@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { mergePage } from '../feed';
@@ -70,6 +70,8 @@ function FeedList({ session }: { session?: number }) {
   const [attempt, setAttempt] = useState(0);
   const onLike = useLikes(setItems);
   const today = localDate();
+  /** the link's session already reported as gone (said once, not again on a retry) */
+  const missing = useRef<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -80,6 +82,10 @@ function FeedList({ session }: { session?: number }) {
       .then(([page, detail]) => {
         if (!alive) return;
         const pinned = detail ? page.items.find((i) => i.id === detail.id) ?? itemOf(detail, boot.me.id, page.items, boot.profile.level) : null;
+        if (session !== undefined && !detail && missing.current !== session) {
+          missing.current = session;
+          useStore.getState().notify('Cette séance n’existe plus.');
+        }
         setItems(pinned ? mergePage([pinned], page.items) : page.items);
         setOpened(detail);
         setNext(page.next);

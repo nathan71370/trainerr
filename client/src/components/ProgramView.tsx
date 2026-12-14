@@ -38,7 +38,8 @@ export function ProgramView({ program, detailed = false }: { program: MemberProg
  * Copies a member's programme into one's own (workouts added after one's own, empty days filled, no weights),
  * then reloads everything. Shared by the first screen and the member page.
  */
-export function useCopyProgram(): { busy: boolean; copy: (member: { id: number; name: string }) => Promise<void> } {
+/** `copy` resolves to true when the programme was copied (false: the error was shown); it never rejects. */
+export function useCopyProgram(): { busy: boolean; copy: (member: { id: number; name: string }) => Promise<boolean> } {
   const { copyProgram, notify } = useStore();
   const [busy, setBusy] = useState(false);
   const copy = async (member: { id: number; name: string }) => {
@@ -46,8 +47,10 @@ export function useCopyProgram(): { busy: boolean; copy: (member: { id: number; 
     try {
       await copyProgram(member.id);
       notify(`Programme ${ofName(member.name)}${member.name} copié.`);
+      return true;
     } catch (e) {
       notify(e instanceof Error ? e.message : 'erreur', true);
+      return false;
     } finally {
       setBusy(false);
     }

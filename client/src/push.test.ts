@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { disablePush, enablePush, isPushOn, keyToBytes, pushSupport, resyncPush, sessionFromLocation } from './push';
+import { detachPush, disablePush, enablePush, isPushOn, keyToBytes, pushSupport, resyncPush, sessionFromLocation } from './push';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -202,6 +202,34 @@ describe('disablePush', () => {
     const { calls } = device({ permission: 'granted' });
     await disablePush();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('detachPush (sign-out)', () => {
+  test('deletes this device on the server and keeps the browser subscription', async () => {
+    const sub = fakeSub('https://fcm.googleapis.com/fcm/send/old', KEY);
+    const { calls } = device({ permission: 'granted', existing: sub });
+    await detachPush();
+    expect(calls).toEqual(['DELETE /api/push/subscriptions {"endpoint":"https://fcm.googleapis.com/fcm/send/old"}']);
+    expect(sub.unsubscribe).not.toHaveBeenCalled();
+  });
+  test('nothing subscribed or unsupported browser: nothing sent', async () => {
+    const { calls } = device({ permission: 'granted' });
+    await detachPush();
+    expect(calls).toEqual([]);
+    browser({ pushManager: false });
+    await expect(detachPush()).resolves.toBeUndefined();
+  });
+  test('the server fails: resolves anyway', async () => {
+    device({ permission: 'granted', existing: fakeSub('https://fcm.googleapis.com/fcm/send/old', KEY), status: 500 });
+    await expect(detachPush()).resolves.toBeUndefined();
+  });
+  test('a server that does not answer: resolves after the timeout', async () => {
+    device({ permission: 'granted', existing: fakeSub('https://fcm.googleapis.com/fcm/send/old', KEY) });
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const t = Date.now();
+    await expect(detachPush(50)).resolves.toBeUndefined();
+    expect(Date.now() - t).toBeLessThan(1000);
   });
 });
 

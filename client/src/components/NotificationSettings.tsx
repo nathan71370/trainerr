@@ -27,7 +27,7 @@ export function NotificationSettings({ publicKey }: { publicKey: string }) {
   // local copy so quick taps do not wait for the reload of each save; one save at a time, in tap order
   const [prefs, setPrefs] = useState<NotificationPrefs>(boot.settings.notifications);
   const queue = useRef<Promise<void>>(Promise.resolve());
-  // the members picked, kept while « Tous » is on so going back to « Seulement certains » gives them back
+  // the members picked, kept while « Tous » is on so going back to « Certains » gives them back
   const picked = useRef<number[]>(Array.isArray(prefs.sessions) ? prefs.sessions : []);
 
   useEffect(() => {
@@ -117,7 +117,7 @@ export function NotificationSettings({ publicKey }: { publicKey: string }) {
             Tous
           </button>
           <button type="button" aria-pressed={!!some} onClick={() => !some && save({ ...prefs, sessions: picked.current })}>
-            Seulement certains
+            Certains
           </button>
         </div>
         {some &&

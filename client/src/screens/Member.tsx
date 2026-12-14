@@ -27,6 +27,8 @@ export function MemberPage({ id, tab = 'sessions' }: { id: number; tab?: Tab }) 
   const [detail, setDetail] = useState<MemberDetail | null>(null);
   const [items, setItems] = useState<FeedItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  /** an unknown member (404): retrying would not help */
+  const [unknown, setUnknown] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const onLike = useLikes(setItems);
   const mine = id === boot.me.id;
@@ -35,6 +37,7 @@ export function MemberPage({ id, tab = 'sessions' }: { id: number; tab?: Tab }) 
     let alive = true;
     setDetail(null);
     setError(null);
+    setUnknown(false);
     api
       .member(id)
       .then((d) => {
@@ -42,7 +45,11 @@ export function MemberPage({ id, tab = 'sessions' }: { id: number; tab?: Tab }) 
         setDetail(d);
         setItems(d.recentSessions);
       })
-      .catch((e: unknown) => alive && setError(message(e)));
+      .catch((e: unknown) => {
+        if (!alive) return;
+        setUnknown(e instanceof ApiError && e.status === 404);
+        setError(message(e));
+      });
     return () => {
       alive = false;
     };
@@ -61,9 +68,11 @@ export function MemberPage({ id, tab = 'sessions' }: { id: number; tab?: Tab }) 
         <Top className="member-top" title="Membre" />
         <div className="blank">
           <p>Impossible de charger cette page : {error}.</p>
-          <button className="btn btn-quiet btn-sm" style={{ marginTop: 12 }} onClick={() => setAttempt((n) => n + 1)}>
-            Réessayer
-          </button>
+          {!unknown && (
+            <button className="btn btn-quiet btn-sm" style={{ marginTop: 12 }} onClick={() => setAttempt((n) => n + 1)}>
+              Réessayer
+            </button>
+          )}
         </div>
       </>
     );
@@ -118,6 +127,8 @@ function Program({ member, mine }: { member: { id: number; name: string }; mine:
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [asking, setAsking] = useState(false);
+  /** copied once: the button is gone until the page is left, so a second tap cannot copy it twice */
+  const [copied, setCopied] = useState(false);
   const { busy, copy } = useCopyProgram();
 
   useEffect(() => {
@@ -153,7 +164,9 @@ function Program({ member, mine }: { member: { id: number; name: string }; mine:
       </p>
       <ProgramView program={program} detailed />
       {!mine &&
-        (asking ? (
+        (copied ? (
+          <p className="muted">Programme copié dans tes séances.</p>
+        ) : asking ? (
           <div className="copy-confirm" role="group" aria-label="Confirmer la copie">
             <p>
               Ajouter {program.workouts.length > 1 ? `ses ${count}` : 'sa séance'} à ton programme ? Rien n’est remplacé : {program.workouts.length > 1 ? 'elles s’ajoutent après les tiennes et ne prennent' : 'elle s’ajoute après les tiennes et ne prend'} que tes jours libres. Tu pourras tout changer ensuite.
@@ -164,8 +177,10 @@ function Program({ member, mine }: { member: { id: number; name: string }; mine:
                 className="btn"
                 disabled={busy}
                 onClick={() =>
-                  void copy(member).then(() => {
+                  void copy(member).then((ok) => {
+                    if (!ok) return;
                     setAsking(false);
+                    setCopied(true);
                   })
                 }
               >

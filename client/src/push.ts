@@ -103,6 +103,21 @@ export async function disablePush(): Promise<void> {
   await sub.unsubscribe();
 }
 
+/**
+ * Sign-out: the device is removed on the server so the member leaving gets nothing more here; the browser
+ * subscription is kept, so the next member who signs in on this device takes it over (resyncPush). Gives up after
+ * `timeoutMs` (the sign-out must not wait); never rejects.
+ */
+export function detachPush(timeoutMs = 2000): Promise<void> {
+  const work = (async () => {
+    if (pushSupport() !== 'ok') return;
+    const reg = await registration();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (sub) await api.pushUnsubscribe(sub.endpoint);
+  })().catch(() => undefined);
+  return Promise.race([work, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
+}
+
 export async function isPushOn(): Promise<boolean> {
   if (pushSupport() !== 'ok' || env().Notification?.permission !== 'granted') return false;
   try {

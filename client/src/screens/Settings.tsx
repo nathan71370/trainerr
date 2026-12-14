@@ -7,6 +7,7 @@ import { GarminSection } from './GarminSection';
 import { Confirm, Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { NotificationSettings } from '../components/NotificationSettings';
+import { detachPush } from '../push';
 
 const REST_CHOICES = [60, 90, 120, 150, 180];
 
@@ -87,6 +88,22 @@ function AccountSection() {
   const { saveName, notify } = useStore();
   const [name, setName] = useState(me.name);
   const [busy, setBusy] = useState(false);
+  const leaving = useRef(false);
+  // back from the sign-out page through the history cache: the button works again
+  useEffect(() => {
+    const reset = () => { leaving.current = false; };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
+  }, []);
+
+  /** This device stops receiving the member's notifications (2 s at most), then the form is sent for real, once. */
+  const onLogout = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (leaving.current) return;
+    leaving.current = true;
+    const form = e.currentTarget;
+    void detachPush().then(() => form.submit());
+  };
 
   const onSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -116,7 +133,7 @@ function AccountSection() {
           </button>
         </div>
       </form>
-      <form method="post" action="/auth/logout" className="account-logout">
+      <form method="post" action="/auth/logout" className="account-logout" onSubmit={onLogout}>
         <button type="submit" className="btn btn-quiet btn-sm">
           Se déconnecter
         </button>
