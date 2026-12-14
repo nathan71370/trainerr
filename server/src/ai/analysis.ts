@@ -265,16 +265,19 @@ export function aiAnalysisRoutes(app: Hono, o: { db: DatabaseSync; ask: Ask; me:
     const uid = me(c);
     const idText = c.req.param('id');
     const id = /^[1-9]\d{0,8}$/.test(idText) ? Number(idText) : 0;
-    const report = id ? readReport(db, uid) : null;
-    const found = report?.suggestions.find((s) => s.id === id);
-    if (!report || !found) return c.json({ error: 'Cette suggestion n’existe pas.' }, 404);
+    if (!id) return c.json({ error: 'Cette suggestion n’existe pas.' }, 404);
     const b = (await c.req.json().catch(() => null)) as { action?: unknown; createdAt?: unknown } | null;
     const action = b?.action;
     if (action !== 'apply' && action !== 'ignore') return c.json({ error: 'Action invalide (apply ou ignore).' }, 400);
+    // read after the body: nothing awaits between this read and the transaction below
+    const report = readReport(db, uid);
     // the number alone names a different change in a newer report: the card must say which report it shows
-    if (b?.createdAt !== report.createdAt) {
+    // (a report that is gone, after a programme replacement, is outdated too)
+    if (!report || b?.createdAt !== report.createdAt) {
       return c.json({ error: 'outdated', message: 'Une analyse plus récente a remplacé celle que tu regardes. Je recharge le rapport.' }, 409);
     }
+    const found = report.suggestions.find((s) => s.id === id);
+    if (!found) return c.json({ error: 'Cette suggestion n’existe pas.' }, 404);
     const outcome = inTransaction(db, (): 'done' | 'not_pending' | 'outdated' => {
       // read again inside the transaction: the status is decided on what is stored now
       const fresh = readReport(db, uid)?.suggestions.find((s) => s.id === id);

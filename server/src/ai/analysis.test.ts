@@ -472,8 +472,9 @@ test('a weight suggestion on an exercise that stopped being weighted is outdated
 test('member B cannot read or act on member A’s report', async () => {
   const { ada, bob, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w })]);
   assert.deepEqual((await bob('/api/ai/analysis')).body, { report: null });
-  assert.equal((await suggestion(bob, 1, 'apply')).status, 404);
-  assert.equal((await suggestion(bob, 1, 'ignore')).status, 404);
+  // no report of his own: answered like a report that is gone, never with anything of A's
+  assert.equal((await suggestion(bob, 1, 'apply')).status, 409);
+  assert.equal((await suggestion(bob, 1, 'ignore')).status, 409);
   assert.equal(items(db, wid)[0].weight, 60);
   assert.equal((await ada('/api/ai/analysis')).body.report.suggestions[0].status, 'pending');
   // B has his own report; A's workout id in it is dropped (not B's workout)
