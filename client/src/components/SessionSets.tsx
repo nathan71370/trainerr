@@ -21,14 +21,23 @@ export function SessionSets({ detail }: { detail: SessionDetail }) {
 }
 
 export function groupSets(d: SessionDetail): { name: string; values: string[]; weight: number | null }[] {
-  const out: { name: string; values: string[]; weight: number | null }[] = [];
+  const groups: { name: string; sets: SessionDetail['sets'] }[] = [];
   for (const s of d.sets) {
-    let g = out.find((x) => x.name === s.exerciseName);
+    let g = groups.find((x) => x.name === s.exerciseName);
     if (!g) {
-      g = { name: s.exerciseName, values: [], weight: s.weight };
-      out.push(g);
+      g = { name: s.exerciseName, sets: [] };
+      groups.push(g);
     }
-    g.values.push(s.seconds !== null ? `${s.seconds} s` : String(s.reps ?? '–'));
+    g.sets.push(s);
   }
-  return out;
+  return groups.map((g) => {
+    const value = (s: SessionDetail['sets'][number]) => (s.seconds !== null ? `${s.seconds} s` : String(s.reps ?? '–'));
+    // one load for the whole exercise is written once at the end; different loads are written on each set
+    const same = g.sets.every((s) => s.weight === g.sets[0].weight);
+    return {
+      name: g.name,
+      values: g.sets.map((s) => (same || s.weight === null ? value(s) : `${value(s)} @ ${fmtWeight(s.weight)}`)),
+      weight: same ? g.sets[0].weight : null,
+    };
+  });
 }

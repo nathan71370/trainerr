@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { fmtDuration, fmtLongDate, fmtShortDate, plural } from '../format';
 import { Confirm, Top } from '../components/ui';
 import { SessionSets } from '../components/SessionSets';
+import { SessionEdit } from '../components/SessionEdit';
 import type { Bootstrap, SessionDetail } from '../types';
 
 /** « 12 séances · 2 140 XP · 480 min d’effort » */
@@ -15,16 +16,19 @@ export function historySub(boot: Bootstrap): string {
 /** `embedded`: inside the Fil screen (segment « Moi »), which has the header. */
 export function History({ embedded = false }: { embedded?: boolean }) {
   const boot = useStore((s) => s.boot)!;
-  const { deleteSession, notify, go } = useStore();
+  const { deleteSession, notify, go, refreshBoot } = useStore();
+  const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);
 
   const toggle = async (id: number) => {
     if (open === id) {
       setOpen(null);
+      setEditing(false);
       return;
     }
     setOpen(id);
+    setEditing(false);
     setDetail(null);
     try {
       setDetail(await api.session(id));
@@ -70,10 +74,26 @@ export function History({ embedded = false }: { embedded?: boolean }) {
                   <div className="detail">
                     {!detail || detail.id !== s.id ? (
                       <p className="muted">Chargement…</p>
+                    ) : editing ? (
+                      <SessionEdit
+                        detail={detail}
+                        onCancel={() => setEditing(false)}
+                        onSave={async (changes) => {
+                          await api.updateSessionSets(s.id, changes);
+                          setDetail(await api.session(s.id));
+                          setEditing(false);
+                          notify('Séance corrigée.');
+                          // records, last performances and stats follow the correction
+                          void refreshBoot().catch(() => {});
+                        }}
+                      />
                     ) : (
                       <>
                         <SessionSets detail={detail} />
-                        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+                        <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12, gap: 8, flexWrap: 'wrap' }}>
+                          <button className="btn btn-quiet btn-sm" onClick={() => setEditing(true)}>
+                            Modifier
+                          </button>
                           <Confirm
                             label="Supprimer cette séance"
                             confirmLabel="Confirmer la suppression"

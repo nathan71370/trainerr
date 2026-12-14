@@ -63,6 +63,9 @@ export const api = {
   finishSession: (s: { workoutId: number; date: string; startedAt: number; finishedAt: number; sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt?: number }[] }) =>
     call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }, { ownSignOut: true }),
   session: (id: number) => call<SessionDetail>(`/api/sessions/${id}`),
+  /** corrects the values of a finished session's sets */
+  updateSessionSets: (id: number, sets: { id: number; reps?: number; seconds?: number; weight: number | null }[]) =>
+    call<{ ok: true }>(`/api/sessions/${id}/sets`, { method: 'PUT', body: JSON.stringify({ sets }) }),
   deleteSession: (id: number) => call<{ ok: true; profile: Profile }>(`/api/sessions/${id}`, { method: 'DELETE' }),
 
   /** Everyone's finished sessions, newest first; `before`: the `next` of the page before (opaque). */

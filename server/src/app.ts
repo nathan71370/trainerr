@@ -535,6 +535,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const s = q.session.get(id) as Json | undefined;
     if (!s) return c.json({ error: 'séance inconnue' }, 404);
     const sets = (q.sessionSets.all(id) as Json[]).map((r) => ({
+      id: r.id,
       exerciseId: r.exercise_id,
       exerciseName: r.exercise_name,
       setIndex: r.set_index,
@@ -544,6 +545,50 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       doneAt: r.done_at,
     }));
     return c.json({ ...sessionSummary({ ...s, sets_done: sets.length }), likes: likeCount(db, id), liked: hasLiked(db, id, me(c)), sets });
+  });
+
+  // corrects the values of a finished session (a wrong weight, a miscounted rep): same sets, same exercises, same order
+  app.put('/api/sessions/:id/sets', async (c) => {
+    const uid = me(c);
+    const id = Number(c.req.param('id'));
+    const owned = db.prepare('SELECT id, finished_at FROM sessions WHERE id = ? AND user_id = ?').get(id, uid) as { id: number; finished_at: number } | undefined;
+    if (!owned) return c.json({ error: 'séance inconnue' }, 404);
+    const b = (await c.req.json().catch(() => ({}))) as Json;
+    if (!Array.isArray(b.sets) || b.sets.length === 0 || b.sets.length > 500) return c.json({ error: 'séries requises' }, 400);
+    type StoredSet = { id: number; reps: number | null; seconds: number | null; weight: number | null };
+    const current = new Map((q.sessionSets.all(id) as unknown as StoredSet[]).map((r) => [r.id, r]));
+    const changes: { id: number; reps: number | null; seconds: number | null; weight: number | null }[] = [];
+    const seen = new Set<number>();
+    for (const raw of b.sets) {
+      const s = (raw ?? {}) as Json;
+      const cur = isInt(s.id) ? current.get(s.id) : undefined;
+      if (!cur || seen.has(cur.id)) return c.json({ error: 'série inconnue' }, 400);
+      seen.add(cur.id);
+      // a timed set stays timed, a counted set stays counted
+      const timed = cur.seconds !== null;
+      const value = timed ? s.seconds : s.reps;
+      if (!isInt(value) || value < 0 || value > (timed ? 36000 : 1000)) return c.json({ error: timed ? 'durée invalide' : 'répétitions invalides' }, 400);
+      if (s.weight !== null && s.weight !== undefined && (!isNum(s.weight) || s.weight < 0 || s.weight > 1000)) return c.json({ error: 'charge invalide' }, 400);
+      const weight = s.weight === undefined ? cur.weight : s.weight === null || s.weight === 0 ? null : Math.round(s.weight * 100) / 100;
+      changes.push({ id: cur.id, reps: timed ? cur.reps : value, seconds: timed ? value : cur.seconds, weight });
+    }
+    db.prepare('BEGIN').run();
+    try {
+      const up = db.prepare('UPDATE session_sets SET reps = ?, seconds = ?, weight = ? WHERE id = ? AND session_id = ?');
+      for (const ch of changes) up.run(ch.reps, ch.seconds, ch.weight, ch.id, id);
+      // a corrected set can make or unmake a record here and in every session finished after this one
+      const later = db.prepare('SELECT id FROM sessions WHERE user_id = ? AND (finished_at > ? OR (finished_at = ? AND id >= ?))').all(uid, owned.finished_at, owned.finished_at, id) as { id: number }[];
+      const rec = db.prepare('UPDATE sessions SET records = ? WHERE id = ?');
+      for (const l of later) rec.run(sessionRecords(db, l.id), l.id);
+      // the sets already sent to Garmin are sent again
+      db.prepare('UPDATE sessions SET garmin_sets_ok = 0 WHERE id = ? AND garmin_activity_id IS NOT NULL').run(id);
+      db.prepare('COMMIT').run();
+    } catch (e) {
+      db.prepare('ROLLBACK').run();
+      throw e;
+    }
+    garmin(uid).start([id]);
+    return c.json({ ok: true });
   });
 
   app.delete('/api/sessions/:id', (c) => {

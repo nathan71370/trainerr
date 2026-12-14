@@ -154,3 +154,13 @@ test('none mode: page and stats are 404 indisponible, the list still shows the l
   }
   cleanup();
 });
+
+test('a member cannot correct the sets of another member\'s session', async () => {
+  const { ada, bob, save, cleanup } = await world();
+  const id = await save(ada, '2026-11-05', T - 86_400_000);
+  const sets = (await bob(`/api/sessions/${id}`)).body.sets;
+  const r = await bob(`/api/sessions/${id}/sets`, { method: 'PUT', body: JSON.stringify({ sets: [{ id: sets[0].id, reps: 99, weight: 99 }] }) });
+  assert.equal(r.status, 404);
+  assert.equal((await ada(`/api/sessions/${id}`)).body.sets[0].reps, 8);
+  cleanup();
+});

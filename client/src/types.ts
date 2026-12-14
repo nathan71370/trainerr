@@ -68,6 +68,8 @@ export interface SessionSummary {
 }
 
 export interface SessionSet {
+  /** absent in answers cached before sets could be corrected */
+  id?: number;
   exerciseId: number | null;
   exerciseName: string;
   setIndex: number;

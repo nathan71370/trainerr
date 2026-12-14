@@ -1122,3 +1122,41 @@ test('workout ids are never reused: delete the newest one, create another, the i
   assert.ok(d > c);
   cleanup();
 });
+
+test('the sets of a finished session can be corrected: values only, records recounted, Garmin sets sent again', async () => {
+  const { json, db, cleanup } = setup();
+  const b = (await json('/api/bootstrap?date=2026-11-06')).body.workouts[1];
+  const ex = b.items[1].exerciseId;
+  const save = (startedAt: number, weight: number) =>
+    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date: '2026-11-06', startedAt, finishedAt: startedAt + 1000, sets: [{ exerciseId: ex, setIndex: 0, reps: 10, weight }, { exerciseId: ex, setIndex: 1, reps: 9, weight }] }) });
+  const first = (await save(1000, 10)).body.id;
+  const second = (await save(5000, 12)).body.id;
+  const records = (id: number) => (db.prepare('SELECT records FROM sessions WHERE id = ?').get(id) as { records: number }).records;
+  assert.equal(records(second), 1);
+  db.prepare("UPDATE sessions SET garmin_activity_id = 'a1', garmin_sets_ok = 1 WHERE id = ?").run(first);
+
+  const sets = (await json(`/api/sessions/${first}`)).body.sets;
+  assert.equal(typeof sets[0].id, 'number');
+  const put = (id: number, body: unknown) => json(`/api/sessions/${id}/sets`, { method: 'PUT', body: JSON.stringify(body) });
+  // the weight typed was wrong: 20 kg, not 10
+  const r = await put(first, { sets: [{ id: sets[0].id, reps: 10, weight: 20 }, { id: sets[1].id, reps: 8, weight: 20 }] });
+  assert.equal(r.status, 200);
+  const after = (await json(`/api/sessions/${first}`)).body.sets;
+  assert.deepEqual(after.map((s: { reps: number; weight: number }) => [s.reps, s.weight]), [[10, 20], [8, 20]]);
+  assert.equal(after[0].exerciseId, ex);
+  // the later session no longer beats it
+  assert.equal(records(second), 0);
+  assert.equal((db.prepare('SELECT garmin_sets_ok FROM sessions WHERE id = ?').get(first) as { garmin_sets_ok: number }).garmin_sets_ok, 0);
+
+  // refused: unknown session, a set of another session, a bad value, nothing to change
+  assert.equal((await put(9999, { sets: [{ id: sets[0].id, reps: 1 }] })).status, 404);
+  const other = (await json(`/api/sessions/${second}`)).body.sets;
+  assert.equal((await put(first, { sets: [{ id: other[0].id, reps: 1 }] })).status, 400);
+  assert.equal((await put(first, { sets: [{ id: sets[0].id, reps: -1 }] })).status, 400);
+  assert.equal((await put(first, { sets: [{ id: sets[0].id, reps: 5, weight: 5000 }] })).status, 400);
+  assert.equal((await put(first, { sets: [] })).status, 400);
+  // weight 0 or null clears the load
+  assert.equal((await put(first, { sets: [{ id: sets[0].id, reps: 10, weight: 0 }] })).status, 200);
+  assert.equal((await json(`/api/sessions/${first}`)).body.sets[0].weight, null);
+  cleanup();
+});
