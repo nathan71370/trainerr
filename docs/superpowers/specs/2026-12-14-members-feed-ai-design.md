@@ -182,20 +182,20 @@ exactly.
 
 Built-in rows can be edited today. Nothing the owner changed may be lost: a
 built-in row that no longer matches its catalogue entry (different name, notes
-or figure, or an uploaded photo) becomes member 1's edited version of that
-entry, with its programme items and history still attached.
+or figure, or an uploaded photo) stays as it is, keeps its id, and becomes a
+personal exercise of member 1, so its programme items and history stay
+attached; the catalogue entry is inserted next to it as a new row. This is
+expected to be rare.
 
 **Garmin.** Today the Garmin exercise is derived from the figure. The two are
 separated: a catalogue entry carries its own optional Garmin category and
 name. The current exercises keep the mapping they have. New entries get one
 only when it is in the list already known to be accepted; the others go up as
 the generic exercise, as custom exercises do today. A reused figure never
-decides the Garmin label. A member edits a catalogue exercise exactly as today (name, instructions,
-figure, photo), but the change is theirs alone: the other members keep the
-original. For that member the edited version takes the place of the original
-everywhere (library, programme, history, stats), and "Restore the original"
-undoes it. How this is stored (a personal copy with items and history
-re-pointed, or a per-member override) is left to the builder. Custom exercises are
+decides the Garmin label. Catalogue exercises cannot be edited or deleted, by anyone (decided by the
+owner: simpler). The edit, delete and photo routes refuse them and the screen
+shows no edit button on them. A member can still create their own exercises
+and edit or delete those. Custom exercises are
 visible to their owner only, except through sessions and programmes shown to
 others, where their name appears.
 
@@ -307,6 +307,7 @@ message in French and changes nothing.
 - Equipment: "gym" must be one choice, without listing machines.
 - Many more exercises in the database.
 - One MCP token per account.
+- Catalogue exercises are not editable.
 - Nothing is pushed for now.
 
 ## My calls (to check when reading)
@@ -316,8 +317,6 @@ message in French and changes nothing.
 - Each member can link their own Garmin account.
 - Everything about training is visible among members; no private mode.
 - New members start without a programme and may copy a member's.
-- Editing a catalogue exercise changes it for that member only, with
-  "Restore the original".
 - The `MCP_TOKEN` variable stays valid for member 1.
 - New exercises without a matching figure get a plain tile.
 - Web Push; like notifications included, with their own switch.
@@ -327,7 +326,8 @@ message in French and changes nothing.
 - `is_admin` only serves to claim the existing data. No admin screen, no
   removal of a member: someone who leaves is cut off at the identity provider
   and their past sessions stay in the feed.
-- A built-in exercise the owner edited becomes his edited version of it.
+- A built-in exercise the owner edited before the change becomes his personal
+  exercise.
 - Garmin labels for new exercises only where already known to be accepted.
 
 ## Left to the builder
