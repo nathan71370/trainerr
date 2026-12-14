@@ -564,26 +564,30 @@ test('a session ending in the future (wrong device clock) is saved ending at mos
   cleanup();
 });
 
-test('a session starting in the future is clamped too, and the same request resent later is still a replay', async () => {
+test('a session starting in the future keeps the start as sent, so any resend is a replay', async () => {
   const MIN = 60_000;
   let clock = TEST_NOW;
   const { json, db, cleanup } = setup({ now: () => clock });
   const b = (await json('/api/bootstrap?date=2026-11-06')).body.workouts[1];
-  const S = TEST_NOW + 2 * 86_400_000;
-  const send = (startedAt: number, finishedAt: number, reps = 5) =>
-    json('/api/sessions', post({ workoutId: b.id, date: '2026-11-06', startedAt, finishedAt, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps, doneAt: startedAt + 1000 }] }));
-  const first = await send(S, S + 30 * MIN);
+  const S = TEST_NOW + 2 * 3_600_000;
+  const body = (startedAt: number, finishedAt?: number, reps = 5) =>
+    post({ workoutId: b.id, date: '2026-11-06', startedAt, ...(finishedAt === undefined ? {} : { finishedAt }), sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps, doneAt: startedAt + 1000 }] });
+  const rows = () => (db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n;
+  const first = await json('/api/sessions', body(S, S + 30 * MIN));
   assert.equal(first.status, 201);
-  assert.deepEqual({ ...(db.prepare('SELECT started_at, finished_at FROM sessions WHERE id = ?').get(first.body.id) as object) }, { started_at: TEST_NOW + 5 * MIN, finished_at: TEST_NOW + 5 * MIN });
-  // the same request, resent now and after a while (the bound has moved): saved once
-  assert.deepEqual([(await send(S, S + 30 * MIN)).status], [200]);
-  clock += 3 * 3_600_000;
-  const again = await send(S, S + 30 * MIN);
-  assert.deepEqual([again.status, again.body.id], [200, first.body.id]);
-  // another session of the same workout from the same wrong clock is still saved
-  const other = await send(S + 3 * 3_600_000, S + 4 * 3_600_000, 7);
+  assert.deepEqual({ ...(db.prepare('SELECT started_at, finished_at FROM sessions WHERE id = ?').get(first.body.id) as object) }, { started_at: S, finished_at: TEST_NOW + 5 * MIN });
+  // a day later, real time has passed the device's start: the resend still matches the stored row
+  clock += 24 * 3_600_000;
+  const again = await json('/api/sessions', body(S, S + 30 * MIN));
+  assert.deepEqual([again.status, again.body.id, rows()], [200, first.body.id, 1]);
+  // a resend without finishedAt
+  const bare = await json('/api/sessions', body(S));
+  assert.deepEqual([bare.status, bare.body.id, rows()], [200, first.body.id, 1]);
+  // another session of the same workout from the same wrong clock, with another start
+  const other = await json('/api/sessions', body(S + 3 * 3_600_000, S + 4 * 3_600_000, 7));
   assert.equal(other.status, 201);
-  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n, 2);
+  assert.notEqual(other.body.id, first.body.id);
+  assert.equal(rows(), 2);
   cleanup();
 });
 
