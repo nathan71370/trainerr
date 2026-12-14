@@ -237,6 +237,18 @@ function migrateSchema(db: DatabaseSync): void {
       PRIMARY KEY (session_id, user_id)
     );
   `);
+  // Web Push: one row per browser; the endpoint is unique, so a shared device belongs to the last member who enabled it.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS push_subscriptions (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      endpoint TEXT NOT NULL UNIQUE,
+      p256dh TEXT NOT NULL,
+      auth TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS push_subscriptions_by_user ON push_subscriptions (user_id, created_at);
+  `);
   // The rest time and the Garmin link are personal.
   db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key IN ('restSeconds', 'garmin:name')").run(LOCAL_USER_ID);
   db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");

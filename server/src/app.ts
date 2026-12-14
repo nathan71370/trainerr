@@ -18,6 +18,10 @@ import { sessionRecords } from './records.ts';
 import { feedPage } from './feed.ts';
 import { memberCards } from './members.ts';
 import { likeSession, unlikeSession, likers, likeCount, hasLiked } from './likes.ts';
+import {
+  deleteSubscription, notifySessionFinished, notifySessionLiked, notifyTest, parsePrefs, parseSubscription, readPrefs, savePrefs, saveSubscription,
+  type PushSender,
+} from './push.ts';
 
 export interface AppOptions {
   db: DatabaseSync;
@@ -29,6 +33,10 @@ export interface AppOptions {
   garmin?: GarminFor;
   /** who is making the request; default: nobody signs in, everything is the local member's */
   auth?: AuthLayer;
+  /** Web Push sender; absent = no notifications (always absent without sign-in) */
+  push?: PushSender;
+  /** tests: receives each notification job started after a response, to wait for it */
+  onNotify?: (job: Promise<unknown>) => void;
 }
 
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
@@ -94,7 +102,7 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, onNotify }: AppOptions): Hono {
   const app = new Hono();
   const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
   const garmin: GarminFor =
@@ -168,6 +176,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   /** member id of the request, set by the middleware on /api/* */
   const MEMBER = 'trainerrMember';
   const me = (c: Context): number => c.get(MEMBER as never) as number;
+  /** social features (feed, likes, member pages, push) need sign-in: alone there is nobody to follow */
+  const social = () => auth.mode !== 'none';
+  /** the push sender when notifications are on */
+  const pusher = (): PushSender | undefined => (social() ? push : undefined);
+  /** starts a notification job after the response; the jobs never reject (they catch and log themselves) */
+  const background = (job: Promise<unknown>) => onNotify?.(job);
 
   const localMediaPath = (media: string | null) => (media && media.startsWith('/media/') ? join(mediaDir, media.slice('/media/'.length)) : null);
   const removeLocalMedia = (media: string | null) => {
@@ -231,7 +245,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     return c.json({
       authMode: auth.mode,
       me: meJson(uid),
-      settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid) },
+      settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid), notifications: readPrefs(db, uid) },
+      push: pusher() ? { publicKey: pusher()!.publicKey } : null,
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
       workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
@@ -464,13 +479,17 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const b = (raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Json;
     const hasRest = b.restSeconds !== undefined;
     const hasEquipment = b.equipment !== undefined;
-    if (!hasRest && !hasEquipment) return c.json({ error: 'réglage manquant' }, 400);
+    const hasNotifications = b.notifications !== undefined;
+    if (!hasRest && !hasEquipment && !hasNotifications) return c.json({ error: 'réglage manquant' }, 400);
     if (hasRest && (!isInt(b.restSeconds) || b.restSeconds < 10 || b.restSeconds > 600)) return c.json({ error: 'repos entre 10 et 600 s' }, 400);
     const profile = hasEquipment ? parseProfile(b.equipment) : undefined;
     if (hasEquipment && !profile) return c.json({ error: 'matériel invalide' }, 400);
+    const prefs = hasNotifications ? parsePrefs(b.notifications) : undefined;
+    if (hasNotifications && !prefs) return c.json({ error: 'notifications invalides' }, 400);
     if (hasRest) setUserSetting(db, me(c), 'restSeconds', String(b.restSeconds));
     if (profile) setUserSetting(db, me(c), 'equipment', JSON.stringify(profile));
-    return c.json({ restSeconds: restSeconds(me(c)), equipment: equipmentOf(me(c)) });
+    if (prefs) savePrefs(db, me(c), prefs);
+    return c.json({ restSeconds: restSeconds(me(c)), equipment: equipmentOf(me(c)), notifications: readPrefs(db, me(c)) });
   });
 
   // ---- completed sessions (history) ----
@@ -523,6 +542,9 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     }
     // the session goes to Garmin in the background; a failure never affects what was saved
     garmin(uid).start([id]);
+    // only here, never on the replay above; an old session saved late is filtered by notifySessionFinished (12 h)
+    const sender = pusher();
+    if (sender) background(notifySessionFinished(db, sender, id, now()));
     return c.json({ id, xp, profile: profileJson(uid) }, 201);
   });
 
@@ -549,7 +571,6 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- activity feed: every member's finished sessions (needs sign-in: alone there is nobody to follow) ----
-  const social = () => auth.mode !== 'none';
   app.get('/api/feed', (c) => {
     if (!social()) return c.json({ error: 'indisponible' }, 404);
     const limit = c.req.query('limit');
@@ -568,7 +589,11 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const s = q.session.get(id) as Json | undefined;
     if (!s) return c.json({ error: 'séance inconnue' }, 404);
     if (s.user_id === me(c)) return c.json({ error: 'pas sur ta propre séance' }, 400);
-    return c.json({ ...likeSession(db, id, me(c), now()), liked: true });
+    const r = likeSession(db, id, me(c), now());
+    // the first like ever of this member on this session, never after an unlike
+    const sender = pusher();
+    if (r.first && sender) background(notifySessionLiked(db, sender, id, me(c)));
+    return c.json({ ...r, liked: true });
   });
   app.delete('/api/sessions/:id/like', (c) => {
     if (!social()) return c.json({ error: 'indisponible' }, 404);
@@ -581,6 +606,29 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const id = Number(c.req.param('id'));
     if (!q.session.get(id)) return c.json({ error: 'séance inconnue' }, 404);
     return c.json(likers(db, id));
+  });
+
+  // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----
+  const noPush = (c: Context) => c.json({ error: 'indisponible' }, 404);
+  app.post('/api/push/subscriptions', async (c) => {
+    if (!pusher()) return noPush(c);
+    const t = parseSubscription(await c.req.json().catch(() => null));
+    if (!t) return c.json({ error: 'abonnement invalide' }, 400);
+    saveSubscription(db, me(c), t, now());
+    return c.body(null, 204);
+  });
+  app.delete('/api/push/subscriptions', async (c) => {
+    if (!pusher()) return noPush(c);
+    const b = (await c.req.json().catch(() => null)) as Json | null;
+    const endpoint = typeof b?.endpoint === 'string' ? b.endpoint : '';
+    if (!endpoint) return c.json({ error: 'abonnement invalide' }, 400);
+    deleteSubscription(db, me(c), endpoint);
+    return c.body(null, 204);
+  });
+  app.post('/api/push/test', async (c) => {
+    const sender = pusher();
+    if (!sender) return noPush(c);
+    return c.json({ sent: await notifyTest(db, sender, me(c)) });
   });
 
   // ---- weekly review (Monday to Sunday) compared with the week before ----

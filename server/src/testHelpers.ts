@@ -5,27 +5,58 @@ import { join } from 'node:path';
 import { openDb } from './db.ts';
 import { createApp } from './app.ts';
 import type { AuthLayer } from './auth.ts';
+import type { PushMessage, PushSender, PushTarget } from './push.ts';
 
 export const TEST_NOW = Date.parse('2026-11-06T18:00:00Z');
 
 export type Body = any;
 
+/** JSON body of an answer; null when empty (204) */
+const bodyOf = async (res: Response): Promise<Body> => {
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+};
+
+type FakeResult = 'ok' | 'gone' | 'failed' | Error;
+
+/** A push sender that records what it is asked to send; `result` decides each answer (an Error is thrown). */
+export function fakePush(result: (to: PushTarget) => FakeResult = () => 'ok') {
+  const calls: { to: PushTarget; msg: PushMessage }[] = [];
+  const sender: PushSender & { calls: typeof calls } = {
+    publicKey: 'test-public-key',
+    calls,
+    async send(to, msg) {
+      calls.push({ to, msg });
+      const r = result(to);
+      if (r instanceof Error) throw r;
+      return r;
+    },
+  };
+  return sender;
+}
+
+/** Collects the notifications started by the app; `settle()` waits for all of them, without sleeping. */
+function notifications() {
+  const pending: Promise<unknown>[] = [];
+  return { onNotify: (p: Promise<unknown>) => { pending.push(p); }, settle: async () => { await Promise.all(pending.splice(0)); } };
+}
+
 /** App without sign-in (AUTH_MODE=none): everything is the local member's. */
-export function setup() {
+export function setup({ push }: { push?: PushSender } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
-  const app = createApp({ db, mediaDir, now: () => TEST_NOW });
+  const app = createApp({ db, mediaDir, now: () => TEST_NOW, push });
   const req = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
   const json = async (path: string, init: RequestInit = {}) => {
     const res = await req(path, init);
-    return { status: res.status, body: await res.json() };
+    return { status: res.status, body: await bodyOf(res) };
   };
   return { db, app, req, json, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 
 /** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-export function setupMembers() {
+export function setupMembers({ push }: { push?: PushSender } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const auth: AuthLayer = {
@@ -35,15 +66,16 @@ export function setupMembers() {
       return sub ? { sub, name: c.req.header('x-name') ?? sub, isAdmin: c.req.header('x-admin') === '1' } : undefined;
     },
   };
-  const app = createApp({ db, mediaDir, now: () => TEST_NOW, auth });
+  const { onNotify, settle } = notifications();
+  const app = createApp({ db, mediaDir, now: () => TEST_NOW, auth, push, onNotify });
   /** a `json` function for that person; null = signed out */
   const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
     async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {
       const who: Record<string, string> = sub === null ? {} : { 'x-sub': sub, 'x-name': name ?? sub, 'x-admin': admin ? '1' : '0' };
       const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...who, ...(init.headers ?? {}) } });
-      return { status: res.status, body: await res.json() };
+      return { status: res.status, body: await bodyOf(res) };
     };
-  return { db, app, as, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+  return { db, app, as, settle, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 
 export const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
