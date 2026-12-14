@@ -77,3 +77,7 @@ test('the whole catalogue: about 150 entries and every muscle group filled', () 
   assert.ok(CATALOG.length >= 150, `${CATALOG.length} entries`);
   for (const group of MUSCLE_GROUPS) assert.ok(CATALOG.some((e) => e.group === group), `${group} is empty`);
 });
+
+test('every catalogue entry has an animated figure', () => {
+  assert.deepEqual(CATALOG.filter((e) => !e.anim).map((e) => e.slug), []);
+});
