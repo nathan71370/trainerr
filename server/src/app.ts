@@ -17,6 +17,7 @@ import { handleMcpRequest } from './mcp.ts';
 import { aiSettingsRoutes } from './ai/settings.ts';
 import { createAsk } from './ai/ask.ts';
 import { aiProgrammeRoutes } from './ai/programme.ts';
+import { aiAnalysisRoutes } from './ai/analysis.ts';
 import type { AiOptions } from './ai/types.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
@@ -607,7 +608,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   aiSettingsRoutes(app, { db, box: ai?.box ?? null, me, now });
   // one `ask` per app instance (its own hourly windows); without a box every /api/ai/* answers 404 before reaching these routes
   const ask = ai ? createAsk({ ai, db, now }) : null;
-  if (ask) aiProgrammeRoutes(app, { db, ask, me, now });
+  if (ask) {
+    aiProgrammeRoutes(app, { db, ask, me, now });
+    aiAnalysisRoutes(app, { db, ask, me, now });
+  }
 
   const noPush = (c: Context) => c.json({ error: 'indisponible' }, 404);
   app.post('/api/push/subscriptions', async (c) => {

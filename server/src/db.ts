@@ -134,6 +134,11 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       model TEXT,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS ai_reports (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      body TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL

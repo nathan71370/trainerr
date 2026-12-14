@@ -1,0 +1,490 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CATALOG } from '../catalog/index.ts';
+import type { EquipmentProfile } from '../equipment.ts';
+import { setupMembers, setup, testAi, post, put } from '../testHelpers.ts';
+import { AiFailure } from './ask.ts';
+import { cleanAnalysis, type ProgrammeView } from './analysis.ts';
+
+const KEY = 'sk-ant-api03-FAKE-0123456789-abcd';
+const WEIGHTED = CATALOG.filter((e) => e.weighted && e.mode === 'reps' && e.equipment.every((t) => t === 'bodyweight' || t === 'dumbbells' || t === 'barbell'));
+const [W1, W2] = WEIGHTED;
+const FREE = CATALOG.filter((e) => !e.weighted && e.mode === 'reps' && e.equipment.every((t) => t === 'bodyweight'));
+const [B1, B2] = FREE;
+const TIMED = CATALOG.find((e) => e.mode === 'time' && e.equipment.every((t) => t === 'bodyweight'))!;
+const BARBELL_ONLY = CATALOG.find((e) => e.equipment.includes('barbell') && e.mode === 'reps')!;
+const HOME: EquipmentProfile = { mode: 'home', items: [] };
+const GYM: EquipmentProfile = { mode: 'gym' };
+
+// ---- cleanAnalysis ----
+const view = (): ProgrammeView => [
+  {
+    id: 7, name: 'Push',
+    items: [
+      { ref: W1.slug, name: W1.name, mode: 'reps', weighted: true, sets: 3, min: 8, max: 12, weight: 60 },
+      { ref: B1.slug, name: B1.name, mode: 'reps', weighted: false, sets: 3, min: 10, max: 15, weight: null },
+      { ref: TIMED.slug, name: TIMED.name, mode: 'time', weighted: false, sets: 3, min: 30, max: 60, weight: null },
+      { ref: 'own-99', name: 'Mon tirage', mode: 'reps', weighted: false, sets: 3, min: 8, max: 10, weight: null },
+    ],
+  },
+];
+const S = (over: Record<string, unknown>) => ({ kind: 'weight', workoutId: 7, ref: W1.slug, weight: 62.5, sets: null, min: null, max: null, to: null, reason: 'Tu as fini les séries facilement.', ...over });
+const answer = (suggestions: unknown[] = [], over: Record<string, unknown> = {}) => ({
+  summary: 'Bonne dynamique.', findings: [{ kind: 'progress', text: 'Charge en hausse.' }], suggestions, ...over,
+});
+const clean = (raw: unknown, profile: EquipmentProfile | null = HOME, v = view()) => cleanAnalysis(raw, v, profile);
+const kept = (s: unknown) => clean(answer([s])).suggestions.length;
+const invalid = (raw: unknown) => assert.throws(() => clean(raw), (e: unknown) => e instanceof AiFailure && e.code === 'invalid_answer');
+
+test('cleanAnalysis keeps the good suggestions of every kind, with ids, pending status and a French label built by the server', () => {
+  const r = clean(answer([
+    S({}),
+    S({ kind: 'sets', ref: B1.slug, weight: null, sets: 4 }),
+    S({ kind: 'range', ref: B1.slug, weight: null, min: 12, max: 15 }),
+    S({ kind: 'range', ref: TIMED.slug, weight: null, min: 45, max: 45 }),
+    S({ kind: 'swap', ref: B1.slug, weight: null, to: B2.slug }),
+    S({ kind: 'add', ref: null, weight: null, to: B2.slug, sets: 3, min: 8, max: 12 }),
+    S({ kind: 'remove', ref: B1.slug, weight: null }),
+    S({ kind: 'sets', ref: B1.slug, weight: null, sets: 1 }),
+  ]));
+  assert.deepEqual(r.suggestions.map((s) => s.id), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.ok(r.suggestions.every((s) => s.status === 'pending' && s.workoutId === 7));
+  assert.deepEqual(r.suggestions.map((s) => s.label), [
+    `${W1.name} : passe à 62,5 kg (séance Push)`,
+    `${B1.name} : passe à 4 séries (séance Push)`,
+    `${B1.name} : vise 12 à 15 reps (séance Push)`,
+    `${TIMED.name} : vise 45 s (séance Push)`,
+    `${B1.name} : remplace par ${B2.name} (séance Push)`,
+    `Ajoute ${B2.name} : 3 séries de 8 à 12 reps (séance Push)`,
+    `${B1.name} : retire de la séance Push`,
+    `${B1.name} : passe à 1 série (séance Push)`,
+  ]);
+  assert.deepEqual(r.suggestions[0], { id: 1, status: 'pending', label: r.suggestions[0].label, reason: 'Tu as fini les séries facilement.', kind: 'weight', workoutId: 7, ref: W1.slug, weight: 62.5 });
+  assert.deepEqual(r.suggestions[5], { id: 6, status: 'pending', label: r.suggestions[5].label, reason: 'Tu as fini les séries facilement.', kind: 'add', workoutId: 7, to: B2.slug, sets: 3, min: 8, max: 12 });
+  assert.deepEqual(r.summary, 'Bonne dynamique.');
+});
+
+test('cleanAnalysis: a personal exercise can be changed but never be the target of a swap or add', () => {
+  assert.equal(kept(S({ kind: 'sets', ref: 'own-99', weight: null, sets: 4 })), 1);
+  assert.equal(kept(S({ kind: 'weight', ref: 'own-99', weight: 20 })), 0, 'not weighted');
+  assert.equal(kept(S({ kind: 'swap', ref: B1.slug, weight: null, to: 'own-99' })), 0);
+  assert.equal(kept(S({ kind: 'add', ref: null, weight: null, to: 'own-5', sets: 3, min: 5, max: 8 })), 0);
+});
+
+test('cleanAnalysis drops each kind of bad suggestion and keeps the rest of the report', () => {
+  const good = S({});
+  const bads = [
+    S({ workoutId: 8 }), // not the member's workout
+    S({ workoutId: '7' }),
+    S({ ref: 'nope' }), // ref not in that workout
+    S({ ref: null }),
+    S({ weight: 500.5 }), S({ weight: -1 }), S({ weight: 62.3 }), S({ weight: '60' }), S({ weight: null }),
+    S({ kind: 'weight', ref: B1.slug, weight: 10 }), // not weighted
+    S({ kind: 'sets', sets: 0 }), S({ kind: 'sets', sets: 21 }), S({ kind: 'sets', sets: 2.5 }), S({ kind: 'sets', sets: null }),
+    S({ kind: 'range', min: 0, max: 5 }), S({ kind: 'range', min: 10, max: 5 }), S({ kind: 'range', min: 1, max: 101 }), S({ kind: 'range', min: 1.5, max: 5 }),
+    S({ kind: 'range', ref: TIMED.slug, min: 1, max: 3601 }),
+    S({ kind: 'swap', ref: B1.slug, to: 'nope' }), // unknown slug
+    S({ kind: 'swap', ref: B1.slug, to: BARBELL_ONLY.slug }), // equipment not available at home
+    S({ kind: 'swap', ref: B1.slug, to: TIMED.slug }), // already in the workout
+    S({ kind: 'add', ref: null, to: B1.slug, sets: 3, min: 5, max: 8 }), // already in the workout
+    S({ kind: 'add', ref: null, to: B2.slug, sets: 0, min: 5, max: 8 }),
+    S({ kind: 'add', ref: null, to: B2.slug, sets: 3, min: 9, max: 8 }),
+    S({ kind: 'add', ref: null, to: null, sets: 3, min: 5, max: 8 }),
+    S({ kind: 'remove', ref: 'nope' }),
+  ];
+  for (const b of bads) {
+    const r = clean(answer([b, good]));
+    assert.equal(r.suggestions.length, 1, JSON.stringify(b));
+    assert.equal(r.suggestions[0].id, 1, 'ids are renumbered after the drops');
+    assert.equal(r.summary, 'Bonne dynamique.');
+    assert.equal(r.findings.length, 1);
+  }
+});
+
+test('cleanAnalysis: the equipment profile decides what a swap or add may bring in; a swap keeps the mode', () => {
+  const swap = S({ kind: 'swap', ref: B1.slug, weight: null, to: BARBELL_ONLY.slug });
+  assert.equal(kept(swap), 0);
+  assert.equal(cleanAnalysis(answer([swap]), view(), GYM).suggestions.length, 1);
+  assert.equal(cleanAnalysis(answer([swap]), view(), null).suggestions.length, 1);
+  assert.equal(kept(S({ kind: 'swap', ref: B1.slug, weight: null, to: TIMED.slug })), 0);
+  const other = FREE.find((e) => e.slug !== B1.slug && e.slug !== B2.slug)!;
+  assert.equal(kept(S({ kind: 'swap', ref: TIMED.slug, weight: null, to: other.slug })), 0, 'reps exercise for a timed one');
+  const timed2 = CATALOG.find((e) => e.mode === 'time' && e.slug !== TIMED.slug && e.equipment.every((t) => t === 'bodyweight'));
+  if (timed2) assert.equal(kept(S({ kind: 'swap', ref: TIMED.slug, weight: null, to: timed2.slug })), 1);
+});
+
+test('cleanAnalysis: limits and malformed answers are an invalid_answer', () => {
+  assert.equal(clean(answer([], { findings: [] })).suggestions.length, 0);
+  invalid(null); invalid('x'); invalid([]);
+  invalid(answer([], { summary: '' })); invalid(answer([], { summary: '   ' })); invalid(answer([], { summary: 'x'.repeat(1201) })); invalid(answer([], { summary: 3 }));
+  assert.equal(clean(answer([], { summary: 'x'.repeat(1200) })).summary.length, 1200);
+  const f = (kind: string, text: string) => ({ kind, text });
+  invalid(answer([], { findings: 'x' }));
+  invalid(answer([], { findings: Array.from({ length: 9 }, () => f('progress', 'ok')) }));
+  assert.equal(clean(answer([], { findings: Array.from({ length: 8 }, () => f('plateau', 'x'.repeat(400))) })).findings.length, 8);
+  invalid(answer([], { findings: [f('progress', '')] }));
+  invalid(answer([], { findings: [f('progress', 'x'.repeat(401))] }));
+  invalid(answer([], { findings: [f('wow', 'ok')] }));
+  invalid(answer([], { findings: [null] }));
+  for (const k of ['progress', 'plateau', 'regression', 'imbalance', 'recovery']) assert.equal(clean(answer([], { findings: [f(k, 'ok')] })).findings[0].kind, k);
+  invalid(answer('x')); invalid({ summary: 'ok', findings: [] });
+  invalid(answer(Array.from({ length: 9 }, () => S({}))));
+  assert.equal(clean(answer(Array.from({ length: 8 }, () => S({})))).suggestions.length, 8);
+  invalid(answer([null])); invalid(answer(['x'])); invalid(answer([S({ kind: 'dance' })]));
+  invalid(answer([S({ reason: '' })])); invalid(answer([S({ reason: 'x'.repeat(301) })])); invalid(answer([S({ reason: 4 })]));
+  assert.equal(kept(S({ reason: 'x'.repeat(300) })), 1);
+});
+
+test('cleanAnalysis: control characters are stripped from every text the model writes', () => {
+  const r = clean(answer([S({ reason: 'Bien\u0000 joué\u001b[31m\n\tencore\u0085 !' })], { summary: 'Un\u0007 résumé\r\nclair', findings: [{ kind: 'progress', text: 'A\u0000B' }] }));
+  assert.equal(r.suggestions[0].reason, 'Bien joué [31m encore !');
+  assert.equal(r.summary, 'Un résumé clair');
+  assert.equal(r.findings[0].text, 'A B');
+  invalid(answer([S({ reason: '\u0000\u0001  ' })]));
+});
+
+// ---- routes ----
+const ex = (db: any, slug: string) => (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(slug) as { id: number }).id;
+const myId = (db: any, name: string) => (db.prepare('SELECT id FROM users WHERE name = ?').get(name) as { id: number }).id;
+const count = (db: any, sql: string, ...a: any[]) => (db.prepare(sql).get(...a) as { n: number }).n;
+
+async function members(first: unknown | ((task: { system: string; user: string }) => unknown) = answer()) {
+  const prompts: { system: string; user: string }[] = [];
+  let current = first;
+  const t = setupMembers({
+    ai: testAi({ anthropic: async ({ task }) => { prompts.push(task); return typeof current === 'function' ? (current as any)(task) : current; } }),
+  });
+  const ada = t.as('ada', { name: 'Ada Lovelace-Unique' });
+  const bob = t.as('bob', { name: 'Bob Babbage-Unique' });
+  await ada('/api/bootstrap');
+  await bob('/api/bootstrap');
+  for (const who of [ada, bob]) assert.equal((await who('/api/ai/settings', put({ provider: 'anthropic', key: KEY }))).status, 200);
+  return { ...t, ada, bob, prompts, answerWith: (a: unknown) => { current = a; } };
+}
+
+/** A workout of the member with 3 exercises and a session two days before "now" (2026-11-06). */
+async function scene(who: any, db: any, name = 'Push') {
+  const w = (await who('/api/workouts', post({
+    name,
+    items: [
+      { exerciseId: ex(db, W1.slug), sets: 3, targetMin: 8, targetMax: 12, weight: 60 },
+      { exerciseId: ex(db, B1.slug), sets: 3, targetMin: 10, targetMax: 15 },
+      { exerciseId: ex(db, TIMED.slug), sets: 3, targetMin: 30, targetMax: 60 },
+    ],
+  }))).body;
+  const s = await who('/api/sessions', post({
+    workoutId: w.id, date: '2026-11-04', startedAt: 1, finishedAt: 2,
+    sets: [{ exerciseId: ex(db, W1.slug), setIndex: 0, reps: 12, weight: 60 }, { exerciseId: ex(db, B1.slug), setIndex: 0, reps: 15 }],
+  }));
+  assert.equal(s.status, 201);
+  return w.id as number;
+}
+const items = (db: any, wid: number) => db.prepare('SELECT wi.position, e.slug, wi.sets, wi.target_min AS min, wi.target_max AS max, wi.weight FROM workout_items wi JOIN exercises e ON e.id = wi.exercise_id WHERE wi.workout_id = ? ORDER BY wi.position').all(wid) as any[];
+const plain = (rows: any[]) => rows.map((r) => ({ ...r }));
+const ANALYSE = '/api/ai/analysis?date=2026-11-06';
+
+test('POST stores the report, GET returns it, a second analysis replaces the first', async () => {
+  const { ada, db, cleanup, answerWith, prompts } = await members();
+  const wid = await scene(ada, db);
+  assert.deepEqual((await ada('/api/ai/analysis')).body, { report: null });
+  answerWith(answer([S({ workoutId: wid })]));
+  const r = await ada(ANALYSE, post({}));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.createdAt, Date.parse('2026-11-06T18:00:00Z'));
+  assert.equal(r.body.summary, 'Bonne dynamique.');
+  assert.equal(r.body.suggestions.length, 1);
+  assert.equal(r.body.suggestions[0].status, 'pending');
+  assert.deepEqual((await ada('/api/ai/analysis')).body, { report: r.body });
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ai_reports'), 1);
+  answerWith(answer([], { summary: 'Deuxième analyse.' }));
+  const r2 = await ada(ANALYSE, post({}));
+  assert.equal(r2.status, 200);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ai_reports'), 1);
+  assert.equal(((await ada('/api/ai/analysis')).body as any).report.summary, 'Deuxième analyse.');
+  assert.equal(prompts.length, 2);
+  cleanup();
+});
+
+test('no history or no workout: 409 no_history in French, no request to the service, no use of the limit', async () => {
+  const { ada, db, cleanup, prompts } = await members();
+  for (let i = 0; i < 40; i++) {
+    const r = await ada(ANALYSE, post({}));
+    assert.equal(r.status, 409);
+    assert.equal(r.body.error, 'no_history');
+    assert.match(r.body.message, /séance/);
+  }
+  assert.equal(prompts.length, 0);
+  // a workout but no session
+  await ada('/api/workouts', post({ name: 'Vide', items: [{ exerciseId: ex(db, W1.slug), sets: 3 }] }));
+  assert.equal((await ada(ANALYSE, post({}))).body.error, 'no_history');
+  // sessions but no workout any more
+  const wid = await scene(ada, db, 'Autre');
+  await ada(`/api/workouts/${wid}`, { method: 'DELETE' });
+  const others = ((await ada('/api/bootstrap')).body.workouts as { id: number }[]);
+  for (const o of others) await ada(`/api/workouts/${o.id}`, { method: 'DELETE' });
+  assert.equal((await ada(ANALYSE, post({}))).body.error, 'no_history');
+  assert.equal(prompts.length, 0);
+  // a session older than 8 weeks does not count
+  await scene(ada, db, 'Récente');
+  db.prepare("UPDATE sessions SET local_date = '2026-08-01'").run();
+  assert.equal((await ada(ANALYSE, post({}))).body.error, 'no_history');
+  assert.equal(prompts.length, 0);
+  cleanup();
+});
+
+test('the prompt holds the programme, the history and the profile of the member and nothing of the other member', async () => {
+  const { ada, bob, db, cleanup, prompts } = await members();
+  const wid = await scene(ada, db, 'Ada-Séance');
+  const [b] = [myId(db, 'Bob Babbage-Unique')];
+  const bex = Number(db.prepare("INSERT INTO exercises (name, mode, weighted, created_at, user_id) VALUES ('Bob-Mouvement-Secret', 'reps', 1, 0, ?)").run(b).lastInsertRowid);
+  const bw = Number(db.prepare("INSERT INTO workouts (name, created_at, user_id) VALUES ('Bob-Séance-Secrète', 0, ?)").run(b).lastInsertRowid);
+  db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, weight) VALUES (?, ?, 0, 3, 87.5)').run(bw, bex);
+  const bs = Number(db.prepare("INSERT INTO sessions (workout_id, workout_name, local_date, started_at, finished_at, xp, user_id) VALUES (?, 'Bob-Séance-Secrète', '2026-11-05', 1, 2, 50, ?)").run(bw, b).lastInsertRowid);
+  db.prepare("INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, weight) VALUES (?, ?, 'Bob-Mouvement-Secret', 0, 5, 87.5)").run(bs, bex);
+  db.prepare("INSERT INTO user_settings (user_id, key, value) VALUES (?, 'equipment', ?)").run(myId(db, 'Ada Lovelace-Unique'), JSON.stringify({ mode: 'home', items: ['dumbbells'] }));
+  const r = await ada(ANALYSE, post({}));
+  assert.equal(r.status, 200);
+  const text = `${prompts[0].system}\n${prompts[0].user}`;
+  for (const secret of ['Bob', 'Babbage', 'Secret', 'Secrète', '87.5', 'Ada Lovelace', 'ada']) assert.equal(text.includes(secret), false, secret);
+  assert.ok(text.includes('Ada-Séance'));
+  assert.ok(text.includes(`"id":${wid}`) || text.includes(`"id": ${wid}`));
+  assert.ok(text.includes('2026-11-04'), 'the date of a session');
+  assert.ok(text.includes(W1.slug) && text.includes('"weight":60'));
+  assert.ok(text.includes(`${B2.slug} | ${B2.name}`), 'the available catalogue');
+  assert.match(prompts[0].system, /French/);
+  assert.match(prompts[0].system, /tu/);
+  // the other member sees only his own
+  await bob('/api/bootstrap');
+  prompts.length = 0;
+  const bobSession = await bob(ANALYSE, post({}));
+  assert.equal(bobSession.status, 200);
+  const bobText = prompts[0].user;
+  assert.ok(bobText.includes('Bob-Mouvement-Secret'));
+  assert.equal(bobText.includes('Ada-Séance'), false);
+  cleanup();
+});
+
+test('an unusable answer: 502 invalid_answer and nothing saved, the previous report stays', async () => {
+  const { ada, db, cleanup, answerWith } = await members();
+  await scene(ada, db);
+  assert.equal((await ada(ANALYSE, post({}))).status, 200);
+  const before = JSON.stringify((await ada('/api/ai/analysis')).body);
+  for (const bad of [{ summary: '', findings: [], suggestions: [] }, answer([], { findings: [{ kind: 'x', text: 'y' }] }), 'text']) {
+    answerWith(bad);
+    const r = await ada(ANALYSE, post({}));
+    assert.equal(r.status, 502);
+    assert.equal(r.body.error, 'invalid_answer');
+    assert.equal(typeof r.body.message, 'string');
+    assert.equal(JSON.stringify((await ada('/api/ai/analysis')).body), before);
+  }
+  cleanup();
+});
+
+test('bad date: 400; no key: 409; without SECRET_KEY: 404', async () => {
+  const { ada, db, cleanup } = await members();
+  await scene(ada, db);
+  assert.equal((await ada('/api/ai/analysis?date=nope', post({}))).status, 400);
+  cleanup();
+  const { as, db: db2, cleanup: c2 } = setupMembers({ ai: testAi({ anthropic: async () => answer() }) });
+  const eve = as('eve');
+  await eve('/api/bootstrap');
+  await scene(eve, db2);
+  assert.equal((await eve('/api/ai/analysis')).body.report, null);
+  const r = await eve(ANALYSE, post({}));
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'no_key');
+  c2();
+  const off = setup({ ai: null });
+  assert.equal((await off.json('/api/ai/analysis')).status, 404);
+  assert.equal((await off.json('/api/ai/analysis', post({}))).status, 404);
+  assert.equal((await off.json('/api/ai/analysis/suggestions/1', post({ action: 'ignore' }))).status, 404);
+  off.cleanup();
+});
+
+const suggestion = async (who: any, id: number, action: string) => who(`/api/ai/analysis/suggestions/${id}`, post({ action }));
+async function withReport(suggestions: (wid: number) => unknown[], profile?: EquipmentProfile) {
+  const m = await members();
+  const wid = await scene(m.ada, m.db);
+  if (profile) m.db.prepare("INSERT INTO user_settings (user_id, key, value) VALUES (?, 'equipment', ?)").run(myId(m.db, 'Ada Lovelace-Unique'), JSON.stringify(profile));
+  m.answerWith(answer(suggestions(wid)));
+  const r = await m.ada(ANALYSE, post({}));
+  assert.equal(r.status, 200);
+  return { ...m, wid, report: r.body };
+}
+
+test('applying a weight, sets or range suggestion changes exactly that row', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [
+    S({ workoutId: w }),
+    S({ workoutId: w, kind: 'sets', ref: B1.slug, weight: null, sets: 5 }),
+    S({ workoutId: w, kind: 'range', ref: TIMED.slug, weight: null, min: 40, max: 70 }),
+  ]);
+  const base = plain(items(db, wid));
+  let r = await suggestion(ada, 1, 'apply');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.report.suggestions[0].status, 'applied');
+  assert.equal(r.body.report.suggestions[1].status, 'pending');
+  assert.deepEqual(plain(items(db, wid)), base.map((x, i) => (i === 0 ? { ...x, weight: 62.5 } : x)));
+  r = await suggestion(ada, 2, 'apply');
+  assert.equal(r.status, 200);
+  assert.deepEqual(plain(items(db, wid)), base.map((x, i) => (i === 0 ? { ...x, weight: 62.5 } : i === 1 ? { ...x, sets: 5 } : x)));
+  r = await suggestion(ada, 3, 'apply');
+  assert.equal(r.status, 200);
+  assert.deepEqual(plain(items(db, wid)), base.map((x, i) => (i === 0 ? { ...x, weight: 62.5 } : i === 1 ? { ...x, sets: 5 } : { ...x, min: 40, max: 70 })));
+  assert.deepEqual((await ada('/api/ai/analysis')).body.report.suggestions.map((s: any) => s.status), ['applied', 'applied', 'applied']);
+  cleanup();
+});
+
+test('applying a swap keeps position, sets and range and clears the weight', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w, kind: 'swap', ref: W1.slug, weight: null, to: W2.slug })]);
+  const base = plain(items(db, wid));
+  assert.equal((await suggestion(ada, 1, 'apply')).status, 200);
+  assert.deepEqual(plain(items(db, wid)), base.map((x, i) => (i === 0 ? { ...x, slug: W2.slug, weight: null } : x)));
+  cleanup();
+});
+
+test('applying an add appends at the end with no weight; a remove closes the gap', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [
+    S({ workoutId: w, kind: 'add', ref: null, weight: null, to: B2.slug, sets: 4, min: 6, max: 10 }),
+    S({ workoutId: w, kind: 'remove', ref: B1.slug, weight: null }),
+  ]);
+  const base = plain(items(db, wid));
+  assert.equal((await suggestion(ada, 1, 'apply')).status, 200);
+  let now = plain(items(db, wid));
+  assert.deepEqual(now.slice(0, 3), base);
+  assert.deepEqual(now[3], { position: 3, slug: B2.slug, sets: 4, min: 6, max: 10, weight: null });
+  assert.equal((await suggestion(ada, 2, 'apply')).status, 200);
+  now = plain(items(db, wid));
+  assert.deepEqual(now.map((x) => [x.position, x.slug]), [[0, W1.slug], [1, TIMED.slug], [2, B2.slug]]);
+  assert.equal(now[0].weight, 60);
+  cleanup();
+});
+
+test('applying twice, or after ignoring, is a 409 and changes nothing', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w }), S({ workoutId: w, kind: 'sets', ref: B1.slug, weight: null, sets: 5 })]);
+  assert.equal((await suggestion(ada, 1, 'apply')).status, 200);
+  const after = JSON.stringify(items(db, wid));
+  const again = await suggestion(ada, 1, 'apply');
+  assert.equal(again.status, 409);
+  assert.equal(typeof again.body.message, 'string');
+  assert.equal(typeof again.body.error, 'string');
+  assert.equal((await suggestion(ada, 1, 'ignore')).status, 409);
+  assert.equal((await suggestion(ada, 2, 'ignore')).status, 200);
+  assert.equal((await suggestion(ada, 2, 'apply')).status, 409);
+  assert.equal(JSON.stringify(items(db, wid)), after, 'an ignored suggestion writes nothing');
+  assert.deepEqual((await ada('/api/ai/analysis')).body.report.suggestions.map((s: any) => s.status), ['applied', 'ignored']);
+  cleanup();
+});
+
+test('a suggestion that no longer fits: 409 outdated, still pending, nothing else changes', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [
+    S({ workoutId: w }), // 1: ref will be removed
+    S({ workoutId: w, kind: 'swap', ref: B1.slug, weight: null, to: B2.slug }), // 2: to is added meanwhile
+    S({ workoutId: w, kind: 'add', ref: null, weight: null, to: B2.slug, sets: 3, min: 5, max: 8 }), // 3
+    S({ workoutId: w, kind: 'sets', ref: TIMED.slug, weight: null, sets: 5 }), // 4: workout deleted
+  ]);
+  const wi = (slug: string) => (db.prepare('SELECT id FROM workout_items WHERE workout_id = ? AND exercise_id = ?').get(wid, ex(db, slug)) as { id: number }).id;
+  db.prepare('DELETE FROM workout_items WHERE id = ?').run(wi(W1.slug));
+  let r = await suggestion(ada, 1, 'apply');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'outdated');
+  assert.match(r.body.message, /\S/);
+  db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets) VALUES (?, ?, 9, 3)').run(wid, ex(db, B2.slug));
+  const snapshot = JSON.stringify(items(db, wid));
+  for (const id of [2, 3]) {
+    r = await suggestion(ada, id, 'apply');
+    assert.equal(r.status, 409, String(id));
+    assert.equal(r.body.error, 'outdated');
+  }
+  assert.equal(JSON.stringify(items(db, wid)), snapshot);
+  assert.equal((await ada(`/api/workouts/${wid}`, { method: 'DELETE' })).status, 200);
+  r = await suggestion(ada, 4, 'apply');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'outdated');
+  assert.deepEqual((await ada('/api/ai/analysis')).body.report.suggestions.map((s: any) => s.status), ['pending', 'pending', 'pending', 'pending']);
+  assert.equal((await suggestion(ada, 4, 'ignore')).status, 200, 'an outdated suggestion can still be ignored');
+  cleanup();
+});
+
+test('a swap target no longer available for the current equipment profile is outdated', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w, kind: 'swap', ref: B1.slug, weight: null, to: BARBELL_ONLY.slug })], GYM);
+  db.prepare("UPDATE user_settings SET value = ? WHERE key = 'equipment'").run(JSON.stringify(HOME));
+  const snapshot = JSON.stringify(items(db, wid));
+  const r = await suggestion(ada, 1, 'apply');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'outdated');
+  assert.equal(JSON.stringify(items(db, wid)), snapshot);
+  cleanup();
+});
+
+test('a weight suggestion on an exercise that stopped being weighted is outdated', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w })]);
+  db.prepare('UPDATE exercises SET weighted = 0 WHERE slug = ?').run(W1.slug);
+  const r = await suggestion(ada, 1, 'apply');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'outdated');
+  assert.equal(items(db, wid)[0].weight, 60);
+  cleanup();
+});
+
+test('member B cannot read or act on member A’s report', async () => {
+  const { ada, bob, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w })]);
+  assert.deepEqual((await bob('/api/ai/analysis')).body, { report: null });
+  assert.equal((await suggestion(bob, 1, 'apply')).status, 404);
+  assert.equal((await suggestion(bob, 1, 'ignore')).status, 404);
+  assert.equal(items(db, wid)[0].weight, 60);
+  assert.equal((await ada('/api/ai/analysis')).body.report.suggestions[0].status, 'pending');
+  // B has his own report; A's workout id in it is dropped (not B's workout)
+  const bw = await scene(bob, db, 'B-séance');
+  assert.notEqual(bw, wid);
+  const bobTry = await bob(ANALYSE, post({}));
+  assert.equal(bobTry.status, 200);
+  assert.equal(count(db, 'SELECT COUNT(*) AS n FROM ai_reports'), 2);
+  assert.equal((await ada('/api/ai/analysis')).body.report.suggestions.length, 1);
+  cleanup();
+});
+
+test('a suggestion pointing at another member’s workout is dropped by the check', async () => {
+  const m = await members();
+  const aw = await scene(m.ada, m.db);
+  const bw = await scene(m.bob, m.db, 'B-séance');
+  m.answerWith(answer([S({ workoutId: aw }), S({ workoutId: 99999 })]));
+  const r = await m.bob(ANALYSE, post({}));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.suggestions.length, 0);
+  m.answerWith(answer([S({ workoutId: aw }), S({ workoutId: bw })]));
+  assert.equal((await m.bob(ANALYSE, post({}))).body.suggestions.length, 1);
+  m.cleanup();
+});
+
+test('bad id or action on the suggestion route', async () => {
+  const { ada, cleanup } = await withReport((w) => [S({ workoutId: w })]);
+  assert.equal((await suggestion(ada, 9, 'apply')).status, 404);
+  assert.equal((await ada('/api/ai/analysis/suggestions/abc', post({ action: 'apply' }))).status, 404);
+  assert.equal((await ada('/api/ai/analysis/suggestions/0', post({ action: 'apply' }))).status, 404);
+  assert.equal((await suggestion(ada, 1, 'dance')).status, 400);
+  assert.equal((await ada('/api/ai/analysis/suggestions/1', post({}))).status, 400);
+  assert.equal((await ada('/api/ai/analysis/suggestions/1', { method: 'POST', body: 'x' })).status, 400);
+  cleanup();
+});
+
+test('applying or ignoring does not call the service nor use the limit', async () => {
+  const { ada, prompts, cleanup } = await withReport((w) => Array.from({ length: 8 }, () => S({ workoutId: w, kind: 'sets', ref: B1.slug, weight: null, sets: 4 })));
+  const n = prompts.length;
+  for (let i = 1; i <= 8; i++) assert.equal((await suggestion(ada, i, i % 2 ? 'apply' : 'ignore')).status, 200);
+  assert.equal(prompts.length, n);
+  cleanup();
+});
+
+test('without sign-in the local member can analyse and apply', async () => {
+  let wid = 0;
+  const { json, db, cleanup } = setup({ ai: testAi({ anthropic: async () => answer([S({ workoutId: wid })]) }) });
+  assert.equal((await json('/api/ai/settings', put({ provider: 'anthropic', key: KEY }))).status, 200);
+  wid = (await json('/api/workouts', post({ name: 'Push', items: [{ exerciseId: ex(db, W1.slug), sets: 3, targetMin: 8, targetMax: 12, weight: 60 }] }))).body.id;
+  await json('/api/sessions', post({ workoutId: wid, date: '2026-11-04', startedAt: 1, finishedAt: 2, sets: [{ exerciseId: ex(db, W1.slug), setIndex: 0, reps: 12, weight: 60 }] }));
+  const r = await json(ANALYSE, post({}));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.suggestions.length, 1);
+  assert.equal((await json('/api/ai/analysis/suggestions/1', post({ action: 'apply' }))).status, 200);
+  assert.equal(items(db, wid)[0].weight, 62.5);
+  cleanup();
+});
