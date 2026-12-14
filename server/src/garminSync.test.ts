@@ -348,3 +348,29 @@ test('status counts only the member\'s sessions, and the link is the member\'s o
   await t.b.logout();
   assert.equal(getUserSetting(t.db, 2, 'garmin:name'), undefined);
 });
+
+test('a catalogue exercise without a Garmin pair is sent as TOTAL_BODY, whatever its figure', async () => {
+  const t = setup();
+  const id = Number(t.db.prepare("INSERT INTO exercises (name, anim, builtin, created_at, slug, garmin_category, garmin_name) VALUES ('Développé couché', 'incline-press', 1, 0, 'bench-press-test', NULL, NULL)").run().lastInsertRowid);
+  const session = t.past('2026-11-09');
+  t.db.prepare('UPDATE session_sets SET exercise_id = ? WHERE session_id = ?').run(id, session);
+  await connect(t);
+  await t.json('/api/garmin/sync', { method: 'POST' });
+  await t.garmin.idle();
+  const sets = t.calls.find((c) => c.cmd === 'sets')!.payload.exerciseSets.filter((x: Cmd) => x.setType === 'ACTIVE');
+  assert.ok(sets.length > 0);
+  for (const x of sets) assert.deepEqual(x.exercises, [{ category: 'TOTAL_BODY', name: null, probability: 100 }]);
+  t.cleanup();
+});
+
+test('a deleted exercise keeps the name fallback', async () => {
+  const t = setup();
+  const session = t.past('2026-11-09');
+  t.db.prepare('UPDATE session_sets SET exercise_id = NULL WHERE session_id = ?').run(session);
+  await connect(t);
+  await t.json('/api/garmin/sync', { method: 'POST' });
+  await t.garmin.idle();
+  const sets = t.calls.find((c) => c.cmd === 'sets')!.payload.exerciseSets.filter((x: Cmd) => x.setType === 'ACTIVE');
+  for (const x of sets) assert.deepEqual(x.exercises, [{ category: 'TRICEPS_EXTENSION', name: 'BODY_WEIGHT_DIP', probability: 100 }]);
+  t.cleanup();
+});

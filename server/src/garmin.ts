@@ -47,16 +47,20 @@ export interface ExerciseLabelSource {
   /** Garmin pair stored on the exercise row (catalogue entries); null for personal exercises */
   garminCategory: string | null;
   garminName: string | null;
+  /** the exercise row belongs to the catalogue (has a slug): its figure never decides the label */
+  catalogue: boolean;
   anim: string | null;
   name: string;
 }
 
 /**
- * Label of an exercise: the catalogue's own pair when the row has one; otherwise the figure,
- * then the name of a deleted built-in exercise (personal and deleted exercises keep this rule).
+ * Label of an exercise: the row's own pair when it has one; a catalogue row without one is generic
+ * (a reused figure of a merely similar movement must not decide); otherwise the figure, then the
+ * name of a deleted built-in exercise (personal and deleted exercises keep this rule).
  */
 export function garminExercise(ex: ExerciseLabelSource): GarminExercise {
   if (ex.garminCategory) return { category: ex.garminCategory, name: ex.garminName };
+  if (ex.catalogue) return { category: 'TOTAL_BODY', name: null };
   const hit = BY_ANIM[ex.anim ?? ''] ?? BY_ANIM[ANIM_BY_NAME.get(ex.name) ?? ''];
   // Garmin refuses an unknown category; a null name under a valid category is accepted.
   return hit ? { category: hit[0], name: hit[1] } : { category: 'TOTAL_BODY', name: null };
@@ -75,6 +79,7 @@ export interface SyncSet {
   anim: string | null;
   garminCategory: string | null;
   garminName: string | null;
+  catalogue: boolean;
   reps: number | null;
   seconds: number | null;
   weight: number | null;
@@ -149,7 +154,7 @@ export function buildExerciseSets(session: SyncSession, sets: SyncSet[]): { exer
     if (i > 0 && start > cursor) {
       out.push({ exercises: [], duration: Math.round((start - cursor) / 1000), setType: 'REST', startTime: gmt(cursor), wktStepIndex: step, messageIndex: out.length });
     }
-    const ex = garminExercise({ garminCategory: s.garminCategory, garminName: s.garminName, anim: s.anim, name: s.exerciseName });
+    const ex = garminExercise({ garminCategory: s.garminCategory, garminName: s.garminName, catalogue: s.catalogue, anim: s.anim, name: s.exerciseName });
     out.push({
       // non-zero probability: at 0, Garmin Connect shows "Unknown"
       exercises: [{ category: ex.category, name: ex.name, probability: 100 }],
