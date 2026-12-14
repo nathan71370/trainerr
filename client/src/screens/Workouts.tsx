@@ -14,6 +14,11 @@ export function Workouts() {
   return (
     <>
       <Top title="Séances">
+        {boot.ai !== null && (
+          <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'aiProgram' })}>
+            Créer avec l’IA
+          </button>
+        )}
         <button className="btn" onClick={() => go({ name: 'workout', id: null })}>
           Nouvelle séance
         </button>

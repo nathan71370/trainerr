@@ -2494,3 +2494,121 @@ button.split-row[aria-pressed='true'] {
   padding: 8px 10px;
   line-height: 1.2;
 }
+
+/* ---------- programme builder (AI) ---------- */
+.ai-prog {
+  display: grid;
+  gap: 18px;
+  max-width: 560px;
+}
+.ai-prog.surface-block {
+  gap: 12px;
+}
+.ai-prog p {
+  line-height: 1.45;
+}
+.ai-prog .group {
+  display: grid;
+  gap: 8px;
+}
+.ai-prog .group .seg {
+  justify-self: stretch;
+}
+.ai-prog .stepper {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.ai-prog .stepper .lbl {
+  display: none;
+}
+.ai-seg-2 {
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-flow: row;
+}
+.ai-seg-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.ai-seg-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+.ai-hint,
+.ai-count {
+  font-size: 14px;
+}
+.ai-count {
+  display: block;
+  margin-top: 4px;
+  text-align: right;
+}
+.ai-prog .textarea {
+  width: 100%;
+}
+.ai-prog label {
+  display: grid;
+  gap: 6px;
+}
+.ai-prog label > span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-explanation {
+  font-size: 16px;
+}
+.ai-week h3 {
+  font-size: 15px;
+  margin-bottom: 6px;
+}
+.ai-week ul {
+  border-top: 1px solid var(--line);
+}
+.ai-week li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ai-week li span {
+  color: var(--muted);
+}
+.ai-week li.rest b {
+  color: var(--muted);
+  font-weight: 500;
+}
+.ai-remark {
+  display: grid;
+  gap: 10px;
+}
+.ai-failure {
+  display: grid;
+  gap: 10px;
+}
+/* the two actions stay in reach while the proposal scrolls */
+.ai-actions {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+.ai-actions .btn {
+  width: 100%;
+}
+.ai-wait {
+  font-size: 14px;
+}
+@media (min-width: 761px) {
+  .ai-actions {
+    position: static;
+    padding: 4px 0 0;
+    border-top: 0;
+    background: none;
+  }
+  .ai-actions .btn {
+    width: auto;
+    justify-self: start;
+  }
+}

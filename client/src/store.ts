@@ -16,6 +16,7 @@ export type Screen =
   | { name: 'weekly' }
   | { name: 'workouts' }
   | { name: 'workout'; id: number | null }
+  | { name: 'aiProgram' }
   | { name: 'exercises' }
   | { name: 'exercise'; id: number | null }
   | { name: 'settings' };
@@ -74,6 +75,8 @@ interface State {
   deleteSession(id: number): Promise<void>;
   saveName(name: string): Promise<void>;
   copyProgram(memberId: number): Promise<void>;
+  /** Reloads the data only: the screen and a run under way stay as they are. */
+  refreshBoot(): Promise<void>;
 }
 
 /** Each member's run has its own key: one member never overwrites or clears another's run on a shared device. */
@@ -332,6 +335,10 @@ export const useStore = create<State>((set, get) => ({
   async copyProgram(memberId) {
     await api.copyProgram(memberId);
     await get().load();
+  },
+
+  async refreshBoot() {
+    set({ boot: await api.bootstrap() });
   },
 }));
 

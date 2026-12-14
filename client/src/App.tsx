@@ -7,6 +7,7 @@ import { Weekly } from './screens/Weekly';
 import { Stats } from './screens/Stats';
 import { Workouts, WorkoutEdit } from './screens/Workouts';
 import { Exercises, ExerciseEdit } from './screens/Exercises';
+import { AiProgram } from './screens/AiProgram';
 import { Settings } from './screens/Settings';
 import { Feed } from './screens/Feed';
 import { MemberPage } from './screens/Member';
@@ -122,7 +123,7 @@ export default function App() {
   const social = boot.authMode === 'oidc';
   const tabs: readonly { key: TabKey; label: string }[] = social ? SOCIAL_TABS : TABS;
   const current =
-    screen.name === 'workout'
+    screen.name === 'workout' || screen.name === 'aiProgram'
       ? 'workouts'
       : screen.name === 'exercise'
         ? 'exercises'
@@ -178,6 +179,7 @@ export default function App() {
           {screen.name === 'weekly' && <Weekly />}
           {screen.name === 'workouts' && <Workouts />}
           {screen.name === 'workout' && <WorkoutEdit id={screen.id} />}
+          {screen.name === 'aiProgram' && <AiProgram />}
           {screen.name === 'exercise' && <ExerciseEdit id={screen.id} />}
           {screen.name === 'exercises' && <Exercises />}
           {screen.name === 'settings' && <Settings />}

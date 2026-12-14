@@ -85,6 +85,12 @@ export function Welcome() {
                   <span className="meta">Ses séances et sa semaine, à ajuster ensuite.</span>
                 </button>
               )}
+              {boot.ai !== null && (
+                <button type="button" className="card" onClick={() => go({ name: 'aiProgram' })}>
+                  <h3>Créer avec l’IA</h3>
+                  <span className="meta">Quelques questions, ton service d’IA propose un programme.</span>
+                </button>
+              )}
               <button type="button" className="card" onClick={() => go({ name: 'workout', id: null })}>
                 <h3>Partir de zéro</h3>
                 <span className="meta">Tu crées ta première séance, exercice par exercice.</span>

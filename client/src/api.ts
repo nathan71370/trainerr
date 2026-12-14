@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { AiSettings, AiSettingsBody } from './ai';
+import type { AiSettings, AiSettingsBody, ApplyBody, ProgrammeBody, ProgrammeProposal } from './ai';
 import type { Bootstrap, EquipmentProfile, NotificationPrefs, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
@@ -86,6 +86,10 @@ export const api = {
   aiSettings: () => call<{ settings: AiSettings | null }>('/api/ai/settings').then((r) => r.settings),
   saveAiSettings: (b: AiSettingsBody) => call<AiSettings>('/api/ai/settings', { method: 'PUT', body: json(b) }),
   deleteAiSettings: () => call<unknown>('/api/ai/settings', { method: 'DELETE' }),
+  /** A draft from the member's AI service: nothing is saved (up to a minute). */
+  aiProgramme: (b: ProgrammeBody) => call<ProgrammeProposal>(`/api/ai/programme?date=${localDate()}`, { method: 'POST', body: json(b) }),
+  /** Writes the draft into the programme: `replace` or `add` next to the existing workouts. */
+  applyAiProgramme: (b: ApplyBody) => call<{ workouts: number[] }>('/api/ai/programme/apply', { method: 'POST', body: json(b) }),
 
   mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
   createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),

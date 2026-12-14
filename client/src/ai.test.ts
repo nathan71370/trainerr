@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { AI_DEFAULT_MODEL, formFromSaved, formProblem, keyPlaceholder, requestBody, type AiForm, type AiSettings } from './ai';
+import { AI_DEFAULT_MODEL, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
 
 const KEY = 'sk-test-0123456789abcdefghij';
 const saved: AiSettings = { provider: 'anthropic', keyLast4: '1234', baseUrl: null, model: null };
@@ -56,5 +56,76 @@ describe('keyPlaceholder', () => {
   });
   test('default model', () => {
     expect(AI_DEFAULT_MODEL).toBe('claude-opus-5-5');
+  });
+});
+
+const draft: ProgrammeDraft = {
+  explanation: 'Deux séances.',
+  workouts: [
+    { name: 'Haut', subtitle: 'Pousser', warmup: 'Cercles', items: [{ slug: 'push-up', sets: 3, min: 8, max: 12 }, { slug: 'plank', sets: 2, min: 30, max: 45 }] },
+    { name: 'Bas', subtitle: '', warmup: '', items: [{ slug: 'squat', sets: 4, min: 6, max: 10 }] },
+  ],
+  schedule: [0, null, 1, null, 0, null, null],
+};
+const exercises: DraftExercise[] = [
+  { slug: 'push-up', name: 'Pompes', mode: 'reps', anim: 'push-up' },
+  { slug: 'plank', name: 'Gainage', mode: 'time', anim: null },
+  { slug: 'squat', name: 'Squat', mode: 'reps', anim: null },
+];
+
+describe('programmeDefaults', () => {
+  test('takes the saved equipment, gym when never chosen', () => {
+    expect(programmeDefaults({ mode: 'home', items: ['dumbbells'] }).equipment).toEqual({ mode: 'home', items: ['dumbbells'] });
+    expect(programmeDefaults(null).equipment).toEqual({ mode: 'gym' });
+    expect(programmeDefaults(null)).toMatchObject({ goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 60, notes: '' });
+  });
+});
+
+describe('programmeBody', () => {
+  const f = { ...programmeDefaults(null), notes: '  genou fragile  ' };
+  test('first request: the form, trimmed notes, no remark nor previous', () => {
+    expect(programmeBody(f)).toEqual({ goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 60, equipment: { mode: 'gym' }, notes: 'genou fragile' });
+  });
+  test('regeneration: previous draft and the trimmed remark, an empty remark is left out', () => {
+    expect(programmeBody(f, { previous: draft, remark: ' plus court ' })).toMatchObject({ previous: draft, remark: 'plus court' });
+    expect(programmeBody(f, { previous: draft, remark: '  ' })).not.toHaveProperty('remark');
+  });
+});
+
+describe('applyBody', () => {
+  test('draft, mode and the equipment it was built for', () => {
+    expect(applyBody(draft, 'add', { mode: 'gym' })).toEqual({ draft, mode: 'add', equipment: { mode: 'gym' } });
+  });
+});
+
+describe('draftProgram', () => {
+  test('maps the draft to the shape of a member programme, with the names of the server', () => {
+    const p = draftProgram(draft, exercises);
+    expect(p.workouts.map((w) => w.name)).toEqual(['Haut', 'Bas']);
+    expect(p.workouts[0].items.map((i) => i.exerciseId)).toEqual([p.exercises[0].id, p.exercises[1].id]);
+    expect(p.exercises.map((e) => e.name)).toEqual(['Pompes', 'Gainage', 'Squat']);
+    expect(p.exercises[1].mode).toBe('time');
+    expect(p.workouts[0].items[1]).toMatchObject({ sets: 2, targetMin: 30, targetMax: 45, weight: null });
+    expect(p.schedule).toEqual([p.workouts[0].id, null, p.workouts[1].id, null, p.workouts[0].id, null, null]);
+  });
+  test('an exercise the server did not describe is left out', () => {
+    expect(draftProgram(draft, exercises.slice(0, 2)).workouts[1].items).toEqual([]);
+  });
+});
+
+describe('weekRows', () => {
+  test('one row per day, Monday first, with the workout name or null for rest', () => {
+    const rows = weekRows(draft);
+    expect(rows).toHaveLength(7);
+    expect(rows[0]).toEqual({ day: 'Lundi', name: 'Haut' });
+    expect(rows[1]).toEqual({ day: 'Mardi', name: null });
+    expect(rows[2].name).toBe('Bas');
+  });
+});
+
+describe('notesProblem', () => {
+  test('500 characters at most', () => {
+    expect(notesProblem('a'.repeat(500))).toBeNull();
+    expect(notesProblem('a'.repeat(501))).toMatch(/500/);
   });
 });

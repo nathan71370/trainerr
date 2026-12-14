@@ -5,17 +5,26 @@ import { EQUIPMENT, type Equipment, type EquipmentProfile } from '../types';
 
 const TAGS = EQUIPMENT.filter((t) => t !== 'bodyweight');
 
-/** Gym (everything, nothing to tick) or home (tick what you own; bodyweight always counts). Saved at each change. */
-export function EquipmentChoice() {
+/**
+ * Gym (everything, nothing to tick) or home (tick what you own; bodyweight always counts). Saved at each change.
+ * With `value` and `onChange` it is controlled instead: nothing is saved (the programme builder's own request).
+ */
+export function EquipmentChoice({ value, onChange }: { value?: EquipmentProfile; onChange?: (p: EquipmentProfile) => void } = {}) {
+  const controlled = value !== undefined && onChange !== undefined;
   const saved = useStore((s) => s.boot!.settings.equipment);
   const { setEquipment, notify } = useStore();
   // local copy so quick taps do not wait for the reload of each save
-  const [profile, setProfile] = useState<EquipmentProfile | null>(saved);
+  const [own, setProfile] = useState<EquipmentProfile | null>(saved);
+  const profile = controlled ? value : own;
   // one save at a time, in tap order, so the last tap is the one that stays
   const queue = useRef<Promise<void>>(Promise.resolve());
   const home = profile?.mode === 'home' ? profile.items : null;
 
   const save = (next: EquipmentProfile) => {
+    if (controlled) {
+      onChange(next);
+      return;
+    }
     setProfile(next);
     queue.current = queue.current.then(() => setEquipment(next)).catch((e) => {
       // not saved: show what is saved again, not the choice that failed
