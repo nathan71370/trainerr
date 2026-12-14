@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '../store';
-import { plural } from '../format';
+import { fmtSpec, plural } from '../format';
 import { ofName } from '../account';
 import { programDays } from '../members';
 import type { MemberProgram } from '../types';
@@ -8,9 +8,11 @@ import type { MemberProgram } from '../types';
 /**
  * Another member's programme, read-only: one row per workout with its number of exercises.
  * `detailed` (member page): also the exercises of each workout and the days it is planned on.
+ * `sets` (with `detailed`, programme preview): each exercise on its own line with its sets and range, « 3 × 8–12 ».
  */
-export function ProgramView({ program, detailed = false }: { program: MemberProgram; detailed?: boolean }) {
+export function ProgramView({ program, detailed = false, sets = false }: { program: MemberProgram; detailed?: boolean; sets?: boolean }) {
   const names = new Map(program.exercises.map((e) => [e.id, e.name]));
+  const byId = new Map(program.exercises.map((e) => [e.id, e]));
   return (
     <ul className={`exlist${detailed ? ' program' : ''}`}>
       {program.workouts.map((w) => {
@@ -21,7 +23,20 @@ export function ProgramView({ program, detailed = false }: { program: MemberProg
             <span className="name">
               {w.name}
               {w.subtitle && <span className="muted"> · {w.subtitle}</span>}
-              {detailed && exercises.length > 0 && <span className="program-exercises muted">{exercises.join(' · ')}</span>}
+              {detailed && !sets && exercises.length > 0 && <span className="program-exercises muted">{exercises.join(' · ')}</span>}
+              {detailed && sets && (
+                <ul className="program-sets">
+                  {w.items.map((it) => {
+                    const e = byId.get(it.exerciseId);
+                    return e ? (
+                      <li key={it.id}>
+                        <span>{e.name}</span>
+                        <span className="num">{fmtSpec(it, e.mode)}</span>
+                      </li>
+                    ) : null;
+                  })}
+                </ul>
+              )}
             </span>
             <span className="spec num">
               {plural(w.items.length, 'exercice')}

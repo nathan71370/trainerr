@@ -96,7 +96,8 @@ export const api = {
   /** A new analysis (up to a minute): replaces the stored one. */
   aiAnalyse: () => call<Report>(`/api/ai/analysis?date=${localDate()}`, { method: 'POST' }),
   /** Applies or ignores one suggestion: the report as it is now. */
-  aiSuggestion: (id: number, action: 'apply' | 'ignore') => call<{ report: Report }>(`/api/ai/analysis/suggestions/${id}`, { method: 'POST', body: json({ action }) }),
+  /** `createdAt`: the date of the report the card belongs to; the server refuses it when a newer report is stored. */
+  aiSuggestion: (id: number, action: 'apply' | 'ignore', createdAt: number) => call<{ report: Report }>(`/api/ai/analysis/suggestions/${id}`, { method: 'POST', body: json({ action, createdAt }) }),
 
   mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
   createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),

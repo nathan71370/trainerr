@@ -42,6 +42,19 @@ export function requestBody(f: AiForm, _saved: AiSettings | null): AiSettingsBod
   };
 }
 
+/** Shown as soon as the address differs from the saved one, and as the refusal when it is sent without the key. */
+export const ADDRESS_NEEDS_KEY = 'Tu changes l’adresse du service : colle aussi la clé, pour qu’elle ne parte pas ailleurs sans ton accord.';
+
+/** The saved service is the same but its address was edited: the key has to be pasted again. */
+export const addressChanged = (f: AiForm, saved: AiSettings | null): boolean =>
+  !!saved && saved.provider === f.provider && f.provider === 'openai' && f.baseUrl.trim() !== (saved.baseUrl ?? '');
+
+/** Switching service: the model and address of the other service make no sense, unless going back to the saved one. */
+export const switchProvider = (f: AiForm, provider: AiProvider, saved: AiSettings | null): AiForm => {
+  const back = saved && saved.provider === provider ? formFromSaved(saved) : null;
+  return { ...f, provider, baseUrl: back?.baseUrl ?? '', model: back?.model ?? '' };
+};
+
 const KEY_SHAPE = /^[\x21-\x7e]{20,300}$/;
 
 /** The sentence to show before sending, or null when the form can be sent. The server checks again. */
@@ -49,6 +62,7 @@ export function formProblem(f: AiForm, saved: AiSettings | null): string | null 
   const key = f.key.trim();
   const keyNeeded = !saved || saved.provider !== f.provider;
   if (!key && keyNeeded) return 'Colle la clé de ton service d’IA.';
+  if (!key && addressChanged(f, saved)) return ADDRESS_NEEDS_KEY;
   if (key && !KEY_SHAPE.test(key)) return 'Colle la clé telle que ton service la donne (20 à 300 caractères, sans espace).';
   if (f.provider === 'openai') {
     const url = f.baseUrl.trim();

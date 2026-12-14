@@ -106,7 +106,7 @@ The day shown as "today" is the one of the device; the server itself runs in UTC
 
 ## AI coach
 
-Each member can paste the key of their own AI service (Anthropic, or any OpenAI-compatible service) in Settings. The feature only exists when `SECRET_KEY` is set. Keys are sealed with AES-256-GCM, with a key derived from `SECRET_KEY` and the account id bound to each value: a copy of the database alone does not give them away, and a row moved to another account does not open. A key is never returned (only its last four characters), never logged, and is opened for one request at a time. Calls to the service go through a guarded fetch: https only, public addresses only unless the host is listed in `AI_ALLOWED_HOSTS`, bounded time and size, redirects never followed with the key.
+Each member can paste the key of their own AI service (Anthropic, or any OpenAI-compatible service) in Settings. The feature only exists when `SECRET_KEY` is set. Keys are sealed with AES-256-GCM, with a key derived from `SECRET_KEY` and the account id bound to each value: a copy of the database alone does not give them away, and a row moved to another account does not open. A key is never returned (only its last four characters), never logged, and is opened for one request at a time. Calls to the service go through a guarded fetch: https only, public addresses only unless the host is listed in `AI_ALLOWED_HOSTS`, bounded time and size, redirects never followed with the key. Changing the service or its address always asks for the key to be pasted again, so a stored key cannot be redirected; Anthropic has no address setting.
 
 ## MCP server
 

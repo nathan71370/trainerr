@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useStore } from '../store';
-import { AI_DEFAULT_MODEL, formFromSaved, formProblem, keyPlaceholder, requestBody, type AiForm, type AiProvider, type AiSettings } from '../ai';
+import { AI_DEFAULT_MODEL, addressChanged, ADDRESS_NEEDS_KEY, switchProvider, formFromSaved, formProblem, keyPlaceholder, requestBody, type AiForm, type AiProvider, type AiSettings } from '../ai';
 import { Confirm } from '../components/ui';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
@@ -52,6 +52,7 @@ export function AiSection() {
     setForm((f) => ({ ...f, ...patch }));
   };
   const other = form.provider === 'openai';
+  const needsKey = addressChanged(form, saved) && !form.key.trim();
 
   const onSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -100,14 +101,14 @@ export function AiSection() {
           <span id="ai-provider">Service</span>
           <div className="seg ai-seg" role="group" aria-labelledby="ai-provider">
             {PROVIDERS.map((p) => (
-              <button key={p.id} type="button" aria-pressed={form.provider === p.id} onClick={() => form.provider !== p.id && set({ provider: p.id })}>
+              <button key={p.id} type="button" aria-pressed={form.provider === p.id} onClick={() => form.provider !== p.id && set(switchProvider(form, p.id, saved))}>
                 {p.label}
               </button>
             ))}
           </div>
         </div>
         <label>
-          <span>Clé</span>
+          <span>{needsKey ? 'Clé (à coller de nouveau)' : 'Clé'}</span>
           <input
             className="field"
             type="password"
@@ -115,8 +116,10 @@ export function AiSection() {
             autoCapitalize="off"
             spellCheck={false}
             maxLength={300}
-            placeholder={keyPlaceholder(saved, form.provider)}
+            placeholder={keyPlaceholder(needsKey ? null : saved, form.provider)}
             value={form.key}
+            aria-required={needsKey || undefined}
+            aria-invalid={needsKey || undefined}
             onChange={(e) => set({ key: e.target.value })}
           />
         </label>
@@ -140,6 +143,7 @@ export function AiSection() {
             onChange={(e) => set({ model: e.target.value })}
           />
         </label>
+        {needsKey && !failure && <p className="muted ai-hint">{ADDRESS_NEEDS_KEY}</p>}
         {failure && (
           <p className="garmin-problem" role="alert">
             {failure}

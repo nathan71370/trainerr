@@ -1,8 +1,12 @@
 import { create } from 'zustand';
-import { api, localDate, type ExerciseInput, type ItemInput } from './api';
+import { api, ApiError, localDate, type ExerciseInput, type ItemInput } from './api';
 import { currentPage, loginHref, SignedOutError } from './account';
 import { buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, warmupLines, type RunState, type Step } from './runner';
+import type { Report } from './ai';
 import type { Bootstrap, EquipmentProfile, Exercise, NotificationPrefs, PerformedSet, Profile, Workout } from './types';
+
+export type AiRun = { waiting: boolean; report: Report | null; problem: { text: string; code?: string } | null };
+const IDLE_AI_RUN: AiRun = { waiting: false, report: null, problem: null };
 
 export type Screen =
   | { name: 'home' }
@@ -70,9 +74,13 @@ interface State {
   setEquipment(profile: EquipmentProfile): Promise<void>;
   /** The member's AI key was saved or deleted: other screens read `boot.ai.configured`. */
   setAiConfigured(configured: boolean): void;
+  /** The analysis request of this tab: it outlives the screen, so a reopened screen shows the waiting state and then the new report. */
+  aiRun: AiRun;
+  /** Starts an analysis unless one is already running (never two paid requests at once). */
+  analyseAi(): Promise<void>;
+  /** On opening the screen: forgets the result of an earlier run (a run still waiting is kept). */
+  resetAiRun(): void;
   setNotifications(prefs: NotificationPrefs): Promise<void>;
-  /** The member's AI key was saved or deleted: other screens read `boot.ai.configured`. */
-  setAiConfigured(configured: boolean): void;
   deleteSession(id: number): Promise<void>;
   saveName(name: string): Promise<void>;
   copyProgram(memberId: number): Promise<void>;
@@ -143,6 +151,7 @@ export const useStore = create<State>((set, get) => ({
   signedOut: null,
   saveFailed: false,
   saving: false,
+  aiRun: IDLE_AI_RUN,
 
   async load() {
     try {
@@ -316,6 +325,19 @@ export const useStore = create<State>((set, get) => ({
   async setEquipment(equipment) {
     await api.setSettings({ equipment });
     await get().load();
+  },
+  async analyseAi() {
+    if (get().aiRun.waiting) return;
+    set({ aiRun: { waiting: true, report: null, problem: null } });
+    try {
+      const report = await api.aiAnalyse();
+      set({ aiRun: { waiting: false, report, problem: null } });
+    } catch (e) {
+      set({ aiRun: { waiting: false, report: null, problem: { text: msg(e), code: e instanceof ApiError ? e.code : undefined } } });
+    }
+  },
+  resetAiRun() {
+    if (!get().aiRun.waiting) set({ aiRun: IDLE_AI_RUN });
   },
   setAiConfigured(configured) {
     const boot = get().boot;

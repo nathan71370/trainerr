@@ -2458,6 +2458,30 @@ button.split-row[aria-pressed='true'] {
   font-size: 14px;
   font-weight: 400;
 }
+.program-sets {
+  display: block;
+  margin-top: 6px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.exlist .program-sets li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  padding: 3px 0;
+  border: 0;
+  font-size: 14px;
+}
+.program-sets li > span:first-child {
+  min-width: 0;
+  color: var(--muted);
+}
+.program-sets .num {
+  flex: none;
+  white-space: nowrap;
+  font-weight: 500;
+}
 .exlist.program .spec {
   text-align: right;
 }
@@ -2597,6 +2621,9 @@ button.split-row[aria-pressed='true'] {
 .ai-actions .btn {
   width: 100%;
 }
+.ai-confirm p {
+  line-height: 1.45;
+}
 .ai-wait,
 .ai-run-note {
   font-size: 14px;
@@ -2614,6 +2641,12 @@ button.split-row[aria-pressed='true'] {
   .ai-actions .btn {
     width: auto;
     justify-self: start;
+  }  /* the replacement question stays in view on a large screen too */
+  .ai-actions.ai-confirm {
+    position: sticky;
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
   }
 }
 

@@ -10,14 +10,26 @@ const problemOf = (e: unknown): Problem => ({ text: e instanceof Error ? e.messa
 /** « Analyse IA ». The member's last 8 weeks read by their AI service, with suggestions to apply or ignore one by one. */
 export function AiAnalysis() {
   const boot = useStore((s) => s.boot)!;
-  const { go, notify, refreshBoot } = useStore();
+  const { go, notify, refreshBoot, analyseAi, resetAiRun } = useStore();
+  // the request lives in the store: leaving and reopening the screen does not allow a second one
+  const run0 = useStore((s) => s.aiRun);
   const configured = boot.ai?.configured === true;
 
   // undefined: still loading the stored report; null: none yet
   const [report, setReport] = useState<Report | null | undefined>(undefined);
-  const [waiting, setWaiting] = useState(false);
+  const waiting = run0.waiting;
   const [busy, setBusy] = useState<number | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
+
+  // a fresh visit forgets the result of an earlier run; one still waiting is kept
+  useEffect(() => {
+    resetAiRun();
+  }, [resetAiRun]);
+  // the run ends while this screen is open (or was open when it started): its report or its failure
+  useEffect(() => {
+    if (run0.report) setReport(run0.report);
+    setProblem(run0.problem);
+  }, [run0.report, run0.problem]);
 
   // a request outlives the screen: nothing is set once it is left
   const alive = useRef(true);
@@ -43,30 +55,32 @@ export function AiAnalysis() {
     if (problem) document.querySelector('.ai-failure')?.scrollIntoView({ block: 'nearest' });
   }, [problem]);
 
-  const analyse = async () => {
+  const analyse = () => {
     setProblem(null);
-    setWaiting(true);
-    try {
-      const next = await api.aiAnalyse();
-      if (alive.current) setReport(next);
-    } catch (e) {
-      if (alive.current) setProblem(problemOf(e));
-    } finally {
-      if (alive.current) setWaiting(false);
-    }
+    void analyseAi();
   };
 
+  const reload = () => api.aiReport().then((r) => alive.current && setReport(r.report)).catch(() => {});
+
   const decide = async (s: Suggestion, action: 'apply' | 'ignore') => {
+    if (!report) return;
     setBusy(s.id);
     try {
-      const res = await api.aiSuggestion(s.id, action);
-      if (action === 'apply') await refreshBoot();
+      const res = await api.aiSuggestion(s.id, action, report.createdAt);
       if (alive.current) setReport(res.report);
-      if (action === 'apply') notify('Suggestion appliquée.');
+      if (action === 'apply') {
+        // the change is saved: a failed reload of the lists never leaves the card pending
+        try {
+          await refreshBoot();
+          notify('Suggestion appliquée.');
+        } catch {
+          notify('Suggestion appliquée, mais la liste n’a pas pu être rechargée : recharge l’application.', true);
+        }
+      }
     } catch (e) {
-      notify(e instanceof Error ? e.message : 'erreur');
-      // already handled elsewhere: show the report as it is now
-      if (e instanceof ApiError && e.code === 'not_pending') api.aiReport().then((r) => alive.current && setReport(r.report)).catch(() => {});
+      notify(e instanceof Error ? e.message : 'erreur', true);
+      // a newer report replaced this one, or the card was handled elsewhere: show the report as it is now
+      if (e instanceof ApiError && (e.code === 'outdated' || e.code === 'not_pending')) void reload();
     } finally {
       if (alive.current) setBusy(null);
     }
@@ -122,7 +136,7 @@ export function AiAnalysis() {
           Ton service d’IA lit tes 8 dernières semaines. Ça peut prendre jusqu’à une minute. Tu peux quitter cet écran.
         </p>
       )}
-      <button type="button" className={report && !noHistory ? 'btn btn-quiet' : 'btn'} disabled={waiting} onClick={() => void analyse()}>
+      <button type="button" className={report && !noHistory ? 'btn btn-quiet' : 'btn'} disabled={waiting} onClick={analyse}>
         {waiting ? 'Analyse…' : label}
       </button>
     </div>
@@ -186,7 +200,7 @@ export function AiAnalysis() {
                       </button>
                     </div>
                   ) : (
-                    <p className="ai-sug-state">{s.status === 'applied' ? 'Appliqué' : 'Ignorée'}</p>
+                    <p className="ai-sug-state">{s.status === 'applied' ? 'Appliquée' : 'Ignorée'}</p>
                   )}
                 </li>
               ))}

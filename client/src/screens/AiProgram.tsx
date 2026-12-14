@@ -7,13 +7,12 @@ import { EquipmentChoice } from '../components/EquipmentChoice';
 import { ProgramView } from '../components/ProgramView';
 import {
   GOALS, LEVELS, NOTES_MAX, REMARK_MAX, SESSION_MINUTES,
-  applyBody, draftProgram, notesProblem, programmeBody, programmeDefaults, weekRows,
+  KEY_CODES, applyBody, draftProgram, notesProblem, programmeBody, programmeDefaults, weekRows,
   type ProgrammeForm, type ProgrammeProposal,
 } from '../ai';
 
 type Problem = { text: string; code?: string };
 const problemOf = (e: unknown): Problem => ({ text: e instanceof Error ? e.message : 'erreur', code: e instanceof ApiError ? e.code : undefined });
-const KEY_CODES = ['no_key', 'unreadable_key', 'bad_key'];
 
 /** « Créer avec l’IA ». A short form, a proposal to preview, then replace the programme or add next to it. */
 export function AiProgram() {
@@ -96,9 +95,9 @@ export function AiProgram() {
     }
     try {
       await refreshBoot();
-      notify('Programme ajouté.');
+      notify(mode === 'replace' ? 'Programme remplacé.' : 'Programme ajouté.');
     } catch {
-      notify('Programme ajouté, mais la liste n’a pas pu être rechargée : recharge l’application.', true);
+      notify(`${mode === 'replace' ? 'Programme remplacé' : 'Programme ajouté'}, mais la liste n’a pas pu être rechargée : recharge l’application.`, true);
     }
     if (alive.current) {
       setApplying(false);
@@ -154,7 +153,7 @@ export function AiProgram() {
         </Top>
         <div className="ai-prog">
           <p className="ai-explanation">{draft.explanation}</p>
-          <ProgramView program={program} detailed />
+          <ProgramView program={program} detailed sets />
           <section className="ai-week" aria-label="Ta semaine">
             <h3>La semaine</h3>
             <ul>
@@ -193,18 +192,17 @@ export function AiProgram() {
           )}
 
           {asking ? (
-            <div className="copy-confirm ai-confirm" role="group" aria-label="Confirmer le remplacement">
+            // in the sticky bar: the question stays where the member is looking, whatever the length of the proposal
+            <div className="ai-actions ai-confirm" role="group" aria-label="Confirmer le remplacement">
               <p>
                 {count > 1 ? `Tes ${count} séances seront supprimées` : 'Ta séance sera supprimée'} et remplacées par ce programme. Tes séances passées gardent leur nom.
               </p>
-              <div className="welcome-actions">
-                <button type="button" className="btn" disabled={applying} onClick={() => void apply('replace')}>
-                  {applying ? 'Remplacement…' : 'Oui, remplacer'}
-                </button>
-                <button type="button" className="btn btn-quiet" disabled={applying} onClick={() => setAsking(false)}>
-                  Annuler
-                </button>
-              </div>
+              <button type="button" className="btn" disabled={applying} onClick={() => void apply('replace')}>
+                {applying ? 'Remplacement…' : 'Oui, remplacer'}
+              </button>
+              <button type="button" className="btn btn-quiet" disabled={applying} onClick={() => setAsking(false)}>
+                Annuler
+              </button>
             </div>
           ) : (
             !remarking && (

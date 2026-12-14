@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
+import { addressChanged, ADDRESS_NEEDS_KEY, switchProvider, AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
 
 const KEY = 'sk-test-0123456789abcdefghij';
 const saved: AiSettings = { provider: 'anthropic', keyLast4: '1234', baseUrl: null, model: null };
@@ -153,5 +153,31 @@ describe('orderedSuggestions', () => {
     const list = [s(1, 'ignored'), s(2, 'pending'), s(3, 'applied'), s(4, 'pending'), s(5, 'ignored')];
     expect(orderedSuggestions(list).map((x) => x.id)).toEqual([2, 4, 3, 1, 5]);
     expect(list.map((x) => x.id)).toEqual([1, 2, 3, 4, 5]);
+  });
+});
+
+describe('the address of the service', () => {
+  const other: AiSettings = { provider: 'openai', keyLast4: '1234', baseUrl: 'https://x.example/v1', model: 'm1' };
+  test('editing the saved address needs the key pasted again, with the explanation before sending', () => {
+    const edited = form({ provider: 'openai', baseUrl: 'https://elsewhere.example/v1', model: 'm1' });
+    expect(addressChanged(edited, other)).toBe(true);
+    expect(formProblem(edited, other)).toBe(ADDRESS_NEEDS_KEY);
+    expect(formProblem({ ...edited, key: KEY }, other)).toBeNull();
+    const same = form({ provider: 'openai', baseUrl: ' https://x.example/v1 ', model: 'm2' });
+    expect(addressChanged(same, other)).toBe(false);
+    expect(formProblem(same, other)).toBeNull();
+  });
+  test('anthropic has no address to change', () => {
+    expect(addressChanged(form(), saved)).toBe(false);
+    expect(requestBody(form({ baseUrl: 'https://x.example/v1' }), saved).baseUrl).toBeNull();
+  });
+  test('switching service clears the model and the address, going back to the saved one restores them', () => {
+    const typed = form({ provider: 'openai', baseUrl: 'https://typed.example/v1', model: 'typed', key: KEY });
+    const toAnthropic = switchProvider(typed, 'anthropic', other);
+    expect(toAnthropic).toEqual(form({ key: KEY }));
+    expect(switchProvider(toAnthropic, 'openai', other)).toEqual(form({ provider: 'openai', key: KEY, baseUrl: 'https://x.example/v1', model: 'm1' }));
+    expect(switchProvider(typed, 'anthropic', null)).toEqual(form({ key: KEY }));
+    expect(switchProvider(form({ model: 'claude-x' }), 'openai', saved)).toEqual(form({ provider: 'openai' }));
+    expect(switchProvider(form({ model: 'claude-x' }), 'anthropic', { ...saved, model: 'claude-y' }).model).toBe('claude-y');
   });
 });
