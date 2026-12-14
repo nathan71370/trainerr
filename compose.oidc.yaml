@@ -1,0 +1,27 @@
+# Sign-in through an OpenID Connect provider (Authentik, Keycloak, Authelia, Pocket ID…).
+# Add this file to one of the two others:
+#
+#   docker compose -f compose.yaml -f compose.oidc.yaml up -d
+#   docker compose -f compose.traefik.yaml -f compose.oidc.yaml up -d
+#
+# In the provider, create a confidential client (authorization code flow) whose redirect URI
+# is <APP_URL>/auth/callback, e.g. https://trainerr.example.com/auth/callback, and send a
+# `groups` claim in the ID token. Each person who signs in gets their own member account.
+# The first account of the `admin` group to sign in receives the data that already exists;
+# anyone else starts on the Welcome screen, where they can copy another member's programme.
+#
+# Settings (in a .env file next to these, or in the environment):
+#   OIDC_ISSUER          required, the provider's issuer URL
+#   OIDC_CLIENT_ID       required
+#   OIDC_CLIENT_SECRET   required, also the key that seals the session cookie
+#   APP_URL              required, the origin Trainerr is served at, e.g. https://trainerr.example.com
+#   OIDC_SCOPES          default: openid profile email groups
+services:
+  trainerr:
+    environment:
+      AUTH_MODE: oidc
+      OIDC_ISSUER: ${OIDC_ISSUER:?Set OIDC_ISSUER, the issuer URL of the OIDC provider}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set OIDC_CLIENT_SECRET}
+      APP_URL: ${APP_URL:?Set APP_URL, the origin Trainerr is served at}
+      OIDC_SCOPES: ${OIDC_SCOPES:-openid profile email groups}

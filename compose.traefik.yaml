@@ -2,8 +2,11 @@
 #
 #   TRAINERR_HOST=trainerr.example.com docker compose -f compose.traefik.yaml up -d
 #
-# Trainerr has NO authentication: route it only on a private entrypoint (VPN, LAN) or add
-# an authentication middleware in front of it. Never expose it on the Internet as is.
+# Trainerr has NO authentication unless compose.oidc.yaml is added: route it only on a
+# private entrypoint (VPN, LAN), add compose.oidc.yaml (sign-in through an OpenID Connect
+# provider) or an authentication middleware in front of it. Never expose it on the Internet as is.
+#
+#   docker compose -f compose.traefik.yaml -f compose.oidc.yaml up -d
 #
 # Settings (in a .env file next to this one, or in the environment):
 #   TRAINERR_HOST        required, the hostname to serve

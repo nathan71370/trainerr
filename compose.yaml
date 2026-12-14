@@ -2,9 +2,10 @@
 #
 #   docker compose up -d      then http://localhost:3000
 #
-# Trainerr has NO authentication: anyone who can reach the port can read and change
-# everything. Keep it on a private network (home LAN, VPN) or put it behind a reverse
-# proxy that handles authentication. Never publish this port on the Internet as is.
+# Trainerr has NO authentication unless compose.oidc.yaml is added: anyone who can reach
+# the port can read and change everything. Keep it on a private network (home LAN, VPN),
+# add compose.oidc.yaml (sign-in through an OpenID Connect provider) or put it behind a
+# reverse proxy that handles authentication. Never publish this port on the Internet as is.
 # Behind Traefik, use compose.traefik.yaml instead.
 name: trainerr
 
