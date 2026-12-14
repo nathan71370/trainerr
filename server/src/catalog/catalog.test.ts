@@ -61,3 +61,14 @@ test('every seeded exercise has a legacy entry with the same text', () => {
   for (const e of LEGACY_ENTRIES) assert.deepEqual(e.garmin, BY_ANIM[e.anim ?? ''], `${e.name}: the Garmin pair of today`);
   for (const e of LEGACY_ENTRIES) assert.ok(CATALOG.includes(e), `${e.name} is in the catalogue`);
 });
+
+const HOME_KIT = new Set(['bodyweight', 'dumbbells', 'bench', 'bands']);
+const atHome = (e: CatalogEntry) => e.equipment.every((t) => HOME_KIT.has(t));
+for (const [group, min] of [['chest', 16], ['back', 20], ['shoulders', 16]] as const) {
+  test(`${group} has at least ${min} entries`, () => {
+    assert.ok(CATALOG.filter((e) => e.group === group).length >= min, `${CATALOG.filter((e) => e.group === group).length} ${group} entries`);
+  });
+  test(`${group}: at least 3 entries need nothing but bodyweight, dumbbells, bench or bands`, () => {
+    assert.ok(CATALOG.filter((e) => e.group === group && atHome(e)).length >= 3);
+  });
+}

@@ -83,7 +83,7 @@ test('a database from before the catalogue keeps ids, history and items', () => 
   const db = openDb(raw);
 
   const rows = all(db, 'SELECT id, name, slug, builtin, user_id FROM exercises ORDER BY id');
-  assert.equal(rows.length, 24, 'no catalogue row added: every legacy entry found its row');
+  assert.equal(rows.length, CATALOG.length, 'no legacy row added: every legacy entry found its row, only the new entries were inserted');
   assert.deepEqual(one(db, 'SELECT id, slug, builtin, user_id FROM exercises WHERE id = ?', ROW_ID), { id: ROW_ID, slug: 'one-arm-row', builtin: 1, user_id: null });
   SEED_EXERCISES.forEach((e, i) => {
     assert.deepEqual(one(db, 'SELECT id, name, slug, builtin, user_id FROM exercises WHERE id = ?', seedId(i)), { id: seedId(i), name: e.name, slug: e.anim, builtin: 1, user_id: null });
@@ -110,7 +110,7 @@ test('an edited built-in becomes member 1’s exercise and the catalogue entry i
   assert.notEqual(dips.id, dipsId);
   assert.deepEqual({ ...dips, id: 0 }, { id: 0, name: 'Dips', notes: SEED_EXERCISES.find((e) => e.name === 'Dips')!.notes, builtin: 1, user_id: null });
   assert.equal(one(db, "SELECT builtin FROM exercises WHERE slug = 'plank'").builtin, 1);
-  assert.equal(one(db, 'SELECT COUNT(*) AS n FROM exercises').n, 26);
+  assert.equal(one(db, 'SELECT COUNT(*) AS n FROM exercises').n, CATALOG.length + 2);
 });
 
 test('sync twice changes nothing', () => {

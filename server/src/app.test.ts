@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { openDb } from './db.ts';
 import { LEGACY_ISOLATION_NOTES, LEGACY_LEG_RAISE_NOTES, LEGACY_PULLUP_NOTES, LEGACY_ROW_NAME } from './migrations.ts';
 import { createApp } from './app.ts';
+import { CATALOG } from './catalog/index.ts';
+import { LEGACY_ENTRIES } from './catalog/entries/legacy.ts';
 import type { AuthLayer } from './auth.ts';
 import type { GarminSync } from './garminSync.ts';
 
@@ -26,8 +28,9 @@ test('the empty database is seeded with the exercises, workouts A/B/C and the sc
   const { json, cleanup } = setup();
   const { status, body } = await json('/api/bootstrap?date=2026-11-06');
   assert.equal(status, 200);
-  assert.equal(body.exercises.length, 24);
-  assert.deepEqual(body.exercises.map((e: { anim: string | null }) => e.anim), ['pullup', 'chinup', 'chest-row', 'reverse-fly', 'incline-curl', 'leg-raise', 'dip', 'incline-press', 'shoulder-press', 'lateral-raise', 'plank', 'inverted-row', 'standing-curl', 'negative-pullup', 'ab-wheel',
+  assert.equal(body.exercises.length, CATALOG.length);
+  const legacy = new Set(LEGACY_ENTRIES.map((e) => e.slug));
+  assert.deepEqual(body.exercises.filter((e: { slug: string }) => legacy.has(e.slug)).map((e: { anim: string | null }) => e.anim), ['pullup', 'chinup', 'chest-row', 'reverse-fly', 'incline-curl', 'leg-raise', 'dip', 'incline-press', 'shoulder-press', 'lateral-raise', 'plank', 'inverted-row', 'standing-curl', 'negative-pullup', 'ab-wheel',
     'hammer-curl', 'triceps-extension', 'deficit-pushup', 'long-plank', 'bulgarian-split-squat', 'rdl', 'goblet-squat', 'calf-raise', 'row']);
   assert.deepEqual({ slug: body.exercises[0].slug, group: body.exercises[0].group, equipment: body.exercises[0].equipment }, { slug: 'pullup', group: 'back', equipment: ['pull-up-bar'] });
   assert.deepEqual(body.workouts.map((w: { name: string }) => w.name), ['Séance A', 'Séance B', 'Séance C']);
@@ -52,7 +55,9 @@ test('a database from before the anim column is migrated and the built-in exerci
   openDb(db); // reopens the same database: migration + backfill of the animations
   const rows = db.prepare('SELECT name, anim FROM exercises ORDER BY id').all() as { name: string; anim: string | null }[];
   assert.equal(rows[0].anim, 'pullup');
-  assert.equal(rows.every((r) => r.anim !== null), true);
+  const legacy = rows.filter((r) => LEGACY_ENTRIES.some((e) => e.name === r.name));
+  assert.equal(legacy.length, LEGACY_ENTRIES.length);
+  assert.equal(legacy.every((r) => r.anim !== null), true);
 });
 
 type Row = Record<string, unknown>;
@@ -63,6 +68,9 @@ const idOf = (db: ReturnType<typeof openDb>, name: string) => (db.prepare('SELEC
 
 /** Puts a fresh database back in the state before the catalogue: no slug, no catalogue fields, the slug migration still to run. */
 function rewindBeforeCatalogue(db: ReturnType<typeof openDb>) {
+  // the entries added with the catalogue did not exist yet
+  const legacy = LEGACY_ENTRIES.map((e) => e.slug);
+  db.prepare(`DELETE FROM exercises WHERE slug IS NOT NULL AND slug NOT IN (${legacy.map(() => '?').join(', ')})`).run(...legacy);
   db.prepare('UPDATE exercises SET slug = NULL, muscle_group = NULL, equipment = NULL, garmin_category = NULL, garmin_name = NULL').run();
   db.prepare("DELETE FROM settings WHERE key = 'migrated:catalogue-slugs'").run();
 }
@@ -235,7 +243,7 @@ test('a database from before the reinforcement gets triceps, push-ups, hammer cu
   assert.deepEqual(spec(itemsOf(db, 'Séance A')), A_REINFORCED);
   assert.deepEqual(spec(itemsOf(db, 'Séance B')), B_REINFORCED);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM workouts WHERE name = 'Séance C'").get()!.n, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM exercises').get()!.n, 24);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM exercises').get()!.n, CATALOG.length);
 });
 
 test('the reinforcement respects personal settings: sets, ranges, notes, days already taken', () => {
@@ -279,7 +287,7 @@ test('the seeding runs only once', async () => {
   await json('/api/bootstrap?date=2026-11-06');
   createApp({ db, mediaDir: tmpdir() });
   const { body } = await json('/api/bootstrap?date=2026-11-06');
-  assert.equal(body.exercises.length, 24);
+  assert.equal(body.exercises.length, CATALOG.length);
   assert.equal(body.workouts.length, 3);
   cleanup();
 });
@@ -764,7 +772,7 @@ test('the admin sees the existing programme, a newcomer starts empty', async () 
   assert.equal(bob.workouts.length, 0);
   assert.deepEqual(bob.schedule, [null, null, null, null, null, null, null]);
   assert.equal(bob.today.workoutId, null);
-  assert.equal(bob.exercises.length, 24, 'the built-in exercises are everyone’s');
+  assert.equal(bob.exercises.length, CATALOG.length, 'the built-in exercises are everyone’s');
   assert.deepEqual(bob.recentSessions, []);
   assert.equal(bob.settings.restSeconds, 90);
   assert.deepEqual(bob.profile, { totalXp: 0, level: 1, levelXp: 0, levelNeeded: 100, sessions: 0 });
