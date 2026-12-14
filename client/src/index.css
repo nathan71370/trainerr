@@ -2597,8 +2597,12 @@ button.split-row[aria-pressed='true'] {
 .ai-actions .btn {
   width: 100%;
 }
-.ai-wait {
+.ai-wait,
+.ai-run-note {
   font-size: 14px;
+}
+.ai-prog .stepper button:disabled {
+  opacity: 0.35;
 }
 @media (min-width: 761px) {
   .ai-actions {

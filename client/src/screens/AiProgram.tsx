@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { useStore } from '../store';
 import { plural } from '../format';
-import { Stepper, Top } from '../components/ui';
+import { Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { ProgramView } from '../components/ProgramView';
 import {
@@ -81,16 +81,28 @@ export function AiProgram() {
     setProblem(null);
     try {
       await api.applyAiProgramme(applyBody(proposal.result.draft, mode, proposal.equipment));
-      await refreshBoot();
-      notify('Programme ajouté.');
-      if (alive.current) go({ name: 'workouts' });
     } catch (e) {
       if (alive.current) {
         setProblem(problemOf(e));
         setAsking(false);
+        setApplying(false);
       }
-    } finally {
-      if (alive.current) setApplying(false);
+      return;
+    }
+    // the write is done: the proposal goes, so no button can apply it a second time
+    if (alive.current) {
+      setProposal(null);
+      setAsking(false);
+    }
+    try {
+      await refreshBoot();
+      notify('Programme ajouté.');
+    } catch {
+      notify('Programme ajouté, mais la liste n’a pas pu être rechargée : recharge l’application.', true);
+    }
+    if (alive.current) {
+      setApplying(false);
+      go({ name: 'workouts' });
     }
   };
 
@@ -217,7 +229,7 @@ export function AiProgram() {
             </div>
             )
           )}
-          {hasRun && count > 0 && <p className="muted ai-wait">Une séance est en cours : ton programme ne peut pas être remplacé pour l’instant.</p>}
+          {hasRun && count > 0 && <p className="muted ai-run-note">Une séance est en cours : ton programme ne peut pas être remplacé pour l’instant.</p>}
         </div>
       </>
     );
@@ -249,7 +261,15 @@ export function AiProgram() {
         </div>
         <div className="group">
           <span id="ai-sessions">Séances par semaine</span>
-          <Stepper label="Séances par semaine" value={form.sessionsPerWeek} min={2} onChange={(v) => !waiting && set({ sessionsPerWeek: Math.min(6, Math.max(2, v)) })} />
+          <div className="stepper">
+            <button type="button" aria-label="Séances par semaine : moins" disabled={waiting || form.sessionsPerWeek <= 2} onClick={() => set({ sessionsPerWeek: form.sessionsPerWeek - 1 })}>
+              −
+            </button>
+            <span className="val num">{form.sessionsPerWeek}</span>
+            <button type="button" aria-label="Séances par semaine : plus" disabled={waiting || form.sessionsPerWeek >= 6} onClick={() => set({ sessionsPerWeek: form.sessionsPerWeek + 1 })}>
+              +
+            </button>
+          </div>
         </div>
         <div className="group">
           <span id="ai-minutes">Durée d’une séance (minutes)</span>
