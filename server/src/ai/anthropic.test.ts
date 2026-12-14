@@ -49,10 +49,10 @@ test('the request: default model, structured output, medium effort, the server-s
 test('a new client for every request, with that member’s key, model and address', async () => {
   const { factory, made, params } = fakeClient({ stop_reason: 'end_turn', parsed_output: ANSWER });
   const call = anthropicProvider({ fetch: noNetwork, client: factory });
-  await call({ apiKey: KEY, baseUrl: 'https://proxy.example.com', model: 'claude-sonnet-5-5', task: TASK });
+  await call({ apiKey: KEY, baseUrl: null, model: 'claude-sonnet-5-5', task: TASK });
   await call({ apiKey: 'sk-ant-api03-OTHER-0123456789', baseUrl: null, model: null, task: TASK });
   assert.deepEqual(made.map((x) => x.apiKey), [KEY, 'sk-ant-api03-OTHER-0123456789']);
-  assert.equal(made[0].baseURL, 'https://proxy.example.com');
+  assert.equal(made[0].baseURL, 'https://api.anthropic.com');
   assert.equal(params[0].model, 'claude-sonnet-5-5');
 });
 
@@ -85,7 +85,13 @@ test('each SDK error class maps to its code', () => {
   assert.equal(anthropicErrorCode(new Error('anything')), 'unreachable');
 });
 
-test('the real SDK client goes through the guarded fetch: a private address is blocked, a fake service answers', async () => {
+test('a stored address is ignored: Anthropic always goes to its own address', async () => {
+  const { factory, made } = fakeClient({ stop_reason: 'end_turn', parsed_output: ANSWER });
+  await anthropicProvider({ fetch: noNetwork, client: factory })({ apiKey: KEY, baseUrl: 'https://proxy.example.com', model: null, task: TASK });
+  assert.equal(made[0].baseURL, 'https://api.anthropic.com');
+});
+
+test('the real SDK client goes through the guarded fetch: a name resolving to a private address is blocked, a fake service answers', async () => {
   const sent: { url: string; key: string | null; body: any }[] = [];
   const fakeService = (async (url: string, init: any) => {
     const body = JSON.parse(init.body);
@@ -95,14 +101,15 @@ test('the real SDK client goes through the guarded fetch: a private address is b
       content: [{ type: 'text', text: JSON.stringify(ANSWER) }], usage: { input_tokens: 10, output_tokens: 10 },
     }), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as any;
-  const safe = createSafeFetch({ allowedHosts: [], lookup: async (h) => (h === 'inside.example.com' ? ['10.0.0.8'] : ['93.184.216.34']), fetch: fakeService });
+  const safe = createSafeFetch({ allowedHosts: [], lookup: async () => ['93.184.216.34'], fetch: fakeService });
   const call = anthropicProvider({ fetch: safe });
-  assert.deepEqual(await call({ apiKey: KEY, baseUrl: 'https://llm.example.com', model: null, task: TASK }), ANSWER);
+  assert.deepEqual(await call({ apiKey: KEY, baseUrl: null, model: null, task: TASK }), ANSWER);
   assert.equal(sent.length, 1);
-  assert.match(sent[0].url, /^https:\/\/llm\.example\.com\/v1\/messages/);
+  assert.match(sent[0].url, /^https:\/\/api\.anthropic\.com\/v1\/messages/);
   assert.equal(sent[0].key, `Bearer ${KEY}`);
   assert.equal(sent[0].body.output_config.effort, 'medium');
-  await assert.rejects(call({ apiKey: KEY, baseUrl: 'https://inside.example.com', model: null, task: TASK }), fails('blocked'));
+  const inside = createSafeFetch({ allowedHosts: [], lookup: async () => ['10.0.0.8'], fetch: fakeService });
+  await assert.rejects(anthropicProvider({ fetch: inside })({ apiKey: KEY, baseUrl: null, model: null, task: TASK }), fails('blocked'));
   assert.equal(sent.length, 1, 'nothing sent to the private address');
 });
 

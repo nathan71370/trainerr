@@ -47,12 +47,12 @@ test('cleanProgramme accepts a valid answer and returns the cleaned draft', () =
 
 test('cleanProgramme strips control characters from every text, lengths checked after cleaning', () => {
   const d: any = draft();
-  d.explanation = 'Un\u0000 plan\u202e\n simple.';
+  d.explanation = 'Un\u0000 plan\u202e\n simple\u200f\u2066.';
   d.workouts[0].name = '\u0007Haut\tdu corps\u0085';
   d.workouts[0].subtitle = 'Pous\u2028ser';
   d.workouts[0].warmup = 'Dix\r\nminutes';
   const c = cleanProgramme(d, HOME, 3);
-  assert.equal(c.explanation, 'Un plan\u202e simple.');
+  assert.equal(c.explanation, 'Un plan simple.'); // bidirectional overrides and isolates are removed, not spaced
   assert.equal(c.workouts[0].name, 'Haut du corps');
   assert.equal(c.workouts[0].subtitle, 'Pous ser');
   assert.equal(c.workouts[0].warmup, 'Dix minutes');

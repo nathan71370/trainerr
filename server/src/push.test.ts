@@ -238,6 +238,16 @@ test('test notification: only the caller’s devices', async () => {
   w.cleanup();
 });
 
+test('test notification: 5 a minute per member, then 429, per member', async () => {
+  const w = await world();
+  for (let i = 0; i < 5; i++) assert.equal((await w.bob('/api/push/test', post({}))).status, 200);
+  const r = await w.bob('/api/push/test', post({}));
+  assert.equal(r.status, 429);
+  assert.match((r.body as Body).error, /Trop d’essais/);
+  assert.equal((await w.ada('/api/push/test', post({}))).status, 200, 'another member is not limited');
+  w.cleanup();
+});
+
 test('bootstrap: public key and preferences, never an endpoint or a key', async () => {
   const w = await world();
   const boot = (await w.bob('/api/bootstrap')).body as Body;

@@ -1699,6 +1699,12 @@ button.equip-item:hover {
   stroke-opacity: 0.3;
   stroke-linecap: round;
 }
+/* cable, band or strap: thin, muted, but darker than the structure so it still reads on a 44 px thumbnail */
+.anim .cable {
+  stroke: #808080;
+  stroke-opacity: 0.8;
+  stroke-linecap: round;
+}
 .anim .prop-fill {
   fill: var(--score);
 }
@@ -2611,10 +2617,14 @@ button.split-row[aria-pressed='true'] {
 /* the two actions stay in reach while the proposal scrolls */
 .ai-actions {
   position: sticky;
-  bottom: 0;
+  /* a sticky box stops at the scroller's padding edge, not at its edge: .main keeps 32 px below its content on a
+     phone (48 px from 761 px), and the page showed through that strip. The offset cancels it. */
+  bottom: -32px;
+  margin-bottom: -32px;
   display: grid;
   gap: 8px;
-  padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  /* no safe-area inset here: the tab bar under it already carries it */
+  padding: 12px 0;
   background: var(--paper);
   border-top: 1px solid var(--line);
 }
@@ -2634,6 +2644,7 @@ button.split-row[aria-pressed='true'] {
 @media (min-width: 761px) {
   .ai-actions {
     position: static;
+    margin-bottom: 0;
     padding: 4px 0 0;
     border-top: 0;
     background: none;
@@ -2644,6 +2655,8 @@ button.split-row[aria-pressed='true'] {
   }  /* the replacement question stays in view on a large screen too */
   .ai-actions.ai-confirm {
     position: sticky;
+    bottom: -48px;
+    margin-bottom: -48px;
     padding: 12px 0;
     border-top: 1px solid var(--line);
     background: var(--paper);
@@ -2718,7 +2731,9 @@ button.split-row[aria-pressed='true'] {
 /* after a long report the new-analysis button sits at the end of the page, not over the cards */
 .ai-actions.ai-actions-end {
   position: static;
-  padding: 4px 0 0;
+  margin-bottom: 0;
+  /* room for a toast (fixed, above the tab bar on a phone) so it never covers the button */
+  padding: 4px 0 72px;
   border-top: 0;
   background: none;
 }

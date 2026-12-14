@@ -92,8 +92,9 @@ export function anthropicProvider(o: { fetch: SafeFetch; client?: AnthropicClien
   const make = o.client ?? sdkClient;
   const deadlineMs = o.deadlineMs ?? AI_DEADLINE_MS;
   const fetch = guardedFetch(o.fetch);
-  return async ({ apiKey, baseUrl, model, task }) => {
-    const client = make({ apiKey, baseURL: baseUrl ?? ANTHROPIC_DEFAULTS.baseUrl, fetch });
+  // the settings route refuses an address for this provider: a stored one is ignored, never followed
+  return async ({ apiKey, model, task }) => {
+    const client = make({ apiKey, baseURL: ANTHROPIC_DEFAULTS.baseUrl, fetch });
     let reply: Reply;
     try {
       reply = await client.beta.messages.parse(requestFor(model ?? ANTHROPIC_DEFAULTS.model, task), { signal: AbortSignal.timeout(deadlineMs) });

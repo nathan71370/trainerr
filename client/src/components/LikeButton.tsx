@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 
@@ -28,6 +28,7 @@ export function LikeButton({ id, likes, liked, mine, onLike }: { id: number; lik
   const [showLikers, setShowLikers] = useState(false);
   // the little spring only when liked here, not on every card already liked
   const [bump, setBump] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const label = mine ? 'Ta séance : tu ne peux pas l’aimer' : liked ? 'Je n’aime plus' : 'J’aime';
   return (
     <div className="like">
@@ -41,11 +42,11 @@ export function LikeButton({ id, likes, liked, mine, onLike }: { id: number; lik
         <Dumbbell filled={liked && !mine} />
       </button>
       {likes > 0 && (
-        <button type="button" className="like-count num" aria-label={`${likes} j’aime : voir qui`} onClick={() => setShowLikers(true)}>
+        <button type="button" ref={opener} className="like-count num" aria-label={`${likes} j’aime : voir qui`} onClick={() => setShowLikers(true)}>
           {likes}
         </button>
       )}
-      {showLikers && <Likers id={id} onClose={() => setShowLikers(false)} />}
+      {showLikers && <Likers id={id} opener={opener} onClose={() => setShowLikers(false)} />}
     </div>
   );
 }
@@ -57,7 +58,7 @@ const Cross = () => (
 );
 
 /** Inkrr dialog (pop-wrap), on the body: names of the members who liked the session. */
-function Likers({ id, onClose }: { id: number; onClose: () => void }) {
+function Likers({ id, opener, onClose }: { id: number; opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const [names, setNames] = useState<{ id: number; name: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const panel = useRef<HTMLElement>(null);
@@ -75,16 +76,35 @@ function Likers({ id, onClose }: { id: number; onClose: () => void }) {
     };
   }, [id]);
 
+  // modal behaviour: focus goes in, Tab stays inside, Escape closes, focus goes back to the count button
   useEffect(() => {
-    const before = document.activeElement as HTMLElement | null;
+    const before = (opener.current ?? document.activeElement) as HTMLElement | null;
     panel.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close.current();
+        return;
+      }
+      if (e.key !== 'Tab' || !panel.current) return;
+      const items = Array.from(panel.current.querySelectorAll<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'));
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!first || !panel.current.contains(active) || (e.shiftKey && (active === first || active === panel.current))) {
+        e.preventDefault();
+        (e.shiftKey ? last : first)?.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
       before?.focus();
     };
-  }, []);
+  }, [opener]);
 
   // on the body: the card's layers (name and like above the card's button) must not cover the dialog
   return createPortal(

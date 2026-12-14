@@ -27,6 +27,8 @@ export function AiProgram() {
   const [waiting, setWaiting] = useState(false);
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // « Modifier mes réponses »: the form is shown again, the proposal is kept until a new generation replaces it
+  const [editing, setEditing] = useState(false);
   const [remarking, setRemarking] = useState(false);
   const [remark, setRemark] = useState('');
   const [asking, setAsking] = useState(false);
@@ -64,6 +66,7 @@ export function AiProgram() {
       const result = await api.aiProgramme(programmeBody(form, again));
       if (!alive.current) return;
       setProposal({ result, equipment: form.equipment });
+      setEditing(false);
       setRemarking(false);
       setRemark('');
       setAsking(false);
@@ -88,21 +91,14 @@ export function AiProgram() {
       }
       return;
     }
-    // the write is done: the proposal goes, so no button can apply it a second time
-    if (alive.current) {
-      setProposal(null);
-      setAsking(false);
-    }
+    // the write is done: `applying` stays on until the screen is left, so nothing is tappable and nothing is redrawn
     try {
       await refreshBoot();
       notify(mode === 'replace' ? 'Programme remplacé.' : 'Programme ajouté.');
     } catch {
       notify(`${mode === 'replace' ? 'Programme remplacé' : 'Programme ajouté'}, mais la liste n’a pas pu être rechargée : recharge l’application.`, true);
     }
-    if (alive.current) {
-      setApplying(false);
-      go({ name: 'workouts' });
-    }
+    if (alive.current) go({ name: 'workouts' });
   };
 
   const program = useMemo(() => (proposal ? draftProgram(proposal.result.draft, proposal.result.exercises) : null), [proposal]);
@@ -142,12 +138,12 @@ export function AiProgram() {
     </div>
   );
 
-  if (proposal && program) {
+  if (proposal && program && !editing) {
     const { draft } = proposal.result;
     return (
       <>
         <Top title="Ton programme" sub={`${plural(draft.workouts.length, 'séance')}, ${plural(draft.schedule.filter((d) => d !== null).length, 'jour')} par semaine`}>
-          <button type="button" className="btn btn-quiet" disabled={waiting || applying} onClick={() => { setProposal(null); setProblem(null); }}>
+          <button type="button" className="btn btn-quiet" disabled={waiting || applying} onClick={() => { setEditing(true); setProblem(null); setRemarking(false); setAsking(false); }}>
             Modifier mes réponses
           </button>
         </Top>
@@ -235,7 +231,15 @@ export function AiProgram() {
 
   return (
     <>
-      <Top title="Créer avec l’IA">{back}</Top>
+      <Top title="Créer avec l’IA">
+        {proposal && program ? (
+          <button type="button" className="btn btn-quiet" disabled={waiting} onClick={() => { setEditing(false); setProblem(null); }}>
+            Revoir la proposition
+          </button>
+        ) : (
+          back
+        )}
+      </Top>
       <form className="ai-prog ai-build" onSubmit={(e) => { e.preventDefault(); if (!waiting) void generate(); }}>
         <div className="group">
           <span id="ai-goal">Objectif</span>

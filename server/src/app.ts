@@ -15,6 +15,7 @@ import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './user
 import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
 import { aiSettingsRoutes } from './ai/settings.ts';
+import { rateLimit } from './ai/rateLimit.ts';
 import { createAsk } from './ai/ask.ts';
 import { aiProgrammeRoutes } from './ai/programme.ts';
 import { aiAnalysisRoutes } from './ai/analysis.ts';
@@ -601,7 +602,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     return c.json(likers(db, id));
   });
 
-  // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----
+  // ---- AI coach: the member's own key, then the generations that use it ----
   aiSettingsRoutes(app, { db, box: ai?.box ?? null, me, now });
   // one `ask` per app instance (its own hourly windows); without a box every /api/ai/* answers 404 before reaching these routes
   const ask = ai ? createAsk({ ai, db, now }) : null;
@@ -610,6 +611,9 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     aiAnalysisRoutes(app, { db, ask, me, now });
   }
 
+  // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----
+  // 5 test notifications a minute per member
+  const pushTestAllowed = rateLimit(now, 5, 60_000);
   const noPush = (c: Context) => c.json({ error: 'indisponible' }, 404);
   app.post('/api/push/subscriptions', async (c) => {
     if (!pusher()) return noPush(c);
@@ -629,6 +633,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   app.post('/api/push/test', async (c) => {
     const sender = pusher();
     if (!sender) return noPush(c);
+    if (!pushTestAllowed(me(c))) return c.json({ error: 'Trop d’essais : réessaie dans une minute.' }, 429);
     return c.json({ sent: await notifyTest(db, sender, me(c), now()) });
   });
 

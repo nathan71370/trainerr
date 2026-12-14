@@ -20,10 +20,14 @@ export function AiSection() {
   const [form, setForm] = useState<AiForm>(formFromSaved(null));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // the loading error stays on screen (with a retry) instead of a toast and an empty section
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
+    setLoadError(null);
     api
       .aiSettings()
       .then((s) => {
@@ -31,11 +35,11 @@ export function AiSection() {
         setSaved(s);
         setForm(formFromSaved(s));
       })
-      .catch((e: unknown) => alive && notify(message(e), true));
+      .catch((e: unknown) => alive && setLoadError(message(e)));
     return () => {
       alive = false;
     };
-  }, [enabled, notify]);
+  }, [enabled, attempt]);
 
   if (!enabled) {
     return (
@@ -45,7 +49,20 @@ export function AiSection() {
       </section>
     );
   }
-  if (saved === undefined) return null;
+  if (saved === undefined) {
+    if (!loadError) return null;
+    return (
+      <section className="surface-block ai">
+        <h3>IA</h3>
+        <p className="garmin-problem" role="alert">Impossible de charger les réglages de l’IA : {loadError}</p>
+        <div className="welcome-actions">
+          <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>
+            Réessayer
+          </button>
+        </div>
+      </section>
+    );
+  }
 
   const set = (patch: Partial<AiForm>) => {
     setFailure(null);
@@ -93,7 +110,7 @@ export function AiSection() {
     <section className="surface-block ai">
       <h3>IA</h3>
       <p className="muted">
-        La clé est la tienne : elle est gardée chiffrée et sert uniquement à tes demandes. Seules tes données d’entraînement sont envoyées au service (matériel, programme, séances), jamais ton nom ni rien sur les autres membres.
+        Ta clé est chiffrée. On n’envoie que tes données d’entraînement : ni ton nom, ni rien sur les autres membres.
       </p>
 
       <form className="garmin-form ai-form" onSubmit={(e) => void onSave(e)}>
@@ -123,6 +140,7 @@ export function AiSection() {
             onChange={(e) => set({ key: e.target.value })}
           />
         </label>
+        {needsKey && !failure && <p className="muted ai-hint">{ADDRESS_NEEDS_KEY}</p>}
         {other && (
           <label>
             <span>Adresse du service</span>
@@ -143,7 +161,6 @@ export function AiSection() {
             onChange={(e) => set({ model: e.target.value })}
           />
         </label>
-        {needsKey && !failure && <p className="muted ai-hint">{ADDRESS_NEEDS_KEY}</p>}
         {failure && (
           <p className="garmin-problem" role="alert">
             {failure}
