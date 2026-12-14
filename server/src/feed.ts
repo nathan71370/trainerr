@@ -63,7 +63,7 @@ interface Row {
 }
 
 /** Throws RangeError on a `before` that is not a cursor given by an earlier page. */
-export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: string; limit?: number }): { items: FeedItem[]; next: string | null } {
+export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: string; limit?: number; memberId?: number }): { items: FeedItem[]; next: string | null } {
   const limit = Math.min(FEED_MAX_LIMIT, Math.max(1, Number.isFinite(opts.limit) ? Math.floor(opts.limit as number) : FEED_DEFAULT_LIMIT));
   const cursor = opts.before === undefined ? undefined : decodeCursor(opts.before);
   if (opts.before !== undefined && !cursor) throw new RangeError('curseur invalide');
@@ -76,11 +76,11 @@ export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: st
               (SELECT COUNT(*) FROM session_likes l WHERE l.session_id = s.id) AS likes,
               EXISTS (SELECT 1 FROM session_likes l WHERE l.session_id = s.id AND l.user_id = ?) AS liked
        FROM sessions s JOIN users u ON u.id = s.user_id
-       ${cursor ? 'WHERE (s.finished_at, s.id) < (?, ?)' : ''}
+       ${[cursor ? '(s.finished_at, s.id) < (?, ?)' : '', opts.memberId !== undefined ? 's.user_id = ?' : ''].filter(Boolean).reduce((w, c, i) => `${w}${i ? ' AND ' : 'WHERE '}${c}`, '')}
        ORDER BY s.finished_at DESC, s.id DESC
        LIMIT ?`,
     )
-    .all(viewerId, ...(cursor ? [cursor.finishedAt, cursor.id] : []), limit + 1) as unknown as Row[];
+    .all(viewerId, ...(cursor ? [cursor.finishedAt, cursor.id] : []), ...(opts.memberId !== undefined ? [opts.memberId] : []), limit + 1) as unknown as Row[];
   const page = rows.slice(0, limit);
 
   // current level of each member on the page

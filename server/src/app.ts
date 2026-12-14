@@ -16,6 +16,7 @@ import { handleMcpRequest } from './mcp.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
 import { feedPage } from './feed.ts';
+import { memberCards } from './members.ts';
 import { likeSession, unlikeSession, likers, likeCount, hasLiked } from './likes.ts';
 
 export interface AppOptions {
@@ -590,13 +591,18 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- stats over a period, compared with the period before; without `from`, everything since the first session ----
-  app.get('/api/stats', (c) => {
+  /** `date`, `to`, `from` of a stats request, or the 400 answer when they are wrong */
+  const statsQuery = (c: Context) => {
     const date = c.req.query('date') ?? localDate(now());
     const to = c.req.query('to') ?? date;
     const from = c.req.query('from');
-    if (!isValidDate(date) || !isValidDate(to) || (from !== undefined && !isValidDate(from))) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
-    if (from !== undefined && from > to) return c.json({ error: 'la période commence après sa fin' }, 400);
-    return c.json(statsSummary(db, me(c), { from, to, date }));
+    if (!isValidDate(date) || !isValidDate(to) || (from !== undefined && !isValidDate(from))) return { error: c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400) };
+    if (from !== undefined && from > to) return { error: c.json({ error: 'la période commence après sa fin' }, 400) };
+    return { opts: { from, to, date } };
+  };
+  app.get('/api/stats', (c) => {
+    const r = statsQuery(c);
+    return r.error ?? c.json(statsSummary(db, me(c), r.opts));
   });
 
   // ---- the member and the others ----
@@ -607,13 +613,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   app.get('/api/members', (c) => {
-    const rows = db
-      .prepare(`SELECT u.id, u.name, COALESCE(SUM(s.xp), 0) AS xp, COUNT(s.id) AS n
-                FROM users u LEFT JOIN sessions s ON s.user_id = u.id GROUP BY u.id ORDER BY u.id`)
-      .all() as { id: number; name: string; xp: number; n: number }[];
+    const date = c.req.query('date') ?? localDate(now());
+    if (!isValidDate(date)) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
     // without sign-in there is nobody to share with: the local member only
-    const shown = auth.mode === 'none' ? rows.filter((r) => r.id === LOCAL_USER_ID) : rows;
-    return c.json(shown.map((r) => ({ id: r.id, name: r.name, level: levelFor(r.xp).level, sessions: r.n })));
+    return c.json(memberCards(db, date, auth.mode === 'none' ? LOCAL_USER_ID : undefined));
   });
 
   /** id of another member from the path, or undefined when nobody has it */
@@ -621,6 +624,25 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const id = Number(c.req.param('id'));
     return isInt(id) && getUser(db, id) ? id : undefined;
   };
+
+  // member page: card, profile and the 20 newest sessions (same shape as the feed's items, liked is the viewer's)
+  app.get('/api/members/:id', (c) => {
+    if (!social()) return c.json({ error: 'indisponible' }, 404);
+    const id = memberParam(c);
+    if (id === undefined) return c.json({ error: 'membre inconnu' }, 404);
+    const date = c.req.query('date') ?? localDate(now());
+    if (!isValidDate(date)) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
+    const member = memberCards(db, date, id)[0];
+    return c.json({ member, profile: profileJson(id), recentSessions: feedPage(db, me(c), { memberId: id, limit: 20 }).items });
+  });
+
+  app.get('/api/members/:id/stats', (c) => {
+    if (!social()) return c.json({ error: 'indisponible' }, 404);
+    const id = memberParam(c);
+    if (id === undefined) return c.json({ error: 'membre inconnu' }, 404);
+    const r = statsQuery(c);
+    return r.error ?? c.json(statsSummary(db, id, r.opts));
+  });
 
   // read-only: workouts, schedule and the exercises they can use
   app.get('/api/members/:id/program', (c) => {
