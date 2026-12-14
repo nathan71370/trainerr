@@ -5,7 +5,7 @@ export const TRICEPS_ENTRIES: CatalogEntry[] = [
   {
     slug: 'close-grip-bench-press', name: 'Développé couché prise serrée', group: 'triceps', muscles: 'Triceps, pectoraux, épaules', equipment: ['barbell', 'bench'],
     mode: 'reps', weighted: true, unilateral: false, anim: null, garmin: ['BENCH_PRESS', null],
-    notes: 'Allongé sur le banc, mains largeur d’épaules sur la barre, pas plus serrées. Descends la barre vers le bas de la poitrine en gardant les coudes près du corps, puis pousse jusqu’aux bras tendus. Les poignets restent droits au-dessus des coudes. Fais-le avec une barre à crochets de sécurité ou un partenaire.',
+    notes: 'Allongé sur le banc, mains largeur d’épaules sur la barre, pas plus serrées. Descends la barre vers le bas de la poitrine en gardant les coudes près du corps, puis pousse jusqu’aux bras tendus. Les poignets restent droits au-dessus des coudes. Fais-le dans un rack avec les barres de sécurité réglées, ou avec un partenaire.',
   },
   {
     slug: 'ez-bar-skull-crusher', name: 'Barre au front', group: 'triceps', muscles: 'Triceps', equipment: ['ez-bar', 'bench'],
