@@ -31,7 +31,6 @@ owner's dip station and dumbbells.
 - Privacy levels: among members, everything about training is visible.
 - Translating the interface (it stays in French).
 - Animated figures for every new exercise.
-- Per-member MCP tokens.
 - Admin tools: removing a member, deleting someone's data.
 - Importing activities from Garmin (the link only uploads, as today).
 - Deploying, opening the app to the Internet, pushing to the remote. All of this
@@ -150,7 +149,10 @@ member, or start empty in the editor. *(Copying a member's programme is my
 proposal: cheap, and the natural thing between friends.)* The built-in A/B/C
 programme is still seeded on a fresh install for member 1 only.
 
-**MCP.** Unchanged; it reads member 1.
+**MCP.** One token per member (decided by the owner). Settings → MCP: create
+a token, shown once, stored hashed, revocable. `/mcp` with that bearer reads
+that member's data only. The `MCP_TOKEN` variable keeps working and reads
+member 1, so the existing client is not cut off and `none` mode is unchanged.
 
 ### 2. Exercise library and equipment
 
@@ -178,20 +180,22 @@ that history and programmes stay attached. The catalogue text of those entries
 is the text they are seeded or migrated with today, so an untouched row matches
 exactly.
 
-Built-in rows can be edited today (name, notes, figure, photo). Nothing the
-owner changed may be lost: a built-in row that no longer matches its catalogue
-entry (different name, notes or figure, or an uploaded photo) stays as it is,
-keeps its id, and becomes a personal exercise of member 1; its programme items
-and history therefore stay attached. The catalogue entry is then inserted next
-to it as a new row.
+Built-in rows can be edited today. Nothing the owner changed may be lost: a
+built-in row that no longer matches its catalogue entry (different name, notes
+or figure, or an uploaded photo) becomes member 1's edited version of that
+entry, with its programme items and history still attached.
 
 **Garmin.** Today the Garmin exercise is derived from the figure. The two are
 separated: a catalogue entry carries its own optional Garmin category and
 name. The current exercises keep the mapping they have. New entries get one
 only when it is in the list already known to be accepted; the others go up as
 the generic exercise, as custom exercises do today. A reused figure never
-decides the Garmin label. Catalogue entries are read-only for
-members; "Duplicate" makes a personal, editable copy. Custom exercises are
+decides the Garmin label. A member edits a catalogue exercise exactly as today (name, instructions,
+figure, photo), but the change is theirs alone: the other members keep the
+original. For that member the edited version takes the place of the original
+everywhere (library, programme, history, stats), and "Restore the original"
+undoes it. How this is stored (a personal copy with items and history
+re-pointed, or a per-member override) is left to the builder. Custom exercises are
 visible to their owner only, except through sessions and programmes shown to
 others, where their name appears.
 
@@ -302,6 +306,7 @@ message in French and changes nothing.
   only, no chat for now.
 - Equipment: "gym" must be one choice, without listing machines.
 - Many more exercises in the database.
+- One MCP token per account.
 - Nothing is pushed for now.
 
 ## My calls (to check when reading)
@@ -311,17 +316,18 @@ message in French and changes nothing.
 - Each member can link their own Garmin account.
 - Everything about training is visible among members; no private mode.
 - New members start without a programme and may copy a member's.
-- Catalogue entries are read-only, with "Duplicate".
+- Editing a catalogue exercise changes it for that member only, with
+  "Restore the original".
+- The `MCP_TOKEN` variable stays valid for member 1.
 - New exercises without a matching figure get a plain tile.
 - Web Push; like notifications included, with their own switch.
 - A "record" mark in the feed.
 - Anthropic and OpenAI-compatible providers, as in Globrr.
 - The last AI analysis is stored.
-- MCP keeps reading member 1.
 - `is_admin` only serves to claim the existing data. No admin screen, no
   removal of a member: someone who leaves is cut off at the identity provider
   and their past sessions stay in the feed.
-- A built-in exercise the owner edited becomes his personal exercise.
+- A built-in exercise the owner edited becomes his edited version of it.
 - Garmin labels for new exercises only where already known to be accepted.
 
 ## Left to the builder
