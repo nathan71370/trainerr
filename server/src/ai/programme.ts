@@ -1,0 +1,248 @@
+/** Build a programme with the member's AI service: the form, what is sent, the check of the answer and the two routes. */
+import type { Context, Hono } from 'hono';
+import type { DatabaseSync } from 'node:sqlite';
+import { CATALOG, type CatalogEntry } from '../catalog/index.ts';
+import { available, parseProfile, type EquipmentProfile } from '../equipment.ts';
+import { appendWorkouts, fillEmptyDays, inTransaction, parseItems, setScheduleDay, type NewWorkout } from '../programme.ts';
+import { isValidDate } from '../weekly.ts';
+import { AiFailure, aiError, type Ask, type Task } from './ask.ts';
+import { historySummary, type HistoryWeek } from './context.ts';
+
+export const GOALS = ['muscle', 'strength', 'fat_loss', 'fitness'] as const;
+export const LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
+export type Goal = (typeof GOALS)[number];
+export type Level = (typeof LEVELS)[number];
+
+export type ProgrammeDraft = {
+  explanation: string;
+  workouts: { name: string; subtitle: string; warmup: string; items: { slug: string; sets: number; min: number; max: number }[] }[];
+  /** 7 entries, Monday first (the same order as `PUT /api/schedule` and the `schedule.weekday` column): an index into `workouts`, or null for a rest day */
+  schedule: (number | null)[];
+};
+
+export type ProgrammeForm = {
+  goal: Goal;
+  level: Level;
+  sessionsPerWeek: number;
+  minutes: number;
+  equipment: EquipmentProfile;
+  notes: string;
+  remark?: string;
+  previous?: ProgrammeDraft;
+};
+
+const BY_SLUG = new Map<string, CatalogEntry>(CATALOG.map((e) => [e.slug, e]));
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const invalid = (): never => { throw new AiFailure('invalid_answer'); };
+
+/** Text of a bounded length (trimmed); anything else is an invalid answer. */
+function text(v: unknown, min: number, max: number): string {
+  if (typeof v !== 'string') return invalid();
+  const t = v.trim();
+  return t.length >= min && t.length <= max ? t : invalid();
+}
+
+/**
+ * Checks what the model answered (or what the client sends back) and returns it cleaned: only known fields, trimmed text.
+ * Throws `AiFailure('invalid_answer')` for anything outside the rules: nothing is ever half accepted.
+ */
+export function cleanProgramme(raw: unknown, profile: EquipmentProfile, sessionsPerWeek: number): ProgrammeDraft {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return invalid();
+  const r = raw as Record<string, unknown>;
+  const explanation = text(r.explanation, 1, 1500);
+  if (!Array.isArray(r.workouts) || r.workouts.length < 1 || r.workouts.length > 7) return invalid();
+  const workouts = r.workouts.map((rw: unknown) => {
+    if (typeof rw !== 'object' || rw === null || Array.isArray(rw)) return invalid();
+    const w = rw as Record<string, unknown>;
+    const name = text(w.name, 1, 60);
+    const subtitle = text(w.subtitle, 0, 80);
+    const warmup = text(w.warmup, 0, 1000);
+    if (!Array.isArray(w.items) || w.items.length < 1 || w.items.length > 15) return invalid();
+    const seen = new Set<string>();
+    const items = w.items.map((ri: unknown) => {
+      if (typeof ri !== 'object' || ri === null || Array.isArray(ri)) return invalid();
+      const it = ri as Record<string, unknown>;
+      const entry = typeof it.slug === 'string' ? BY_SLUG.get(it.slug) : undefined;
+      if (!entry || !available(entry.equipment, profile) || seen.has(entry.slug)) return invalid();
+      seen.add(entry.slug);
+      const { sets, min, max } = it;
+      if (!isInt(sets) || sets < 1 || sets > 20) return invalid();
+      const top = entry.mode === 'time' ? 3600 : 100;
+      if (!isInt(min) || !isInt(max) || min < 1 || max < min || max > top) return invalid();
+      return { slug: entry.slug, sets, min, max };
+    });
+    return { name, subtitle, warmup, items };
+  });
+  if (!Array.isArray(r.schedule) || r.schedule.length !== 7) return invalid();
+  const schedule = r.schedule.map((d: unknown) => {
+    if (d === null) return null;
+    return isInt(d) && d >= 0 && d < workouts.length ? d : invalid();
+  });
+  if (schedule.filter((d) => d !== null).length !== sessionsPerWeek) return invalid();
+  for (let i = 0; i < workouts.length; i++) if (!schedule.includes(i)) return invalid();
+  return { explanation, workouts, schedule };
+}
+
+/** Same check, with the message of a 400 for what the client sent. */
+function cleanSent(raw: unknown, profile: EquipmentProfile): ProgrammeDraft | string {
+  const days = typeof raw === 'object' && raw !== null && Array.isArray((raw as { schedule?: unknown }).schedule)
+    ? ((raw as { schedule: unknown[] }).schedule.filter((d) => d !== null).length) : 0;
+  try {
+    return cleanProgramme(raw, profile, days);
+  } catch (e) {
+    if (e instanceof AiFailure) return 'Ce programme n’est pas valide pour ton matériel : génère-le à nouveau.';
+    throw e;
+  }
+}
+
+/** The form of a generation, or the French message of a 400. */
+export function parseForm(raw: unknown): ProgrammeForm | string {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'Demande invalide.';
+  const b = raw as Record<string, unknown>;
+  const goal = GOALS.find((g) => g === b.goal);
+  if (!goal) return 'Choisis un objectif.';
+  const level = LEVELS.find((l) => l === b.level);
+  if (!level) return 'Choisis ton niveau.';
+  if (!isInt(b.sessionsPerWeek) || b.sessionsPerWeek < 2 || b.sessionsPerWeek > 6) return 'Le nombre de séances par semaine va de 2 à 6.';
+  if (!isInt(b.minutes) || b.minutes < 20 || b.minutes > 120) return 'La durée d’une séance va de 20 à 120 minutes.';
+  const equipment = parseProfile(b.equipment);
+  if (!equipment) return 'Matériel invalide.';
+  if (b.notes !== undefined && b.notes !== null && (typeof b.notes !== 'string' || b.notes.trim().length > 500)) return 'Tes remarques font 500 caractères au plus.';
+  if (b.remark !== undefined && b.remark !== null && (typeof b.remark !== 'string' || b.remark.trim().length > 300)) return 'Ta remarque fait 300 caractères au plus.';
+  const form: ProgrammeForm = { goal, level, sessionsPerWeek: b.sessionsPerWeek, minutes: b.minutes, equipment, notes: typeof b.notes === 'string' ? b.notes.trim() : '' };
+  if (typeof b.remark === 'string' && b.remark.trim()) form.remark = b.remark.trim();
+  if (b.previous !== undefined && b.previous !== null) {
+    const previous = cleanSent(b.previous, equipment);
+    if (typeof previous === 'string') return previous;
+    form.previous = previous;
+  }
+  return form;
+}
+
+const WORKOUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    name: { type: 'string' },
+    subtitle: { type: 'string' },
+    warmup: { type: 'string' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { slug: { type: 'string' }, sets: { type: 'integer' }, min: { type: 'integer' }, max: { type: 'integer' } },
+        required: ['slug', 'sets', 'min', 'max'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['name', 'subtitle', 'warmup', 'items'],
+  additionalProperties: false,
+};
+export const PROGRAMME_SCHEMA = {
+  type: 'object',
+  properties: {
+    explanation: { type: 'string' },
+    workouts: { type: 'array', items: WORKOUT_SCHEMA },
+    schedule: { type: 'array', items: { anyOf: [{ type: 'integer' }, { type: 'null' }] } },
+  },
+  required: ['explanation', 'workouts', 'schedule'],
+  additionalProperties: false,
+};
+
+const SYSTEM = `You are a strength-training coach building a weekly programme for one person.
+Answer only with the JSON object described by the schema.
+Write every name, subtitle, warm-up and the explanation in French, in an informal tone ("tu"). Keep them short and concrete.
+Rules:
+- Choose exercises only among the listed slugs, exactly as written. Never invent a slug. Use each slug at most once per workout.
+- Give no weights: only sets, and a repetition range (min, max). For an exercise whose mode is "time", min and max are seconds.
+- Respect the form: exactly the requested number of sessions per week, sessions that fit the available time, the level, the goal and the person's notes.
+- "schedule" has 7 entries, Monday first: for each day, the index of a workout in "workouts", or null for a rest day. It has exactly as many non-null days as sessions per week, and every workout appears at least once. Spread the sessions so muscle groups can rest.
+- Between 1 and 7 workouts, 1 to 15 exercises each, 1 to 20 sets.
+- "warmup" is a short warm-up routine for that workout. "subtitle" is a few words (80 characters at most). "explanation" says in a few sentences why the programme is built this way (1500 characters at most).
+- Use the training history when there is one to set the volume, but never copy weights.`;
+
+const GOAL_TEXT: Record<Goal, string> = { muscle: 'build muscle', strength: 'get stronger', fat_loss: 'lose fat', fitness: 'general fitness' };
+
+const equipmentText = (p: EquipmentProfile) => (p.mode === 'gym' ? 'a full gym' : p.items.length ? `at home with: ${p.items.join(', ')} (and bodyweight)` : 'at home, bodyweight only');
+
+/** The catalogue entries this equipment allows, as the model sees them. */
+export const allowedCatalogue = (profile: EquipmentProfile): CatalogEntry[] => CATALOG.filter((e) => available(e.equipment, profile));
+
+export function programmeTask(form: ProgrammeForm, history: HistoryWeek[] | null): Task {
+  const lines = [
+    'Form:',
+    `- goal: ${GOAL_TEXT[form.goal]}`,
+    `- level: ${form.level}`,
+    `- sessions per week: ${form.sessionsPerWeek}`,
+    `- minutes per session: ${form.minutes}`,
+    `- equipment: ${equipmentText(form.equipment)}`,
+    `- notes from the person: ${form.notes || '(none)'}`,
+    '',
+    'Training history, oldest week first (null when none; refs starting with own- are personal exercises you cannot use):',
+    JSON.stringify(history),
+    '',
+    'Available exercises (slug | name | group | muscles | mode):',
+    ...allowedCatalogue(form.equipment).map((e) => `${e.slug} | ${e.name} | ${e.group} | ${e.muscles} | ${e.mode}`),
+  ];
+  if (form.previous) {
+    lines.push('', 'Previous proposal, which the person wants changed:', JSON.stringify(form.previous));
+    if (form.remark) lines.push(`Their remark: ${form.remark}`);
+  } else if (form.remark) lines.push('', `Their remark: ${form.remark}`);
+  return { system: SYSTEM, user: lines.join('\n'), schema: PROGRAMME_SCHEMA };
+}
+
+const localDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** `POST /api/ai/programme` (draft, nothing saved) and `POST /api/ai/programme/apply` (the only write). Mount after `aiSettingsRoutes`. */
+export function aiProgrammeRoutes(app: Hono, o: { db: DatabaseSync; ask: Ask; me: (c: Context) => number; now: () => number }): void {
+  const { db, ask, me, now } = o;
+  const bad = (c: Context, message: string) => c.json({ error: message }, 400);
+
+  app.post('/api/ai/programme', async (c) => {
+    const form = parseForm(await c.req.json().catch(() => null));
+    if (typeof form === 'string') return bad(c, form);
+    const date = c.req.query('date') ?? localDate(now());
+    if (!isValidDate(date)) return bad(c, 'date invalide (YYYY-MM-DD)');
+    const uid = me(c);
+    try {
+      const raw = await ask(uid, programmeTask(form, historySummary(db, uid, date)));
+      const draft = cleanProgramme(raw, form.equipment, form.sessionsPerWeek);
+      const slugs = [...new Set(draft.workouts.flatMap((w) => w.items.map((i) => i.slug)))];
+      const exercises = slugs.map((s) => {
+        const e = BY_SLUG.get(s)!;
+        return { slug: e.slug, name: e.name, mode: e.mode, anim: e.anim };
+      });
+      return c.json({ draft, exercises });
+    } catch (err) {
+      return aiError(c, err);
+    }
+  });
+
+  app.post('/api/ai/programme/apply', async (c) => {
+    const b = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (typeof b !== 'object' || b === null || Array.isArray(b)) return bad(c, 'Demande invalide.');
+    if (b.mode !== 'replace' && b.mode !== 'add') return bad(c, 'Choisis : remplacer ou ajouter.');
+    const profile = parseProfile(b.equipment);
+    if (!profile) return bad(c, 'Matériel invalide.');
+    const draft = cleanSent(b.draft, profile);
+    if (typeof draft === 'string') return bad(c, draft);
+    const uid = me(c);
+    // everything is checked before the first write, with the editor's own check of the items
+    const ids = new Map((db.prepare('SELECT slug, id FROM exercises WHERE slug IS NOT NULL AND user_id IS NULL').all() as { slug: string; id: number }[]).map((r) => [r.slug, r.id]));
+    const workouts: NewWorkout[] = [];
+    for (const w of draft.workouts) {
+      const items = parseItems(db, w.items.map((i) => ({ exerciseId: ids.get(i.slug), sets: i.sets, targetMin: i.min, targetMax: i.max, weight: null })), uid);
+      if (typeof items === 'string') return bad(c, items);
+      workouts.push({ name: w.name, subtitle: w.subtitle, warmup: w.warmup, items });
+    }
+    const created = inTransaction(db, () => {
+      if (b.mode === 'replace') db.prepare('DELETE FROM workouts WHERE user_id = ?').run(uid); // items go with them; sessions keep workout_name; schedule days become NULL
+      const created = appendWorkouts(db, uid, now(), workouts);
+      const days = draft.schedule.map((d) => (d === null ? null : created[d]));
+      if (b.mode === 'replace') days.forEach((d, day) => setScheduleDay(db, uid, day, d));
+      else fillEmptyDays(db, uid, days);
+      return created;
+    });
+    return c.json({ workouts: created }, 201);
+  });
+}

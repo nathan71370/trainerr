@@ -1,0 +1,85 @@
+/** What the editor routes, the "copy a programme" route and the AI routes share: the item check, inserting workouts, the schedule. */
+import type { DatabaseSync } from 'node:sqlite';
+
+type Json = Record<string, unknown>;
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export type ItemInput = { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; weight: number | null };
+
+/** The items of a workout as the editor sends them: a message in French when something is wrong. */
+export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemInput[] | string {
+  if (!Array.isArray(v)) return 'liste d’exercices attendue';
+  const exercise = db.prepare('SELECT id FROM exercises WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
+  const out: ItemInput[] = [];
+  for (const raw of v) {
+    const it = (raw ?? {}) as Json;
+    if (!isInt(it.exerciseId) || !exercise.get(it.exerciseId, userId)) return 'exercice inconnu';
+    if (!isInt(it.sets) || it.sets < 1 || it.sets > 20) return 'nombre de séries entre 1 et 20';
+    const tMin = it.targetMin == null ? null : isInt(it.targetMin) && it.targetMin > 0 ? it.targetMin : NaN;
+    const tMax = it.targetMax == null ? null : isInt(it.targetMax) && it.targetMax > 0 ? it.targetMax : NaN;
+    if (Number.isNaN(tMin) || Number.isNaN(tMax)) return 'objectif invalide';
+    if (tMin !== null && tMax !== null && tMin > tMax) return 'objectif min > max';
+    const weight = it.weight == null ? null : isNum(it.weight) && it.weight >= 0 ? it.weight : NaN;
+    if (Number.isNaN(weight)) return 'charge invalide';
+    out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight });
+  }
+  return out;
+}
+
+export function replaceItems(db: DatabaseSync, workoutId: number, items: ItemInput[]): void {
+  db.prepare('DELETE FROM workout_items WHERE workout_id = ?').run(workoutId);
+  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight));
+}
+
+export const nextWorkoutPosition = (db: DatabaseSync, userId: number): number =>
+  (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workouts WHERE user_id = ?').get(userId) as { p: number }).p;
+
+export const setScheduleDay = (db: DatabaseSync, userId: number, weekday: number, workoutId: number | null): void => {
+  db.prepare('INSERT INTO schedule (user_id, weekday, workout_id) VALUES (?, ?, ?) ON CONFLICT(user_id, weekday) DO UPDATE SET workout_id = excluded.workout_id')
+    .run(userId, weekday, workoutId);
+};
+
+/** The 7 days of the member's schedule, Monday (0) first. */
+export function scheduleOf(db: DatabaseSync, userId: number): (number | null)[] {
+  const days: (number | null)[] = Array(7).fill(null);
+  for (const r of db.prepare('SELECT weekday, workout_id FROM schedule WHERE user_id = ? ORDER BY weekday').all(userId) as { weekday: number; workout_id: number | null }[]) days[r.weekday] = r.workout_id;
+  return days;
+}
+
+export type NewWorkout = { name: string; subtitle: string; warmup: string; items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null }[] };
+
+/** Appends workouts after the member's existing ones (weights NULL); returns their ids in order. Call inside a transaction. */
+export function appendWorkouts(db: DatabaseSync, userId: number, createdAt: number, workouts: NewWorkout[]): number[] {
+  let pos = nextWorkoutPosition(db, userId);
+  const insW = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)');
+  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)');
+  return workouts.map((w) => {
+    const id = Number(insW.run(w.name, w.subtitle, w.warmup, pos++, createdAt, userId).lastInsertRowid);
+    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax));
+    return id;
+  });
+}
+
+/** Puts a workout on each weekday of `days` (Monday first, null = leave it) where the member's schedule is still empty. */
+export function fillEmptyDays(db: DatabaseSync, userId: number, days: (number | null)[]): void {
+  const mine = scheduleOf(db, userId);
+  days.forEach((d, day) => {
+    if (d !== null && mine[day] === null) setScheduleDay(db, userId, day, d);
+  });
+}
+
+/** Runs `fn` in one transaction: everything or nothing. */
+export function inTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  db.prepare('BEGIN').run();
+  try {
+    const r = fn();
+    db.prepare('COMMIT').run();
+    return r;
+  } catch (e) {
+    db.prepare('ROLLBACK').run();
+    throw e;
+  }
+}
+

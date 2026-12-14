@@ -1,0 +1,51 @@
+/** What is sent to the model about a member: their training history, in a compact form. Never a name, e-mail or id. */
+import type { DatabaseSync } from 'node:sqlite';
+import { addDays, isValidDate, weekBounds, weeklySummary, type BestSet } from '../weekly.ts';
+
+export const HISTORY_WEEKS = 8;
+
+/** The reference the model and the answers use for an exercise: the catalogue slug, or `own-<id>` for a personal one. */
+export const exerciseRef = (e: { id: number; slug: string | null }): string => e.slug ?? `own-${e.id}`;
+
+export type HistoryExercise = { ref: string; name: string; bestSet: BestSet; sessions: number };
+export type HistoryWeek = { start: string; sessions: number; sets: number; volumeKg: number; exercises: HistoryExercise[] };
+
+/**
+ * The last 8 weeks up to the one that contains `today` (the current one included, oldest first), or null when the
+ * member has no session in them. Exercises that were deleted since are left out: nothing can refer to them.
+ */
+export function historySummary(db: DatabaseSync, userId: number, today: string): HistoryWeek[] | null {
+  if (!isValidDate(today)) throw new RangeError('date invalide (YYYY-MM-DD attendu)');
+  const firstStart = addDays(weekBounds(today).start, -7 * (HISTORY_WEEKS - 1));
+  const lastEnd = weekBounds(today).end;
+  // in how many sessions of each week an exercise appears
+  const rows = db.prepare(
+    `SELECT DISTINCT s.id AS session_id, s.local_date, ss.exercise_id
+     FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
+     WHERE s.user_id = ? AND s.local_date BETWEEN ? AND ? AND ss.exercise_id IS NOT NULL`,
+  ).all(userId, firstStart, lastEnd) as { session_id: number; local_date: string; exercise_id: number }[];
+  const sessionCount = new Map<string, number>();
+  for (const r of rows) {
+    const k = `${weekBounds(r.local_date).start}|${r.exercise_id}`;
+    sessionCount.set(k, (sessionCount.get(k) ?? 0) + 1);
+  }
+  const slugs = new Map((db.prepare('SELECT id, slug FROM exercises').all() as { id: number; slug: string | null }[]).map((e) => [e.id, e.slug]));
+
+  const weeks: HistoryWeek[] = [];
+  for (let i = 0; i < HISTORY_WEEKS; i++) {
+    const start = addDays(firstStart, 7 * i);
+    const s = weeklySummary(db, userId, start);
+    weeks.push({
+      start,
+      sessions: s.week.sessionsDone,
+      sets: s.week.totals.sets,
+      volumeKg: s.week.totals.volumeKg,
+      exercises: s.exercises.flatMap((e) =>
+        e.exerciseId === null || !e.week?.best
+          ? []
+          : [{ ref: exerciseRef({ id: e.exerciseId, slug: slugs.get(e.exerciseId) ?? null }), name: e.name, bestSet: e.week.best, sessions: sessionCount.get(`${start}|${e.exerciseId}`) ?? 0 }],
+      ),
+    });
+  }
+  return weeks.some((w) => w.sessions > 0) ? weeks : null;
+}

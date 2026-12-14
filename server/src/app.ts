@@ -9,11 +9,14 @@ import { parseProfile, readProfile } from './equipment.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
+import { appendWorkouts, fillEmptyDays, inTransaction, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay } from './programme.ts';
 import { statsSummary } from './stats.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
 import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
 import { aiSettingsRoutes } from './ai/settings.ts';
+import { createAsk } from './ai/ask.ts';
+import { aiProgrammeRoutes } from './ai/programme.ts';
 import type { AiOptions } from './ai/types.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
@@ -159,11 +162,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const p = q.profile.get(userId) as { xp: number; n: number };
     return { totalXp: p.xp, ...levelFor(p.xp), sessions: p.n };
   };
-  const scheduleJson = (userId: number) => {
-    const days: (number | null)[] = Array(7).fill(null);
-    for (const r of q.schedule.all(userId) as { weekday: number; workout_id: number | null }[]) days[r.weekday] = r.workout_id;
-    return days;
-  };
+  const scheduleJson = (userId: number) => scheduleOf(db, userId);
   const restSeconds = (userId: number) => Number(getUserSetting(db, userId, 'restSeconds') ?? 90);
   const equipmentOf = (userId: number) => readProfile(getUserSetting(db, userId, 'equipment'));
   const exerciseOf = (id: unknown, userId: number) => (isInt(id) ? (q.exercise.get(id, userId) as unknown as ExerciseRow | undefined) : undefined);
@@ -398,46 +397,19 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- workouts (templates) ----
-  type ItemInput = { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; weight: number | null };
-  function parseItems(v: unknown, userId: number): ItemInput[] | string {
-    if (!Array.isArray(v)) return 'liste d’exercices attendue';
-    const out: ItemInput[] = [];
-    for (const raw of v) {
-      const it = (raw ?? {}) as Json;
-      if (!isInt(it.exerciseId) || !exerciseOf(it.exerciseId, userId)) return 'exercice inconnu';
-      if (!isInt(it.sets) || it.sets < 1 || it.sets > 20) return 'nombre de séries entre 1 et 20';
-      const tMin = it.targetMin == null ? null : isInt(it.targetMin) && it.targetMin > 0 ? it.targetMin : NaN;
-      const tMax = it.targetMax == null ? null : isInt(it.targetMax) && it.targetMax > 0 ? it.targetMax : NaN;
-      if (Number.isNaN(tMin) || Number.isNaN(tMax)) return 'objectif invalide';
-      if (tMin !== null && tMax !== null && tMin > tMax) return 'objectif min > max';
-      const weight = it.weight == null ? null : isNum(it.weight) && it.weight >= 0 ? it.weight : NaN;
-      if (Number.isNaN(weight)) return 'charge invalide';
-      out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight });
-    }
-    return out;
-  }
-  function replaceItems(workoutId: number, items: ItemInput[]) {
-    db.prepare('DELETE FROM workout_items WHERE workout_id = ?').run(workoutId);
-    const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, ?)');
-    items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight));
-  }
-
-  const nextWorkoutPosition = (userId: number) =>
-    (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workouts WHERE user_id = ?').get(userId) as { p: number }).p;
-
   app.post('/api/workouts', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const name = str(b.name);
     if (!name) return c.json({ error: 'nom requis' }, 400);
     const uid = me(c);
-    const items = b.items === undefined ? [] : parseItems(b.items, uid);
+    const items = b.items === undefined ? [] : parseItems(db, b.items, uid);
     if (typeof items === 'string') return c.json({ error: items }, 400);
-    const pos = nextWorkoutPosition(uid);
+    const pos = nextWorkoutPosition(db, uid);
     const r = db
       .prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)')
       .run(name, str(b.subtitle) ?? '', str(b.warmup, 1000) ?? '', pos, now(), uid);
     const id = Number(r.lastInsertRowid);
-    replaceItems(id, items);
+    replaceItems(db, id, items);
     return c.json(workoutJson(workoutOf(id, uid)!), 201);
   });
 
@@ -449,12 +421,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const name = b.name === undefined ? cur.name : str(b.name);
     if (!name) return c.json({ error: 'nom requis' }, 400);
-    const items = b.items === undefined ? undefined : parseItems(b.items, uid);
+    const items = b.items === undefined ? undefined : parseItems(db, b.items, uid);
     if (typeof items === 'string') return c.json({ error: items }, 400);
     db
       .prepare('UPDATE workouts SET name = ?, subtitle = ?, warmup = ? WHERE id = ? AND user_id = ?')
       .run(name, b.subtitle === undefined ? cur.subtitle : str(b.subtitle) ?? '', b.warmup === undefined ? cur.warmup : str(b.warmup, 1000) ?? '', id, uid);
-    if (items) replaceItems(id, items);
+    if (items) replaceItems(db, id, items);
     return c.json(workoutJson(workoutOf(id, uid)!));
   });
 
@@ -467,18 +439,13 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- schedule & settings ----
-  const setScheduleDay = (userId: number, weekday: number, workoutId: number | null) =>
-    db
-      .prepare('INSERT INTO schedule (user_id, weekday, workout_id) VALUES (?, ?, ?) ON CONFLICT(user_id, weekday) DO UPDATE SET workout_id = excluded.workout_id')
-      .run(userId, weekday, workoutId);
-
   app.put('/api/schedule', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const days = b.days;
     if (!Array.isArray(days) || days.length !== 7) return c.json({ error: '7 jours attendus' }, 400);
     const uid = me(c);
     for (const d of days) if (d !== null && !workoutOf(d, uid)) return c.json({ error: 'séance inconnue' }, 400);
-    (days as (number | null)[]).forEach((d, i) => setScheduleDay(uid, i, d));
+    (days as (number | null)[]).forEach((d, i) => setScheduleDay(db, uid, i, d));
     return c.json({ schedule: scheduleJson(uid) });
   });
 
@@ -638,6 +605,9 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----
   aiSettingsRoutes(app, { db, box: ai?.box ?? null, me, now });
+  // one `ask` per app instance (its own hourly windows); without a box every /api/ai/* answers 404 before reaching these routes
+  const ask = ai ? createAsk({ ai, db, now }) : null;
+  if (ask) aiProgrammeRoutes(app, { db, ask, me, now });
 
   const noPush = (c: Context) => c.json({ error: 'indisponible' }, 404);
   app.post('/api/push/subscriptions', async (c) => {
@@ -750,28 +720,15 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       return id;
     };
     const workoutIds = new Map<number, number>();
-    db.prepare('BEGIN').run();
-    try {
-      let pos = nextWorkoutPosition(uid);
-      const insW = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)');
-      const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)');
-      for (const w of q.workouts.all(from) as unknown as WorkoutRow[]) {
-        const id = Number(insW.run(w.name, w.subtitle, w.warmup, pos++, now(), uid).lastInsertRowid);
-        workoutIds.set(w.id, id);
-        for (const it of q.items.all(w.id) as unknown as WorkoutItemRow[]) {
-          insI.run(id, ownExercise(it.exercise_id), it.position, it.sets, it.target_min, it.target_max);
-        }
-      }
-      const mine = scheduleJson(uid);
-      scheduleJson(from).forEach((d, day) => {
-        const copy = d === null ? undefined : workoutIds.get(d);
-        if (copy !== undefined && mine[day] === null) setScheduleDay(uid, day, copy);
-      });
-      db.prepare('COMMIT').run();
-    } catch (e) {
-      db.prepare('ROLLBACK').run();
-      throw e;
-    }
+    inTransaction(db, () => {
+      const source = q.workouts.all(from) as unknown as WorkoutRow[];
+      const ids = appendWorkouts(db, uid, now(), source.map((w) => ({
+        name: w.name, subtitle: w.subtitle, warmup: w.warmup,
+        items: (q.items.all(w.id) as unknown as WorkoutItemRow[]).map((it) => ({ exerciseId: ownExercise(it.exercise_id), sets: it.sets, targetMin: it.target_min, targetMax: it.target_max })),
+      })));
+      source.forEach((w, i) => workoutIds.set(w.id, ids[i]));
+      fillEmptyDays(db, uid, scheduleJson(from).map((d) => (d === null ? null : workoutIds.get(d) ?? null)));
+    });
     return c.json(programJson(uid));
   });
 
