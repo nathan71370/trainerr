@@ -50,7 +50,7 @@ export function Welcome() {
     <>
       <Top eyebrow title={fmtLongDate(boot.today.date)} />
       <div className="welcome">
-        <h1 className="today-title">Bienvenue, {boot.me.name}</h1>
+        <h1 className="today-title">{shared ? `Bienvenue, ${boot.me.name}` : 'Bienvenue'}</h1>
 
         {picked ? (
           <section className="welcome-step">
