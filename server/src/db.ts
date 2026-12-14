@@ -223,6 +223,20 @@ function migrateSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS sessions_by_finished ON sessions (finished_at);
     CREATE INDEX IF NOT EXISTS workouts_by_user ON workouts (user_id, position);
   `);
+  // Likes; like_pushes remembers that a member has liked a session at least once (survives an unlike).
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS session_likes (
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (session_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS like_pushes (
+      session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      PRIMARY KEY (session_id, user_id)
+    );
+  `);
   // The rest time and the Garmin link are personal.
   db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key IN ('restSeconds', 'garmin:name')").run(LOCAL_USER_ID);
   db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");

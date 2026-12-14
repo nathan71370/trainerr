@@ -73,15 +73,14 @@ export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: st
       `SELECT s.id, s.user_id, u.name AS member_name, s.workout_name, s.local_date, s.started_at, s.finished_at, s.xp, s.records,
               (SELECT COUNT(*) FROM session_sets ss WHERE ss.session_id = s.id) AS sets_done,
               (SELECT COALESCE(SUM(COALESCE(ss.reps, 0) * COALESCE(ss.weight, 0)), 0) FROM session_sets ss WHERE ss.session_id = s.id) AS volume,
-              -- likes come with their table (next task): only these two columns change
-              0 AS likes,
-              0 AS liked
+              (SELECT COUNT(*) FROM session_likes l WHERE l.session_id = s.id) AS likes,
+              EXISTS (SELECT 1 FROM session_likes l WHERE l.session_id = s.id AND l.user_id = ?) AS liked
        FROM sessions s JOIN users u ON u.id = s.user_id
        ${cursor ? 'WHERE (s.finished_at, s.id) < (?, ?)' : ''}
        ORDER BY s.finished_at DESC, s.id DESC
        LIMIT ?`,
     )
-    .all(...(cursor ? [cursor.finishedAt, cursor.id] : []), limit + 1) as unknown as Row[];
+    .all(viewerId, ...(cursor ? [cursor.finishedAt, cursor.id] : []), limit + 1) as unknown as Row[];
   const page = rows.slice(0, limit);
 
   // current level of each member on the page

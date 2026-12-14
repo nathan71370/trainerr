@@ -16,6 +16,7 @@ import { handleMcpRequest } from './mcp.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
 import { feedPage } from './feed.ts';
+import { likeSession, unlikeSession, likers, likeCount, hasLiked } from './likes.ts';
 
 export interface AppOptions {
   db: DatabaseSync;
@@ -537,7 +538,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       weight: r.weight,
       doneAt: r.done_at,
     }));
-    return c.json({ ...sessionSummary({ ...s, sets_done: sets.length }), sets });
+    return c.json({ ...sessionSummary({ ...s, sets_done: sets.length }), likes: likeCount(db, id), liked: hasLiked(db, id, me(c)), sets });
   });
 
   app.delete('/api/sessions/:id', (c) => {
@@ -557,6 +558,28 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       if (e instanceof RangeError) return c.json({ error: 'curseur invalide' }, 400);
       throw e;
     }
+  });
+
+  // ---- likes: any member's session, never one's own ----
+  app.put('/api/sessions/:id/like', (c) => {
+    if (!social()) return c.json({ error: 'indisponible' }, 404);
+    const id = Number(c.req.param('id'));
+    const s = q.session.get(id) as Json | undefined;
+    if (!s) return c.json({ error: 'séance inconnue' }, 404);
+    if (s.user_id === me(c)) return c.json({ error: 'pas sur ta propre séance' }, 400);
+    return c.json({ ...likeSession(db, id, me(c), now()), liked: true });
+  });
+  app.delete('/api/sessions/:id/like', (c) => {
+    if (!social()) return c.json({ error: 'indisponible' }, 404);
+    const id = Number(c.req.param('id'));
+    if (!q.session.get(id)) return c.json({ error: 'séance inconnue' }, 404);
+    return c.json({ ...unlikeSession(db, id, me(c)), liked: false });
+  });
+  app.get('/api/sessions/:id/likes', (c) => {
+    if (!social()) return c.json({ error: 'indisponible' }, 404);
+    const id = Number(c.req.param('id'));
+    if (!q.session.get(id)) return c.json({ error: 'séance inconnue' }, 404);
+    return c.json(likers(db, id));
   });
 
   // ---- weekly review (Monday to Sunday) compared with the week before ----
