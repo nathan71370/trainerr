@@ -17,6 +17,10 @@ services:
     environment:
       # Bearer token of the MCP server (/mcp, read-only). Unset = MCP disabled (503).
       MCP_TOKEN: ${MCP_TOKEN:-}
+      # Secret that seals the AI keys members paste in Settings (16 characters or more). Unset = AI coach off.
+      SECRET_KEY: ${SECRET_KEY:-}
+      # Private hosts members may use as their AI service (host or host:port, comma-separated).
+      AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
     volumes:
       # database (trainerr.db), uploaded photos (media/) and the Garmin token (garmin/)
       - trainerr-data:/data
