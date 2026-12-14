@@ -376,7 +376,7 @@ function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend }: { endsAt: 
           <button className="big quiet" onClick={onExtend}>
             +30 s
           </button>
-          <button className="big" onClick={onSkip}>
+          <button className={over ? 'big resume' : 'big'} onClick={onSkip}>
             {over ? 'Reprendre' : 'Passer le repos'}
           </button>
         </div>

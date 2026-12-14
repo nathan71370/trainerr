@@ -621,6 +621,11 @@ body {
 .big:active {
   transform: scale(0.985);
 }
+/* the rest is over: the way back to work is the one yellow button */
+.big.resume {
+  background: var(--score);
+  color: var(--score-ink);
+}
 .big.quiet {
   background: var(--surface);
   color: var(--ink);
@@ -1207,10 +1212,10 @@ body {
 .anim .head {
   fill: var(--ink);
 }
-/* Equipment (bar, bench, dumbbells) is told apart from the body by a mid grey, not by a colour. */
+/* Equipment (bar, bench, dumbbells) is told apart from the body by the score yellow. */
 .anim .scene-strong,
 .anim .prop {
-  stroke: #808080;
+  stroke: var(--score);
   stroke-linecap: round;
 }
 .anim .scene-dim {
@@ -1219,7 +1224,7 @@ body {
   stroke-linecap: round;
 }
 .anim .prop-fill {
-  fill: #808080;
+  fill: var(--score);
 }
 .anim .prop-hole {
   fill: var(--surface);
