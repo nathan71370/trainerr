@@ -24,10 +24,11 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 - **XP and levels**: every session earns 50 XP plus 10 per set. During a workout, one yellow mark per set done and a counter show what has been earned so far.
 - **Stats**: sessions, volume lifted, reps, sets, time trained and XP over a period of your choice (4 weeks, 3 months, 6 months, 1 year, everything), each compared with the period before, with charts per week or month and the progression of every exercise.
 - **Weekly review**: what was done from Monday to Sunday against the week before, with the trend of each exercise and the records beaten. A plain computation, no AI.
-- **Your own program**: workouts, exercises, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. Each exercise can show an animated SVG figure (more than twenty movements), an uploaded photo or gif, or a gif from a URL.
+- **Your own program**: workouts, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. The built-in exercises come with an animated SVG figure (more than twenty movements) and are read-only; your own exercises can show a figure, an uploaded photo or gif, or a gif from a URL.
+- **Alone or with friends**: without any setup the app serves one person. Behind an OpenID Connect provider, everyone signs in and gets their own program, history, XP, Garmin link and MCP tokens, and a newcomer can start by copying a member's program.
 - **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its sets, and the whole history can be sent in one click, without duplicates.
 - **MCP server**: a read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets an assistant read your program, sessions and weekly review.
-- **Installable**: a PWA with light and dark themes, made for a tablet and usable on a phone.
+- **Installable**: a PWA with light and dark themes, made for a phone in the hand or a tablet across the room.
 
 The interface is in French for now. On first start the app seeds a three-workout program (pull, push, legs) that you can edit or replace.
 
@@ -62,7 +63,19 @@ TRAINERR_HOST=trainerr.example.com docker compose -f compose.traefik.yaml up -d
 To build the image from source instead of pulling it, add [`compose.build.yaml`](compose.build.yaml).
 
 > [!WARNING]
-> **Trainerr has no authentication.** Anyone who can reach it can read and change everything, and link a Garmin account. Keep it on a private network (home LAN, VPN), or put it behind a reverse proxy that handles authentication. Never expose it on the Internet as is. Writes are only protected against cross-site requests (`Sec-Fetch-Site` / `Origin` check).
+> **Out of the box, Trainerr has no authentication.** Anyone who can reach it can read and change everything, and link a Garmin account. Keep it on a private network (home LAN, VPN), or turn on sign-in as described below. Never expose it on the Internet without sign-in. Writes are also protected against cross-site requests (`Sec-Fetch-Site` / `Origin` check).
+
+### Sign-in and several members
+
+Add [`compose.oidc.yaml`](compose.oidc.yaml) to put Trainerr behind any OpenID Connect provider (authorization code + PKCE), with the [`oidc-app-auth`](https://github.com/nathan71370/oidc-app-auth) package:
+
+```sh
+docker compose -f compose.yaml -f compose.oidc.yaml up -d
+```
+
+Register `<APP_URL>/auth/callback` as the redirect URI at the provider. Who may sign in is decided by the provider; everyone who does becomes a member with their own data. Members can see each other's sessions and programs, never each other's settings, Garmin link or tokens.
+
+On an install that already has data, **the first account of the `admin` group to sign in receives it** (program, history, XP, Garmin link); every other account starts empty. So sign in as the owner first, and make sure the provider sends the `groups` claim. Back up `/data` before switching: the database is migrated in place at start-up.
 
 Everything to back up is in the `/data` volume: the SQLite database `trainerr.db`, the uploaded photos in `media/` and the Garmin token in `garmin/`. Installing the app and the offline page need **https**.
 
@@ -70,7 +83,11 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | --- | --- | --- |
 | `PORT` | port the server listens on, inside the container | `3000` |
 | `DATA_DIR` | folder of the database, the photos and the Garmin token | `/data` in the image |
-| `MCP_TOKEN` | Bearer token of the MCP server; unset = MCP disabled | unset |
+| `MCP_TOKEN` | Bearer token of the MCP server for the first member; members can also create their own in Settings | unset |
+| `AUTH_MODE` | `none`, or `oidc` for sign-in (set by `compose.oidc.yaml`) | `none` |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the OpenID Connect provider and this app's client | required with `oidc` |
+| `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` |
+| `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |
 | `TRAINERR_TZ` | time zone used for the local start time of Garmin activities | `Europe/Paris` |
 | `TRAINERR_PORT` | port published by `compose.yaml` | `3000` |
 | `TRAINERR_HOST` | hostname routed by `compose.traefik.yaml` | required there |
@@ -83,11 +100,12 @@ The day shown as "today" is the one of the device; the server itself runs in UTC
 
 ## MCP server
 
-`/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable HTTP, stateless, JSON replies), **read-only**: no tool writes to the database. It is protected by a Bearer token: without `MCP_TOKEN` in the environment `/mcp` answers 503, with a wrong token 401. The token only protects `/mcp`; the rest of the app still has no authentication.
+`/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server (Streamable HTTP, stateless, JSON replies), **read-only**: no tool writes to the database. It is protected by a Bearer token, and a token reads the data of one member only. With no token at all `/mcp` answers 503, with a wrong one 401.
 
-1. Generate a token: `openssl rand -hex 32`.
-2. Set it in the environment of the container (`MCP_TOKEN=…`) and restart it.
-3. Declare the server in your client with the URL `https://trainerr.example.com/mcp` and the header `Authorization: Bearer <token>`.
+1. Create a token in **Réglages → MCP**. It is shown once and stored hashed; it can be deleted there at any time.
+2. Declare the server in your client with the URL `https://trainerr.example.com/mcp` and the header `Authorization: Bearer <token>`.
+
+A token can also come from the environment: `MCP_TOKEN=…` (for example `openssl rand -hex 32`) reads the first member, the one who owns the data of a single-user install.
 
 | Tool | Parameters | Purpose |
 | --- | --- | --- |
@@ -139,8 +157,12 @@ In development `window.__store.getState()` exposes the client state. Contributio
 | --- | --- | --- |
 | GET | `/api/health` | liveness check |
 | GET | `/api/bootstrap?date=YYYY-MM-DD` | the whole state (settings, exercises, workouts, schedule, today, profile, recent sessions, last performances) |
-| POST / PUT / DELETE | `/api/exercises[/:id]` | exercises (`anim`: slug of the figure catalogue, `mediaUrl`: gif from a URL) |
-| POST / DELETE | `/api/exercises/:id/media` | uploaded photo or gif (PNG, JPEG, GIF, WebP, 8 MB max) |
+| POST / PUT / DELETE | `/api/exercises[/:id]` | your own exercises (`anim`: slug of the figure catalogue, `mediaUrl`: gif from a URL); built-in ones answer 403 |
+| POST / DELETE | `/api/exercises/:id/media` | uploaded photo or gif of one of your exercises (PNG, JPEG, GIF, WebP, 8 MB max) |
+| PUT | `/api/me` | `{ name }`, the name the other members see |
+| GET | `/api/members`, `/api/members/:id/program` | the members, and the program of one of them (read-only) |
+| POST | `/api/members/:id/program/copy` | copies that member's workouts and schedule into yours, without the weights |
+| GET / POST / DELETE | `/api/mcp-tokens[/:id]` | your MCP tokens |
 | POST / PUT / DELETE | `/api/workouts[/:id]` | workouts (`items` replaces the list) |
 | PUT | `/api/schedule` | `{ days: [id\|null × 7] }`, Monday first |
 | PUT | `/api/settings` | `{ restSeconds }` (10 to 600) |
@@ -151,7 +173,7 @@ In development `window.__store.getState()` exposes the client state. Contributio
 | GET / DELETE | `/api/garmin` | state of the Garmin Connect upload / logout |
 | POST | `/api/garmin/login`, `/api/garmin/mfa` | Garmin login, then the two-factor code |
 | POST | `/api/garmin/sync` | sends the sessions that are not in Garmin yet |
-| POST | `/mcp` | read-only MCP server (Bearer token `MCP_TOKEN`) |
+| POST | `/mcp` | read-only MCP server (Bearer token) |
 
 ## Support
 
