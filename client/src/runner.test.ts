@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, startRun, startValue, warmupLines } from './runner';
+import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, startRun, startValue, swapExercise, warmupLines } from './runner';
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
@@ -207,5 +207,62 @@ describe('what has been earned so far', () => {
     s = skipExercise(s, steps); // the plank too: the session ends
     expect(s.phase).toBe('done');
     expect(setMarks(steps, s)).toEqual(['done', 'skipped', 'done', 'skipped', 'skipped']);
+  });
+});
+
+describe('replacing an exercise for the session', () => {
+  const run = (over: Partial<ReturnType<typeof startRun>> = {}) => ({ ...startRun(7, T0), ...over });
+  const stepsOf = (state: ReturnType<typeof startRun>) => buildSteps(workout, exercises, state.swaps);
+
+  test('the remaining sets go to the other exercise; the program is untouched', () => {
+    const before = JSON.stringify(workout);
+    const state = swapExercise(run({ stepIndex: 2 }), workout, steps, 1);
+    const swapped = stepsOf(state);
+    expect(swapped.map((s) => s.exerciseId)).toEqual([1, 1, 1, 1, 3]);
+    expect(swapped[2]).toMatchObject({ itemIndex: 1, setIndex: 0, setCount: 2, plannedExerciseId: 2, targetMin: 8, targetMax: 12, weight: null });
+    expect(swapped[0].plannedExerciseId).toBeUndefined();
+    expect(JSON.stringify(workout)).toBe(before);
+    expect(buildSteps(workout, exercises)).toEqual(steps);
+  });
+
+  test('sets already done keep their exercise, and the marks still count them', () => {
+    let state = completeSet(run({ stepIndex: 2 }), steps, { reps: 10, seconds: null, weight: 12 }, T0, 90);
+    state = swapExercise(state, workout, stepsOf(state), 1);
+    const swapped = stepsOf(state);
+    expect(swapped.map((s) => s.exerciseId)).toEqual([1, 1, 2, 1, 3]);
+    expect(state.phase).toBe('rest');
+    expect(setMarks(swapped, state)[2]).toBe('done');
+    state = completeSet(skipRest(state), swapped, { reps: 9, seconds: null, weight: null }, T0, 90);
+    expect(state.log.map((l) => [l.exerciseId, l.setIndex])).toEqual([[2, 0], [1, 1]]);
+  });
+
+  test('another way of counting drops the range of the program', () => {
+    const state = swapExercise(run({ stepIndex: 2 }), workout, steps, 3);
+    expect(stepsOf(state)[2]).toMatchObject({ exerciseId: 3, mode: 'time', targetMin: null, targetMax: null });
+  });
+
+  test('picking the exercise of the program again undoes the replacement', () => {
+    let state = swapExercise(run({ stepIndex: 2 }), workout, steps, 1);
+    state = swapExercise(state, workout, stepsOf(state), 2);
+    expect(state.swaps).toEqual([]);
+    expect(stepsOf(state)).toEqual(steps);
+  });
+
+  test('coming back mid-exercise only changes the sets still to do', () => {
+    let state = swapExercise(run({ stepIndex: 2 }), workout, steps, 1);
+    state = { ...state, stepIndex: 3 };
+    state = swapExercise(state, workout, stepsOf(state), 2);
+    expect(stepsOf(state).map((s) => s.exerciseId)).toEqual([1, 1, 1, 2, 3]);
+  });
+
+  test('nothing happens once the session is over, or for the exercise already on screen', () => {
+    const done = run({ phase: 'done' });
+    expect(swapExercise(done, workout, steps, 3)).toBe(done);
+    const same = run();
+    expect(swapExercise(same, workout, steps, 1)).toBe(same);
+  });
+
+  test('a replacement deleted since falls back to the exercise of the program', () => {
+    expect(buildSteps(workout, exercises, [{ itemIndex: 0, fromSet: 0, exerciseId: 99 }])).toEqual(steps);
   });
 });

@@ -3,7 +3,7 @@ import { EQUIPMENT as SERVER_EQUIPMENT, MUSCLE_GROUPS as SERVER_GROUPS } from '.
 import { KNOWN_ANIMS } from '../../server/src/catalog/anims.ts';
 import { EQUIPMENT, MUSCLE_GROUPS } from './types';
 import { ANIM_LIST } from './anim/catalog';
-import { EQUIPMENT_LABELS, GROUP_LABELS, filterExercises, type LibraryFilter } from './library';
+import { EQUIPMENT_LABELS, GROUP_LABELS, filterExercises, substitutes, type LibraryFilter } from './library';
 import type { Equipment, Exercise, MuscleGroup } from './types';
 
 describe('exercise library', () => {
@@ -63,5 +63,32 @@ describe('labels', () => {
     for (const t of EQUIPMENT) expect(EQUIPMENT_LABELS[t]).toMatch(/\S/);
     expect(GROUP_LABELS['full-body']).toBe('Corps entier');
     expect(EQUIPMENT_LABELS['ez-bar']).toBe('Barre EZ');
+  });
+});
+
+describe('what can replace an exercise during a session', () => {
+  const none = new Set<number>();
+
+  test('same muscle group only, without the exercise itself', () => {
+    expect(substitutes(ALL, ALL[1], null, none).map((e) => e.id)).toEqual([3, 4]);
+  });
+
+  test('at home, only what the equipment allows', () => {
+    expect(substitutes(ALL, ALL[1], { mode: 'home', items: [] }, none).map((e) => e.id)).toEqual([4]);
+    expect(substitutes(ALL, ALL[1], { mode: 'home', items: ['dumbbells', 'bench'] }, none).map((e) => e.id)).toEqual([3, 4]);
+    expect(substitutes(ALL, ALL[1], { mode: 'gym' }, none).map((e) => e.id)).toEqual([3, 4]);
+  });
+
+  test('an exercise already in the session is not suggested again', () => {
+    expect(substitutes(ALL, ALL[1], null, new Set([3])).map((e) => e.id)).toEqual([4]);
+  });
+
+  test('exercises counted the same way come first', () => {
+    const timed = { ...ex(90, 'Aaa tenu', 'chest'), mode: 'time' as const };
+    expect(substitutes([...ALL, timed], ALL[1], null, none).map((e) => e.id)).toEqual([3, 4, 90]);
+  });
+
+  test('a personal exercise has no group: no suggestion', () => {
+    expect(substitutes(ALL, ALL[4], null, none)).toEqual([]);
   });
 });

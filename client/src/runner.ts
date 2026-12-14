@@ -14,6 +14,18 @@ export interface Step {
   targetMin: number | null;
   targetMax: number | null;
   weight: number | null;
+  /** the exercise of the program when this set is done on another one (replaced for this session) */
+  plannedExerciseId?: number;
+}
+
+/**
+ * An exercise replaced for this session only (machine taken, equipment missing): from set `fromSet` of
+ * item `itemIndex` on, the sets are done on `exerciseId`. The program itself is never touched.
+ */
+export interface Swap {
+  itemIndex: number;
+  fromSet: number;
+  exerciseId: number;
 }
 
 export interface DoneSet extends PerformedSet {
@@ -33,21 +45,48 @@ export interface RunState {
   phase: Phase;
   restEndsAt: number | null;
   log: DoneSet[];
+  /** replacements made during this session; absent on a run with none */
+  swaps?: Swap[];
 }
 
-export function buildSteps(workout: Workout, exercises: Exercise[]): Step[] {
+/** The replacement in force on a set: the latest one started at or before it. */
+function swapAt(swaps: Swap[], itemIndex: number, setIndex: number): Swap | undefined {
+  let found: Swap | undefined;
+  for (const s of swaps) if (s.itemIndex === itemIndex && s.fromSet <= setIndex && (!found || s.fromSet >= found.fromSet)) found = s;
+  return found;
+}
+
+export function buildSteps(workout: Workout, exercises: Exercise[], swaps: Swap[] = []): Step[] {
   const byId = new Map(exercises.map((e) => [e.id, e]));
   const steps: Step[] = [];
   workout.items.forEach((item, itemIndex) => {
-    const ex = byId.get(item.exerciseId);
-    if (!ex) return;
+    const planned = byId.get(item.exerciseId);
+    if (!planned) return;
     for (let setIndex = 0; setIndex < item.sets; setIndex++) {
+      // a replacement deleted since falls back to the exercise of the program
+      const other = byId.get(swapAt(swaps, itemIndex, setIndex)?.exerciseId ?? -1);
+      if (other && other.id !== planned.id) {
+        // the range only carries over when it counts the same thing; the load of the program never does
+        const sameMode = other.mode === planned.mode;
+        steps.push({
+          itemIndex,
+          exerciseId: other.id,
+          setIndex,
+          setCount: item.sets,
+          mode: other.mode,
+          targetMin: sameMode ? item.targetMin : null,
+          targetMax: sameMode ? item.targetMax : null,
+          weight: null,
+          plannedExerciseId: planned.id,
+        });
+        continue;
+      }
       steps.push({
         itemIndex,
-        exerciseId: ex.id,
+        exerciseId: planned.id,
         setIndex,
         setCount: item.sets,
-        mode: ex.mode,
+        mode: planned.mode,
         targetMin: item.targetMin,
         targetMax: item.targetMax,
         weight: item.weight,
@@ -55,6 +94,22 @@ export function buildSteps(workout: Workout, exercises: Exercise[]): Step[] {
     }
   });
   return steps;
+}
+
+/**
+ * Replaces the exercise of the current step by `exerciseId` for the sets still to do (the sets already
+ * done keep their exercise). Picking the exercise of the program again undoes the replacement.
+ */
+export function swapExercise(state: RunState, workout: Workout, steps: Step[], exerciseId: number): RunState {
+  const cur = steps[state.stepIndex];
+  if (!cur || state.phase === 'done' || cur.exerciseId === exerciseId) return state;
+  const planned = workout.items[cur.itemIndex]?.exerciseId;
+  if (planned === undefined) return state;
+  // what is decided for the earlier sets stays; anything from this set on is replaced by the new choice
+  const kept = (state.swaps ?? []).filter((s) => s.itemIndex !== cur.itemIndex || s.fromSet < cur.setIndex);
+  const before = swapAt(kept, cur.itemIndex, cur.setIndex)?.exerciseId ?? planned;
+  const swaps = before === exerciseId ? kept : [...kept, { itemIndex: cur.itemIndex, fromSet: cur.setIndex, exerciseId }];
+  return { ...state, swaps };
 }
 
 /** Warm-up steps of a workout: one per non-empty line. */

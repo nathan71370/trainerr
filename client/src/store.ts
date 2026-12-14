@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { api, ApiError, localDate, type ExerciseInput, type ItemInput } from './api';
 import { currentPage, loginHref, SignedOutError } from './account';
-import { buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, warmupLines, type RunState, type Step } from './runner';
+import { buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, swapExercise, warmupLines, type RunState, type Step } from './runner';
 import type { Report } from './ai';
 import type { Bootstrap, EquipmentProfile, Exercise, NotificationPrefs, PerformedSet, Profile, Workout } from './types';
 
@@ -61,6 +61,8 @@ interface State {
   skipRest(): void;
   extendRest(seconds: number): void;
   skipExercise(): void;
+  /** Replaces the current exercise for the rest of this session only; the program is not changed. */
+  swapExercise(exerciseId: number): void;
   abandon(): void;
   finish(): Promise<void>;
   closeSummary(): void;
@@ -202,7 +204,7 @@ export const useStore = create<State>((set, get) => ({
     const { boot, run } = get();
     if (!boot || !run) return [];
     const w = boot.workouts.find((x) => x.id === run.workoutId);
-    return w ? buildSteps(w, boot.exercises) : [];
+    return w ? buildSteps(w, boot.exercises, run.swaps) : [];
   },
 
   endWarmup() {
@@ -241,6 +243,14 @@ export const useStore = create<State>((set, get) => ({
     persistRun(memberOf(get()), next);
     set({ run: next });
     if (next.phase === 'done') void get().finish();
+  },
+  swapExercise(exerciseId) {
+    const { run, boot } = get();
+    const workout = boot?.workouts.find((w) => w.id === run?.workoutId);
+    if (!run || !workout) return;
+    const next = swapExercise(run, workout, get().steps(), exerciseId);
+    persistRun(memberOf(get()), next);
+    set({ run: next });
   },
   abandon() {
     persistRun(memberOf(get()), null);

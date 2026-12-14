@@ -4,12 +4,13 @@ import { currentPage, loginHref } from '../account';
 import { fmtClock, fmtDuration, fmtTarget, fmtWeight } from '../format';
 import { finalBeep, primeAudio, tick } from '../sound';
 import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
+import { SwapSheet } from '../components/SwapSheet';
 import { earnedXp, prepFor, setMarks, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
 
 export function Run() {
   const boot = useStore((s) => s.boot)!;
   const run = useStore((s) => s.run)!;
-  const { steps: getSteps, endWarmup, completeSet, skipRest, extendRest, skipExercise, abandon, finish } = useStore();
+  const { steps: getSteps, endWarmup, completeSet, skipRest, extendRest, skipExercise, swapExercise, abandon, finish, notify } = useStore();
   const steps = getSteps();
   const step = steps[run.stepIndex];
   const exercise = step ? boot.exercises.find((e) => e.id === step.exerciseId) : undefined;
@@ -18,6 +19,7 @@ export function Run() {
   const saveFailed = useStore((s) => s.saveFailed);
   const saving = useStore((s) => s.saving);
   const now = useNow(true);
+  const [swapping, setSwapping] = useState(false);
 
   useWakeLock();
 
@@ -92,6 +94,28 @@ export function Run() {
 
   const nextStep = steps[run.stepIndex + 1];
   const elapsed = Math.round((now - run.startedAt) / 1000);
+  // replaced for this session: the exercise the program had here
+  const planned = step.plannedExerciseId === undefined ? null : boot.exercises.find((e) => e.id === step.plannedExerciseId) ?? null;
+
+  if (swapping) {
+    return (
+      <div className="run">
+        <SwapSheet
+          current={exercise}
+          planned={planned}
+          all={boot.exercises}
+          profile={boot.settings.equipment}
+          inSession={new Set(workout.items.map((it) => it.exerciseId).concat(steps.map((s) => s.exerciseId)))}
+          onPick={(ex) => {
+            swapExercise(ex.id);
+            setSwapping(false);
+            notify(planned && ex.id === planned.id ? `Retour à ${ex.name}.` : `${ex.name} pour cette séance. Ton programme ne change pas.`);
+          }}
+          onClose={() => setSwapping(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="run">
@@ -113,6 +137,7 @@ export function Run() {
           prep={prep}
           onSkip={skipRest}
           onExtend={() => extendRest(30)}
+          onSwap={() => setSwapping(true)}
         />
       ) : (
         <WorkView
@@ -131,6 +156,8 @@ export function Run() {
             completeSet(r);
           }}
           onSkipExercise={skipExercise}
+          onSwap={() => setSwapping(true)}
+          insteadOf={planned?.name ?? null}
           hasNext={!!nextStep}
         />
       )}
@@ -287,10 +314,13 @@ interface WorkProps {
   now: number;
   onDone: (r: { reps: number | null; seconds: number | null; weight: number | null }) => void;
   onSkipExercise: () => void;
+  onSwap: () => void;
+  /** name of the exercise of the program when this one replaces it for the session */
+  insteadOf: string | null;
   hasNext: boolean;
 }
 
-function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, previousInRun, media, now, onDone, onSkipExercise, hasNext }: WorkProps) {
+function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, insteadOf, hasNext }: WorkProps) {
   const lastSame = lastSets?.sets[step.setIndex];
   const [value, setValue] = useState(() => startValue(step, mode, lastSets));
   const [weight, setWeight] = useState<number>(
@@ -335,6 +365,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, pr
             </>
           )}
         </p>
+        {insteadOf && <p className="run-instead">À la place de {insteadOf}, pour cette séance</p>}
 
         <div className="giant-wrap">
           {mode === 'time' ? (
@@ -384,16 +415,21 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, pr
             {hasNext ? 'Terminé' : 'Terminer la séance'}
           </button>
         </div>
-        <button className="linkish" onClick={onSkipExercise}>
-          Passer cet exercice
-        </button>
+        <div className="run-links">
+          <button className="linkish" onClick={onSwap}>
+            Remplacer
+          </button>
+          <button className="linkish" onClick={onSkipExercise}>
+            Passer cet exercice
+          </button>
+        </div>
       </div>
       {media}
     </div>
   );
 }
 
-function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend }: { endsAt: number; now: number; nextLabel: string; prep: Prep | null; onSkip: () => void; onExtend: () => void }) {
+function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend, onSwap }: { endsAt: number; now: number; nextLabel: string; prep: Prep | null; onSkip: () => void; onExtend: () => void; onSwap: () => void }) {
   const total = useRef(Math.max(1, endsAt - now));
   const remainingMs = endsAt - now;
   const remaining = Math.ceil(remainingMs / 1000);
@@ -448,6 +484,9 @@ function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend }: { endsAt: 
             {over ? 'Reprendre' : 'Passer le repos'}
           </button>
         </div>
+        <button className="linkish" onClick={onSwap}>
+          Remplacer l’exercice
+        </button>
       </div>
     </div>
   );

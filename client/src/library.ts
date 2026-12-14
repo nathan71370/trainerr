@@ -62,3 +62,15 @@ export function filterExercises(all: Exercise[], f: LibraryFilter, profile: Equi
     }),
   );
 }
+
+/**
+ * What can stand in for `current` during a session: the same muscle group, doable with the member's
+ * equipment, not already part of the session. The ones counted the same way (reps or time) come first.
+ * A personal exercise has no group: nothing is suggested, the whole library stays one tap away.
+ */
+export function substitutes(all: Exercise[], current: Exercise, profile: EquipmentProfile | null, inSession: ReadonlySet<number>): Exercise[] {
+  if (current.group === null) return [];
+  return all
+    .filter((ex) => ex.id !== current.id && ex.group === current.group && !inSession.has(ex.id) && available(ex.equipment, profile))
+    .sort((a, b) => Number(b.mode === current.mode) - Number(a.mode === current.mode) || a.name.localeCompare(b.name, 'fr'));
+}

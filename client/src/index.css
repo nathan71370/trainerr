@@ -721,6 +721,59 @@ body {
   padding: 0 clamp(16px, 4vw, 28px);
   font-size: 22px;
 }
+/* work screen: "Remplacer" and "Passer cet exercice" side by side under the main button */
+.run-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.run-instead {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+/* replacing an exercise during the session: a full page over the run, scrolling on its own */
+.swap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+  outline: none;
+}
+.swap-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.swap-head h2 {
+  font: 800 clamp(24px, 6vw, 34px) / 1.1 var(--display);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.swap-head .kicker {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.swap-note {
+  margin: 8px 0 14px;
+  color: var(--muted);
+}
+.swap-back,
+.swap-all {
+  width: 100%;
+  margin: 4px 0 12px;
+}
+.swap-all {
+  margin-top: 14px;
+  border-style: dashed;
+}
 .linkish {
   margin-top: 14px;
   min-height: 44px;
