@@ -463,7 +463,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   app.get('/api/stats/weekly', (c) => {
     const date = c.req.query('date') ?? localDate(now());
     if (!isValidDate(date)) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
-    return c.json(weeklySummary(db, date));
+    return c.json(weeklySummary(db, LOCAL_USER_ID, date));
   });
 
   // ---- stats over a period, compared with the period before; without `from`, everything since the first session ----
@@ -473,7 +473,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const from = c.req.query('from');
     if (!isValidDate(date) || !isValidDate(to) || (from !== undefined && !isValidDate(from))) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
     if (from !== undefined && from > to) return c.json({ error: 'la période commence après sa fin' }, 400);
-    return c.json(statsSummary(db, { from, to, date }));
+    return c.json(statsSummary(db, LOCAL_USER_ID, { from, to, date }));
   });
 
   // ---- read-only MCP server (Bearer token MCP_TOKEN, outside the same-origin guard) ----

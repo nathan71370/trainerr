@@ -173,22 +173,22 @@ function tendanceOf(week: ExerciseWeek | null, previous: ExerciseWeek | null): T
 
 const TENDANCE_ORDER: Tendance[] = ['progression', 'nouveau', 'stable', 'recul', 'absent'];
 
-export function weeklySummary(db: DatabaseSync, date: string): WeeklySummary {
+export function weeklySummary(db: DatabaseSync, userId: number, date: string): WeeklySummary {
   if (!isValidDate(date)) throw new RangeError('date invalide (YYYY-MM-DD attendu)');
   const cur = weekBounds(date);
   const prev = { start: addDays(cur.start, -7), end: addDays(cur.start, -1) };
 
   const sessions = db
-    .prepare('SELECT id, workout_id, workout_name, local_date, started_at, finished_at, xp FROM sessions WHERE local_date BETWEEN ? AND ? ORDER BY local_date, finished_at')
-    .all(prev.start, cur.end) as unknown as SessionRow[];
+    .prepare('SELECT id, workout_id, workout_name, local_date, started_at, finished_at, xp FROM sessions WHERE user_id = ? AND local_date BETWEEN ? AND ? ORDER BY local_date, finished_at')
+    .all(userId, prev.start, cur.end) as unknown as SessionRow[];
   const sets = db
     .prepare(
       `SELECT ss.session_id, s.local_date, ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight
        FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
-       WHERE s.local_date BETWEEN ? AND ? ORDER BY s.local_date, s.finished_at, ss.id`,
+       WHERE s.user_id = ? AND s.local_date BETWEEN ? AND ? ORDER BY s.local_date, s.finished_at, ss.id`,
     )
-    .all(prev.start, cur.end) as unknown as SetRow[];
-  const planned = (db.prepare('SELECT COUNT(*) AS n FROM schedule WHERE workout_id IS NOT NULL').get() as { n: number }).n;
+    .all(userId, prev.start, cur.end) as unknown as SetRow[];
+  const planned = (db.prepare('SELECT COUNT(*) AS n FROM schedule WHERE user_id = ? AND workout_id IS NOT NULL').get(userId) as { n: number }).n;
   // the current name of the exercise wins over the one frozen in the set (a renamed exercise stays one line)
   const names = new Map((db.prepare('SELECT id, name FROM exercises').all() as { id: number; name: string }[]).map((e) => [e.id, e.name]));
 
@@ -262,8 +262,8 @@ export function weeklySummary(db: DatabaseSync, date: string): WeeklySummary {
   const records: WeekRecord[] = [];
   const before = db.prepare(
     `SELECT ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight
-     FROM session_sets ss JOIN sessions s ON s.id = ss.session_id WHERE s.local_date < ?`,
-  ).all(cur.start) as unknown as SetRow[];
+     FROM session_sets ss JOIN sessions s ON s.id = ss.session_id WHERE s.user_id = ? AND s.local_date < ?`,
+  ).all(userId, cur.start) as unknown as SetRow[];
   const history = new Map<string, BestSet[]>();
   for (const s of before) {
     const k = keyOf(s);

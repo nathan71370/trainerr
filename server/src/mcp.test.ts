@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db.ts';
 import { createApp } from './app.ts';
-import { parisDate } from './mcp.ts';
+import { createMcpServer, parisDate } from './mcp.ts';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 const TOKEN = 'jeton-de-test';
 
@@ -145,4 +147,26 @@ test('the current date is the one in Paris, not the UTC one of the server', () =
   assert.equal(parisDate(Date.parse('2026-12-07T23:00:00Z')), '2026-12-08');
   assert.equal(parisDate(Date.parse('2026-07-01T21:59:00Z')), '2026-07-01'); // summer time: UTC+2
   assert.equal(parisDate(Date.parse('2026-07-01T22:00:00Z')), '2026-07-02');
+});
+
+test('MCP reads only the member it is built for', async () => {
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 's2', 'Deux', 0, 0)").run();
+  db.prepare("INSERT INTO sessions (user_id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (1, NULL, 'Mine', '2026-12-07', 0, 1000, 10)").run();
+  db.prepare("INSERT INTO sessions (user_id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (2, NULL, 'Theirs', '2026-12-07', 0, 1000, 10)").run();
+  db.prepare("INSERT INTO workouts (user_id, name, subtitle, warmup, position, created_at) VALUES (2, 'Seance deux', '', '', 0, 0)").run();
+  const call = async (userId: number, name: string) => {
+    const server = createMcpServer(db, userId);
+    const client = new Client({ name: 'test', version: '1' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const res = (await client.callTool({ name, arguments: {} })) as { content: { text: string }[] };
+    await client.close();
+    return JSON.parse(res.content[0].text);
+  };
+  assert.deepEqual((await call(2, 'get_recent_sessions')).map((s: { workoutName: string }) => s.workoutName), ['Theirs']);
+  assert.deepEqual((await call(1, 'get_recent_sessions')).map((s: { workoutName: string }) => s.workoutName), ['Mine']);
+  const program = await call(2, 'get_program');
+  assert.deepEqual(program.workouts.map((w: { name: string }) => w.name), ['Seance deux']);
+  assert.ok(!(await call(1, 'get_program')).workouts.some((w: { name: string }) => w.name === 'Seance deux'));
 });

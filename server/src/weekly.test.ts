@@ -47,7 +47,7 @@ test('best set: weight first, then repetitions, then duration', () => {
 
 test('a week without a session gives an empty review, with the sessions planned in the schedule', () => {
   const db = openDb(':memory:');
-  const b = weeklySummary(db, '2026-12-09');
+  const b = weeklySummary(db, 1, '2026-12-09');
   assert.equal(b.date, '2026-12-09');
   assert.deepEqual([b.week.start, b.week.end, b.previous.start, b.previous.end], ['2026-12-07', '2026-12-13', '2026-11-30', '2026-12-06']);
   assert.equal(b.week.sessionsDone, 0);
@@ -56,7 +56,7 @@ test('a week without a session gives an empty review, with the sessions planned 
   assert.deepEqual(b.delta.volumeKg, { abs: 0, pct: null });
   assert.deepEqual(b.exercises, []);
   assert.deepEqual(b.records, []);
-  assert.throws(() => weeklySummary(db, '2026-13-40'), RangeError);
+  assert.throws(() => weeklySummary(db, 1, '2026-13-40'), RangeError);
 });
 
 test('full review: totals, deltas, trends per exercise and records', () => {
@@ -98,7 +98,7 @@ test('full review: totals, deltas, trends per exercise and records', () => {
   // following week: must not count
   addSession(db, 'Séance A', '2026-12-14', [{ ex: 'Tractions', reps: 9 }]);
 
-  const b = weeklySummary(db, '2026-12-10');
+  const b = weeklySummary(db, 1, '2026-12-10');
 
   assert.equal(b.week.sessionsDone, 2);
   assert.deepEqual(b.week.sessions.map((s) => [s.workoutName, s.date, s.durationSeconds, s.xp, s.setsDone]), [
@@ -164,7 +164,7 @@ test('a deleted exercise stays in the review under its name, a renamed exercise 
   addSession(db, 'Séance B', '2026-12-07', [{ ex: 'Dips', reps: 9 }, { ex: 'Développé incliné', reps: 10, weight: 14 }]);
   db.prepare("UPDATE exercises SET name = 'Dips lestés' WHERE name = 'Dips'").run();
   db.prepare("DELETE FROM exercises WHERE name = 'Développé incliné'").run();
-  const b = weeklySummary(db, '2026-12-07');
+  const b = weeklySummary(db, 1, '2026-12-07');
   assert.deepEqual(b.exercises.map((e) => [e.name, e.exerciseId === null, e.tendance]), [
     ['Dips lestés', false, 'progression'],
     ['Développé incliné', true, 'progression'],
@@ -177,7 +177,31 @@ test('the review changes nothing in the database', () => {
   const before = (db.prepare('PRAGMA data_version').get() as { data_version: number }).data_version;
   const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
   const n = changes();
-  weeklySummary(db, '2026-12-07');
+  weeklySummary(db, 1, '2026-12-07');
   assert.equal(changes(), n);
   assert.equal((db.prepare('PRAGMA data_version').get() as { data_version: number }).data_version, before);
+});
+
+/** A second member with one session of 5 sets, the given day. */
+function addOtherMember(db: Db, date: string): void {
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 's2', 'Deux', 0, 0)").run();
+  const start = Date.parse(`${date}T18:00:00Z`);
+  const id = Number(
+    db.prepare('INSERT INTO sessions (user_id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (2, NULL, ?, ?, ?, ?, 100)')
+      .run('Autre', date, start, start + 60_000).lastInsertRowid,
+  );
+  const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight) VALUES (?, NULL, ?, ?, 10, NULL, 20)');
+  for (let i = 0; i < 5; i++) ins.run(id, 'Autre exo', i);
+}
+
+test('the weekly review only counts the member\'s own sessions', () => {
+  const db = openDb(':memory:');
+  addSession(db, 'Séance A', '2026-12-08', [{ ex: 'Tractions', reps: 5 }, { ex: 'Tractions', reps: 5 }]);
+  const before = weeklySummary(db, 1, '2026-12-09');
+  addOtherMember(db, '2026-12-08');
+  assert.deepEqual(weeklySummary(db, 1, '2026-12-09'), before);
+  const two = weeklySummary(db, 2, '2026-12-09');
+  assert.equal(two.week.sessionsDone, 1);
+  assert.equal(two.week.totals.sets, 5);
+  assert.equal(two.week.sessionsPlanned, 0);
 });

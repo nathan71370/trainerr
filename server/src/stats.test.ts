@@ -44,7 +44,7 @@ test('buckets: calendar weeks or months, clipped to the period', () => {
 
 test('an empty period gives zeros everywhere and no exercise', () => {
   const db = openDb(':memory:');
-  const s = statsSummary(db, { from: '2026-11-16', to: '2026-12-12', date: '2026-12-12' });
+  const s = statsSummary(db, 1, { from: '2026-11-16', to: '2026-12-12', date: '2026-12-12' });
   assert.deepEqual([s.from, s.to, s.days, s.all, s.granularity], ['2026-11-16', '2026-12-12', 27, false, 'week']);
   assert.deepEqual(s.totals, ZERO);
   assert.deepEqual(s.previous, { from: '2026-10-20', to: '2026-11-15', totals: ZERO });
@@ -55,12 +55,12 @@ test('an empty period gives zeros everywhere and no exercise', () => {
   assert.deepEqual(s.exercises, []);
 
   // everything, with nothing recorded: a one-day period, no comparison
-  const all = statsSummary(db, { to: '2026-12-12' });
+  const all = statsSummary(db, 1, { to: '2026-12-12' });
   assert.deepEqual([all.from, all.to, all.days, all.all, all.previous, all.delta], ['2026-12-12', '2026-12-12', 1, true, null, null]);
 
-  assert.throws(() => statsSummary(db, { from: '2026-12-13', to: '2026-12-12' }), RangeError);
-  assert.throws(() => statsSummary(db, { from: '2026-02-30', to: '2026-12-12' }), RangeError);
-  assert.throws(() => statsSummary(db, { to: 'today' }), RangeError);
+  assert.throws(() => statsSummary(db, 1, { from: '2026-12-13', to: '2026-12-12' }), RangeError);
+  assert.throws(() => statsSummary(db, 1, { from: '2026-02-30', to: '2026-12-12' }), RangeError);
+  assert.throws(() => statsSummary(db, 1, { to: 'today' }), RangeError);
 });
 
 test('a full period: totals, comparison, buckets, split by workout and progression per exercise', () => {
@@ -97,7 +97,7 @@ test('a full period: totals, comparison, buckets, split by workout and progressi
   // after the period: ignored
   addSession(db, 'Séance A', '2026-12-14', [{ ex: 'Tractions', reps: 9 }]);
 
-  const s = statsSummary(db, { from: '2026-11-16', to: '2026-12-13', date: '2026-12-13' });
+  const s = statsSummary(db, 1, { from: '2026-11-16', to: '2026-12-13', date: '2026-12-13' });
 
   assert.deepEqual([s.days, s.granularity], [28, 'week']);
   // volume = 12×8 + 10×8 + 8×10 + 9×10 + 8×10
@@ -164,7 +164,7 @@ test('everything starts at the first session and goes by month once the history 
   addSession(db, 'Séance A', '2026-12-09', [{ ex: 'Tractions', reps: 7 }]);
   addSession(db, 'Séance A', '2026-12-20', [{ ex: 'Tractions', reps: 9 }]); // after `to`
 
-  const s = statsSummary(db, { to: '2026-12-12', date: '2026-12-12' });
+  const s = statsSummary(db, 1, { to: '2026-12-12', date: '2026-12-12' });
   assert.deepEqual([s.from, s.to, s.all, s.granularity, s.previous, s.delta], ['2026-06-10', '2026-12-12', true, 'month', null, null]);
   assert.equal(s.totals.sessions, 3);
   assert.deepEqual(s.buckets.map((b) => [b.start, b.end, b.partial, b.sessions]), [
@@ -181,9 +181,9 @@ test('everything starts at the first session and goes by month once the history 
 
   // the current streak ignores the period and forgives a week that has not started yet
   addSession(db, 'Séance A', '2026-12-02', [{ ex: 'Tractions', reps: 7 }]);
-  assert.equal(statsSummary(db, { from: '2026-12-14', to: '2026-12-14', date: '2026-12-14' }).regularity.currentStreak, 2);
-  assert.equal(statsSummary(db, { from: '2026-12-21', to: '2026-12-21', date: '2026-12-21' }).regularity.currentStreak, 3, 'Sunday 20 December closes a third week');
-  assert.equal(statsSummary(db, { from: '2026-12-28', to: '2026-12-28', date: '2026-12-28' }).regularity.currentStreak, 0, 'a whole week missed');
+  assert.equal(statsSummary(db, 1, { from: '2026-12-14', to: '2026-12-14', date: '2026-12-14' }).regularity.currentStreak, 2);
+  assert.equal(statsSummary(db, 1, { from: '2026-12-21', to: '2026-12-21', date: '2026-12-21' }).regularity.currentStreak, 3, 'Sunday 20 December closes a third week');
+  assert.equal(statsSummary(db, 1, { from: '2026-12-28', to: '2026-12-28', date: '2026-12-28' }).regularity.currentStreak, 0, 'a whole week missed');
 });
 
 test('a deleted exercise or workout keeps its line under its name, a renamed one stays one line', () => {
@@ -195,7 +195,7 @@ test('a deleted exercise or workout keeps its line under its name, a renamed one
   db.prepare("DELETE FROM exercises WHERE name = 'Développé incliné'").run();
   db.prepare("UPDATE workouts SET name = 'Poussée' WHERE name = 'Séance B'").run();
   db.prepare("DELETE FROM workouts WHERE name = 'Séance C'").run();
-  const s = statsSummary(db, { from: '2026-11-30', to: '2026-12-13' });
+  const s = statsSummary(db, 1, { from: '2026-11-30', to: '2026-12-13' });
   assert.deepEqual(s.exercises.map((e) => [e.name, e.exerciseId === null, e.points.length]), [
     ['Dips lestés', false, 2],
     ['Développé incliné', true, 2],
@@ -212,7 +212,33 @@ test('the stats change nothing in the database', () => {
   addSession(db, 'Séance A', '2026-12-07', [{ ex: 'Tractions', reps: 4 }]);
   const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
   const n = changes();
-  statsSummary(db, { to: '2026-12-07' });
-  statsSummary(db, { from: '2026-11-01', to: '2026-12-07' });
+  statsSummary(db, 1, { to: '2026-12-07' });
+  statsSummary(db, 1, { from: '2026-11-01', to: '2026-12-07' });
   assert.equal(changes(), n);
+});
+
+/** A second member with one session of 5 sets, the given day. */
+function addOtherMember(db: Db, date: string): void {
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 's2', 'Deux', 0, 0)").run();
+  const start = Date.parse(`${date}T18:00:00Z`);
+  const id = Number(
+    db.prepare('INSERT INTO sessions (user_id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (2, NULL, ?, ?, ?, ?, 100)')
+      .run('Autre', date, start, start + 60_000).lastInsertRowid,
+  );
+  const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight) VALUES (?, NULL, ?, ?, 10, NULL, 20)');
+  for (let i = 0; i < 5; i++) ins.run(id, 'Autre exo', i);
+}
+
+test('stats only count the member\'s own sessions', () => {
+  const db = openDb(':memory:');
+  addSession(db, 'Séance A', '2026-12-08', [{ ex: 'Tractions', reps: 5 }, { ex: 'Tractions', reps: 5 }]);
+  const opts = { from: '2026-12-07', to: '2026-12-13', date: '2026-12-13' };
+  const before = statsSummary(db, 1, opts);
+  addOtherMember(db, '2026-12-08');
+  assert.deepEqual(statsSummary(db, 1, opts), before);
+  const two = statsSummary(db, 2, opts);
+  assert.equal(two.totals.sessions, 1);
+  assert.equal(two.totals.sets, 5);
+  assert.equal(two.regularity.plannedPerWeek, 0);
+  assert.equal(statsSummary(db, 2, { to: '2026-12-13' }).totals.sessions, 1);
 });

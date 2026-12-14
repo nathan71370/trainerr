@@ -166,14 +166,14 @@ const TOTAL_KEYS: (keyof StatsTotals)[] = ['sessions', 'sets', 'reps', 'seconds'
  * recorded session ("everything") and there is no previous period. `date` is today on the user's device:
  * the server runs in UTC and only uses it for the current streak.
  */
-export function statsSummary(db: DatabaseSync, opts: { from?: string | null; to: string; date?: string }): StatsSummary {
+export function statsSummary(db: DatabaseSync, userId: number, opts: { from?: string | null; to: string; date?: string }): StatsSummary {
   const { to } = opts;
   const date = opts.date ?? to;
   if (!isValidDate(to) || !isValidDate(date)) throw new RangeError('invalid date (YYYY-MM-DD expected)');
   const all = opts.from == null;
   let from: string;
   if (opts.from == null) {
-    const first = (db.prepare('SELECT MIN(local_date) AS d FROM sessions WHERE local_date <= ?').get(to) as { d: string | null }).d;
+    const first = (db.prepare('SELECT MIN(local_date) AS d FROM sessions WHERE user_id = ? AND local_date <= ?').get(userId, to) as { d: string | null }).d;
     from = first ?? to;
   } else {
     from = opts.from;
@@ -185,15 +185,15 @@ export function statsSummary(db: DatabaseSync, opts: { from?: string | null; to:
   const lower = prev?.from ?? from;
 
   const sessions = db
-    .prepare('SELECT id, workout_id, workout_name, local_date, started_at, finished_at, xp FROM sessions WHERE local_date BETWEEN ? AND ? ORDER BY local_date, finished_at')
-    .all(lower, to) as unknown as SessionRow[];
+    .prepare('SELECT id, workout_id, workout_name, local_date, started_at, finished_at, xp FROM sessions WHERE user_id = ? AND local_date BETWEEN ? AND ? ORDER BY local_date, finished_at')
+    .all(userId, lower, to) as unknown as SessionRow[];
   const sets = db
     .prepare(
       `SELECT ss.session_id, s.local_date, ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight
        FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
-       WHERE s.local_date BETWEEN ? AND ? ORDER BY s.local_date, s.finished_at, ss.id`,
+       WHERE s.user_id = ? AND s.local_date BETWEEN ? AND ? ORDER BY s.local_date, s.finished_at, ss.id`,
     )
-    .all(lower, to) as unknown as SetRow[];
+    .all(userId, lower, to) as unknown as SetRow[];
   const curSessions = sessions.filter((s) => s.local_date >= from);
   const curSets = sets.filter((s) => s.local_date >= from);
   const prevSets = sets.filter((s) => s.local_date < from);
@@ -221,7 +221,7 @@ export function statsSummary(db: DatabaseSync, opts: { from?: string | null; to:
     if (streak > longestStreak) longestStreak = streak;
   }
   const activeWeekStarts = new Set(
-    (db.prepare('SELECT DISTINCT local_date AS d FROM sessions WHERE local_date <= ?').all(date) as { d: string }[]).map((r) => weekBounds(r.d).start),
+    (db.prepare('SELECT DISTINCT local_date AS d FROM sessions WHERE user_id = ? AND local_date <= ?').all(userId, date) as { d: string }[]).map((r) => weekBounds(r.d).start),
   );
   let week = weekBounds(date).start;
   if (!activeWeekStarts.has(week)) week = addDays(week, -7);
@@ -230,10 +230,10 @@ export function statsSummary(db: DatabaseSync, opts: { from?: string | null; to:
     currentStreak++;
     week = addDays(week, -7);
   }
-  const plannedPerWeek = (db.prepare('SELECT COUNT(*) AS n FROM schedule WHERE workout_id IS NOT NULL').get() as { n: number }).n;
+  const plannedPerWeek = (db.prepare('SELECT COUNT(*) AS n FROM schedule WHERE user_id = ? AND workout_id IS NOT NULL').get(userId) as { n: number }).n;
 
   // ---- split by workout ----
-  const workoutRows = db.prepare('SELECT id, name, position FROM workouts').all() as { id: number; name: string; position: number }[];
+  const workoutRows = db.prepare('SELECT id, name, position FROM workouts WHERE user_id = ?').all(userId) as { id: number; name: string; position: number }[];
   const workoutInfo = new Map(workoutRows.map((w) => [w.id, w]));
   const setsBySession = new Map<number, SetRow[]>();
   for (const s of curSets) {
