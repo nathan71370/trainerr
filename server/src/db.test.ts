@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { getSetting, getUserSetting, openDb, setUserSetting } from './db.ts';
+import { SEED_EXERCISES } from './seed.ts';
 
 /** Schema of the last release before accounts. */
 const PRE_ACCOUNTS_SCHEMA = `
@@ -40,13 +41,16 @@ function legacyDb(): DatabaseSync {
   const db = new DatabaseSync(':memory:');
   db.exec(PRE_ACCOUNTS_SCHEMA);
   db.exec(`
-    INSERT INTO exercises (id, name, builtin, created_at) VALUES (1, 'Mine', 0, 1), (2, 'Tractions', 1, 1);
+    INSERT INTO exercises (id, name, builtin, created_at) VALUES (1, 'Mine', 0, 1);
     INSERT INTO workouts (id, name, created_at) VALUES (1, 'Séance A', 1);
     INSERT INTO schedule (weekday, workout_id) VALUES (0, 1);
     INSERT INTO sessions (id, workout_id, workout_name, local_date, started_at, finished_at, xp, garmin_activity_id, garmin_sets_ok) VALUES (1, 1, 'Séance A', '2026-11-06', 1, 2, 10, '987654321', 1);
     INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps) VALUES (1, 1, 'Mine', 0, 8);
     INSERT INTO settings (key, value) VALUES ('restSeconds', '120'), ('garminEmail', 'x'), ('garmin:name', 'Alex'), ('seeded', '1');
   `);
+  // an unedited built-in (same text as the seed): it stays a shared catalogue exercise
+  const pull = SEED_EXERCISES[0];
+  db.prepare('INSERT INTO exercises (id, name, muscles, notes, anim, builtin, created_at) VALUES (2, ?, ?, ?, ?, 1, 1)').run(pull.name, pull.muscles, pull.notes, pull.anim);
   return db;
 }
 

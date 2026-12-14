@@ -11,8 +11,8 @@ export interface GarminExercise {
   name: string | null;
 }
 
-/** One figure = one movement: it is what designates the Garmin exercise. */
-const BY_ANIM: Record<string, [string, string]> = {
+/** One figure = one movement: it is what designates the Garmin exercise. Also the list of pairs the catalogue may use. */
+export const BY_ANIM: Record<string, [string, string]> = {
   pullup: ['PULL_UP', 'PULL_UP'],
   chinup: ['PULL_UP', 'CHIN_UP'],
   'negative-pullup': ['PULL_UP', 'PULL_UP'],

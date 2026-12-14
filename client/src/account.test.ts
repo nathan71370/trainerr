@@ -58,7 +58,7 @@ const boot: Bootstrap = {
   authMode: 'oidc',
   me: { id: 2, name: 'Membre', isAdmin: false },
   settings: { restSeconds: 90 },
-  exercises: [{ id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true }],
+  exercises: [{ id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [] }],
   workouts: [workout],
   schedule: [null, null, null, null, null, null, null],
   today: { date: '2026-12-14', weekday: 0, workoutId: null, sessionId: null },

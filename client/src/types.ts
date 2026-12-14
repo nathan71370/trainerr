@@ -1,5 +1,11 @@
 export type Mode = 'reps' | 'time';
 
+/** Same lists as server/src/catalog/types.ts (library.test.ts checks they match). */
+export const MUSCLE_GROUPS = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'forearms', 'quadriceps', 'hamstrings', 'glutes', 'calves', 'core', 'full-body'] as const;
+export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
+export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press'] as const;
+export type Equipment = (typeof EQUIPMENT)[number];
+
 export interface Exercise {
   id: number;
   name: string;
@@ -13,6 +19,10 @@ export interface Exercise {
   /** slug of an animated figure of the catalogue (client/src/anim) */
   anim: string | null;
   builtin: boolean;
+  /** catalogue exercises only; a member's own exercise has null, null and [] */
+  slug: string | null;
+  group: MuscleGroup | null;
+  equipment: Equipment[];
 }
 
 export interface WorkoutItem {

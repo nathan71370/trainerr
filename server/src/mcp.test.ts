@@ -120,7 +120,7 @@ test('the tools read the real data: review, sessions, program, history of an exe
   ]);
   assert.equal(prog.workouts.length, 3);
   assert.deepEqual(prog.workouts[0].items[0], { exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null });
-  assert.equal(prog.exercises.length, 23);
+  assert.equal(prog.exercises.length, 24);
   assert.equal(prog.restSeconds, 90);
 
   const byName = (await call('get_exercise_history', { exerciseName: 'curl haltères' })).data;

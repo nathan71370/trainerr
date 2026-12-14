@@ -53,6 +53,10 @@ function exerciseJson(r: ExerciseRow) {
     media: r.media,
     anim: r.anim,
     builtin: r.builtin === 1,
+    // catalogue fields; a member's own exercise has none
+    slug: r.slug,
+    group: r.muscle_group,
+    equipment: r.equipment ? (JSON.parse(r.equipment) as string[]) : [],
   };
 }
 

@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { SEED_EXERCISES, SEED_SCHEDULE, SEED_WORKOUTS, DEFAULT_REST_SECONDS } from './seed.ts';
+import { migrateBuiltinsToCatalog, syncCatalog } from './catalog/sync.ts';
 import { runDataMigrations } from './migrations.ts';
 import { LOCAL_USER_ID } from './users.ts';
 
@@ -19,6 +20,13 @@ export interface ExerciseRow {
   anim: string | null;
   builtin: number;
   user_id: number | null;
+  /** catalogue exercises only (built-ins): their stable key in code */
+  slug: string | null;
+  muscle_group: string | null;
+  /** JSON array of equipment tags */
+  equipment: string | null;
+  garmin_category: string | null;
+  garmin_name: string | null;
 }
 
 export interface WorkoutItemRow {
@@ -70,7 +78,12 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       anim TEXT,
       builtin INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
-      user_id INTEGER REFERENCES users(id)
+      user_id INTEGER REFERENCES users(id),
+      slug TEXT,
+      muscle_group TEXT,
+      equipment TEXT,
+      garmin_category TEXT,
+      garmin_name TEXT
     );
     CREATE TABLE IF NOT EXISTS workouts (
       id INTEGER PRIMARY KEY,
@@ -140,6 +153,9 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
     CREATE INDEX IF NOT EXISTS session_sets_by_exercise ON session_sets (exercise_id, session_id);
   `);
   migrate(db);
+  // the built-in exercises come from the catalogue in code: slugs for the existing rows once, then the sync
+  migrateBuiltinsToCatalog(db);
+  syncCatalog(db);
   const fresh = seedIfEmpty(db);
   runDataMigrations(db, { fresh });
   return db;
@@ -177,6 +193,11 @@ function migrateSchema(db: DatabaseSync): void {
   db.prepare("INSERT OR IGNORE INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (?, NULL, 'Membre', 0, ?)").run(LOCAL_USER_ID, Date.now());
   if (!cols.includes('user_id')) db.exec('ALTER TABLE exercises ADD COLUMN user_id INTEGER REFERENCES users(id)');
   db.prepare('UPDATE exercises SET user_id = ? WHERE builtin = 0 AND user_id IS NULL').run(LOCAL_USER_ID);
+  // Catalogue: the built-ins are keyed by a slug, with a muscle group, equipment tags and their Garmin exercise.
+  for (const col of ['slug', 'muscle_group', 'equipment', 'garmin_category', 'garmin_name']) {
+    if (!cols.includes(col)) db.exec(`ALTER TABLE exercises ADD COLUMN ${col} TEXT`);
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS exercises_by_slug ON exercises (slug) WHERE slug IS NOT NULL');
   // SQLite refuses ADD COLUMN ... REFERENCES with a non-NULL default: migrated databases get the column without the foreign key (member 1 always exists).
   if (!wcols.includes('user_id')) db.exec('ALTER TABLE workouts ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1');
   if (!scols.includes('user_id')) db.exec('ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1');
@@ -203,7 +224,7 @@ function migrateSchema(db: DatabaseSync): void {
   db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");
 }
 
-/** First start: exercises, workouts A/B and the weekly schedule. Returns true if the seeding took place. */
+/** First start: workouts A/B/C on the catalogue exercises (synced before) and the weekly schedule. Returns true if the seeding took place. */
 function seedIfEmpty(db: DatabaseSync): boolean {
   const seeded = db.prepare("SELECT value FROM settings WHERE key = 'seeded'").get() as { value: string } | undefined;
   if (seeded) return false;
@@ -211,13 +232,13 @@ function seedIfEmpty(db: DatabaseSync): boolean {
   const tx = db.prepare('BEGIN');
   tx.run();
   try {
-    const insEx = db.prepare(
-      'INSERT INTO exercises (name, muscles, mode, weighted, unilateral, notes, media, anim, builtin, created_at) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 1, ?)',
-    );
+    const byName = db.prepare('SELECT id FROM exercises WHERE builtin = 1 AND slug IS NOT NULL AND name = ? ORDER BY id LIMIT 1');
     const ids = new Map<string, number>();
-    for (const e of SEED_EXERCISES) {
-      const r = insEx.run(e.name, e.muscles, e.mode, e.weighted ? 1 : 0, e.unilateral ? 1 : 0, e.notes, e.anim, now);
-      ids.set(e.name, Number(r.lastInsertRowid));
+    for (const w of SEED_WORKOUTS) {
+      for (const it of w.items) {
+        const found = byName.get(it.exercise) as { id: number } | undefined;
+        if (found) ids.set(it.exercise, found.id);
+      }
     }
     const insW = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at) VALUES (?, ?, ?, ?, ?)');
     const insI = db.prepare(

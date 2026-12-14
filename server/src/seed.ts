@@ -13,6 +13,10 @@ export interface SeedExercise {
   anim: string;
 }
 
+/**
+ * Frozen reference of the built-in texts from before the catalogue (catalog/entries/legacy.ts
+ * now holds them): used to recognise unedited rows and by the older data migrations. Do not edit.
+ */
 export const SEED_EXERCISES: SeedExercise[] = [
   { name: 'Tractions', anim: 'pullup', muscles: 'Dos, biceps', mode: 'reps', weighted: false, unilateral: false,
     notes: 'Prise pronation, mains un peu plus larges que les épaules. Monte le menton au-dessus de la barre, redescends bras tendus sans te balancer. Arrête chaque série avec 1 ou 2 répétitions en réserve, jamais à l’échec : c’est ce qui fait progresser. Si une répétition ne passe plus, finis la série en négatives.' },

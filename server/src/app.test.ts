@@ -26,9 +26,10 @@ test('the empty database is seeded with the exercises, workouts A/B/C and the sc
   const { json, cleanup } = setup();
   const { status, body } = await json('/api/bootstrap?date=2026-11-06');
   assert.equal(status, 200);
-  assert.equal(body.exercises.length, 23);
+  assert.equal(body.exercises.length, 24);
   assert.deepEqual(body.exercises.map((e: { anim: string | null }) => e.anim), ['pullup', 'chinup', 'chest-row', 'reverse-fly', 'incline-curl', 'leg-raise', 'dip', 'incline-press', 'shoulder-press', 'lateral-raise', 'plank', 'inverted-row', 'standing-curl', 'negative-pullup', 'ab-wheel',
-    'hammer-curl', 'triceps-extension', 'deficit-pushup', 'long-plank', 'bulgarian-split-squat', 'rdl', 'goblet-squat', 'calf-raise']);
+    'hammer-curl', 'triceps-extension', 'deficit-pushup', 'long-plank', 'bulgarian-split-squat', 'rdl', 'goblet-squat', 'calf-raise', 'row']);
+  assert.deepEqual({ slug: body.exercises[0].slug, group: body.exercises[0].group, equipment: body.exercises[0].equipment }, { slug: 'pullup', group: 'back', equipment: ['pull-up-bar'] });
   assert.deepEqual(body.workouts.map((w: { name: string }) => w.name), ['Séance A', 'Séance B', 'Séance C']);
   const a = body.workouts[0];
   assert.deepEqual(a.items.map((i: { exerciseId: number }) => i.exerciseId).length, 7);
@@ -60,8 +61,15 @@ const NEW_ROW_NAME = 'Rowing buste appuyé sur banc incliné';
 const REINFORCED_NEW = ['Curl marteau', 'Extension triceps au-dessus de la tête', 'Pompes sur poignées', 'Gainage long levier', 'Fente bulgare', 'Soulevé de terre jambes tendues', 'Squat goblet', 'Mollets sur une marche'];
 const idOf = (db: ReturnType<typeof openDb>, name: string) => (db.prepare('SELECT id FROM exercises WHERE name = ?').get(name) as { id: number }).id;
 
+/** Puts a fresh database back in the state before the catalogue: no slug, no catalogue fields, the slug migration still to run. */
+function rewindBeforeCatalogue(db: ReturnType<typeof openDb>) {
+  db.prepare('UPDATE exercises SET slug = NULL, muscle_group = NULL, equipment = NULL, garmin_category = NULL, garmin_name = NULL').run();
+  db.prepare("DELETE FROM settings WHERE key = 'migrated:catalogue-slugs'").run();
+}
+
 /** Puts a fresh database back in the state before the 2026-11-29 reinforcement (workouts A/B of 6 and 5 exercises, no legs). */
 function rewindBeforeReinforced(db: ReturnType<typeof openDb>) {
+  rewindBeforeCatalogue(db);
   db.prepare('UPDATE workout_items SET exercise_id = ?, target_min = 45, target_max = 60 WHERE exercise_id = ?').run(idOf(db, 'Gainage'), idOf(db, 'Gainage long levier'));
   db.prepare("DELETE FROM workouts WHERE name = 'Séance C'").run(); // its exercises go by cascade, its days become rest days again
   for (const name of REINFORCED_NEW) db.prepare('DELETE FROM exercises WHERE name = ?').run(name);
@@ -77,6 +85,7 @@ function rewindBeforeReinforced(db: ReturnType<typeof openDb>) {
 /** Puts a fresh database back in the state of the first release (one-arm row, leg raises to the max). */
 function rewindToFirstRelease(db: ReturnType<typeof openDb>) {
   rewindBeforeReinforced(db);
+  db.prepare('DELETE FROM exercises WHERE name = ?').run(LEGACY_ROW_NAME); // the first release only had the row renamed below
   const row = db.prepare('SELECT id FROM exercises WHERE name = ?').get(NEW_ROW_NAME) as { id: number };
   db.prepare("UPDATE exercises SET name = ?, anim = 'row', unilateral = 1 WHERE id = ?").run(LEGACY_ROW_NAME, row.id);
   const legs = db.prepare("SELECT id FROM exercises WHERE name = 'Relevés de jambes'").get() as { id: number };
@@ -112,7 +121,8 @@ test('the seeded workout A needs no bench: inverted row, standing curl, ab wheel
   assert.deepEqual({ ...a[4] }, { name: 'Curl haltères debout', anim: 'standing-curl', sets: 3, target_min: 8, target_max: 12 });
   assert.deepEqual({ ...a[6] }, { name: 'Roue abdominale', anim: 'ab-wheel', sets: 3, target_min: 6, target_max: 10 });
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM exercises WHERE name = 'Relevés de jambes' AND builtin = 1").get()!.n, 1, 'les relevés restent dans la bibliothèque');
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM exercises WHERE name = ?').get(LEGACY_ROW_NAME)!.n, 0);
+  // the one-arm row is a catalogue exercise, in no workout
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE e.name = ?').get(LEGACY_ROW_NAME)!.n, 0);
 });
 
 test('a database of the first release is migrated: row replaced in the workout, wheel instead of leg raises, history intact', () => {
@@ -225,7 +235,7 @@ test('a database from before the reinforcement gets triceps, push-ups, hammer cu
   assert.deepEqual(spec(itemsOf(db, 'Séance A')), A_REINFORCED);
   assert.deepEqual(spec(itemsOf(db, 'Séance B')), B_REINFORCED);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM workouts WHERE name = 'Séance C'").get()!.n, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM exercises').get()!.n, 23);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM exercises').get()!.n, 24);
 });
 
 test('the reinforcement respects personal settings: sets, ranges, notes, days already taken', () => {
@@ -235,7 +245,8 @@ test('the reinforcement respects personal settings: sets, ranges, notes, days al
   db.prepare('UPDATE workout_items SET sets = 5 WHERE exercise_id = ?').run(idOf(db, 'Rowing inversé'));
   db.prepare('UPDATE workout_items SET target_min = 60, target_max = 90 WHERE exercise_id = ?').run(idOf(db, 'Gainage'));
   db.prepare('DELETE FROM workout_items WHERE exercise_id = ?').run(idOf(db, 'Curl haltères debout')); // curl removed by hand
-  db.prepare("UPDATE exercises SET notes = 'Mes élévations' WHERE name = 'Élévations latérales'").run();
+  const raiseId = idOf(db, 'Élévations latérales');
+  db.prepare("UPDATE exercises SET notes = 'Mes élévations' WHERE id = ?").run(raiseId);
   db.prepare('UPDATE schedule SET workout_id = ? WHERE weekday = 2').run(aId); // Wednesday already taken by a workout A
 
   openDb(db);
@@ -245,8 +256,10 @@ test('the reinforcement respects personal settings: sets, ranges, notes, days al
   assert.equal(a.some((x) => x.startsWith('Curl marteau')), false, 'sans le curl dans la séance, pas de curl marteau imposé');
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM exercises WHERE name = 'Curl marteau' AND builtin = 1").get()!.n, 1, 'il entre quand même dans la bibliothèque');
   const b = spec(itemsOf(db, 'Séance B'));
-  assert.deepEqual(b.slice(3), ['Élévations latérales 4×12-20', 'Extension triceps au-dessus de la tête 3×10-15', 'Pompes sur poignées 2×max', 'Gainage 3×60-90']);
-  assert.equal((db.prepare("SELECT notes FROM exercises WHERE name = 'Élévations latérales'").get() as { notes: string }).notes, 'Mes élévations');
+  // the edited raise became the member's own exercise before the reinforcement ran (catalogue
+  // migration first), so it is no longer the built-in anchor: nothing is inserted after it
+  assert.deepEqual(b.slice(3), ['Élévations latérales 4×12-20', 'Gainage 3×60-90']);
+  assert.deepEqual({ ...db.prepare('SELECT notes, builtin, user_id FROM exercises WHERE id = ?').get(raiseId) }, { notes: 'Mes élévations', builtin: 0, user_id: 1 });
   assert.deepEqual(weekOf(db), ['Séance A', 'Séance B', 'Séance A', 'Séance A', 'Séance B', 'Séance C', null]);
 });
 
@@ -266,7 +279,7 @@ test('the seeding runs only once', async () => {
   await json('/api/bootstrap?date=2026-11-06');
   createApp({ db, mediaDir: tmpdir() });
   const { body } = await json('/api/bootstrap?date=2026-11-06');
-  assert.equal(body.exercises.length, 23);
+  assert.equal(body.exercises.length, 24);
   assert.equal(body.workouts.length, 3);
   cleanup();
 });
@@ -751,7 +764,7 @@ test('the admin sees the existing programme, a newcomer starts empty', async () 
   assert.equal(bob.workouts.length, 0);
   assert.deepEqual(bob.schedule, [null, null, null, null, null, null, null]);
   assert.equal(bob.today.workoutId, null);
-  assert.equal(bob.exercises.length, 23, 'the built-in exercises are everyone’s');
+  assert.equal(bob.exercises.length, 24, 'the built-in exercises are everyone’s');
   assert.deepEqual(bob.recentSessions, []);
   assert.equal(bob.settings.restSeconds, 90);
   assert.deepEqual(bob.profile, { totalXp: 0, level: 1, levelXp: 0, levelNeeded: 100, sessions: 0 });

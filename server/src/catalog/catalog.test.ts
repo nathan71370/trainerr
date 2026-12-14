@@ -1,0 +1,63 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CATALOG, validateCatalog } from './index.ts';
+import { LEGACY_ENTRIES } from './entries/legacy.ts';
+import type { CatalogEntry } from './types.ts';
+import { SEED_EXERCISES } from '../seed.ts';
+import { BY_ANIM } from '../garmin.ts';
+
+const NOTES = 'Une consigne assez longue pour passer la validation du catalogue sans problème.';
+const entry = (over: Partial<CatalogEntry> = {}): CatalogEntry => ({
+  slug: 'test-entry',
+  name: 'Exercice de test',
+  group: 'back',
+  muscles: 'Dos',
+  equipment: ['bodyweight'],
+  mode: 'reps',
+  weighted: false,
+  unilateral: false,
+  notes: NOTES,
+  anim: 'pullup',
+  garmin: ['PULL_UP', 'PULL_UP'],
+  ...over,
+});
+const problemsOf = (entries: CatalogEntry[]) => validateCatalog(entries);
+const hasProblem = (entries: CatalogEntry[], re: RegExp) => assert.ok(problemsOf(entries).some((p) => re.test(p)), `${re} not in ${JSON.stringify(problemsOf(entries))}`);
+
+test('the catalogue is valid', () => {
+  assert.deepEqual(validateCatalog(CATALOG), []);
+  assert.deepEqual(problemsOf([entry()]), [], 'the test entry itself is valid');
+});
+
+test('validateCatalog reports each kind of problem', () => {
+  hasProblem([entry(), entry({ name: 'Autre nom' })], /slug/);
+  hasProblem([entry(), entry({ slug: 'other-slug' })], /nom|name/i);
+  for (const slug of ['A-b', 'x', 'with space', 'é-accent', 'a'.repeat(49)]) hasProblem([entry({ slug })], /slug/);
+  hasProblem([entry({ group: 'neck' as never })], /group/i);
+  hasProblem([entry({ equipment: [] })], /equipment/i);
+  hasProblem([entry({ equipment: ['rope' as never] })], /equipment/i);
+  hasProblem([entry({ anim: 'moonwalk' })], /anim/i);
+  hasProblem([entry({ notes: 'Trop court.' })], /notes/i);
+  hasProblem([entry({ garmin: ['PULL_UP', 'MADE_UP'] })], /garmin/i);
+  hasProblem([entry({ garmin: ['NOT_A_CATEGORY', null] })], /garmin/i);
+  // accepted: a known category with no name, no anim, no Garmin link
+  assert.deepEqual(problemsOf([entry({ garmin: ['ROW', null], anim: null }), entry({ slug: 'no-garmin', name: 'Sans Garmin', garmin: null })]), []);
+});
+
+test('every seeded exercise has a legacy entry with the same text', () => {
+  for (const s of SEED_EXERCISES) {
+    const e = LEGACY_ENTRIES.find((x) => x.name === s.name);
+    assert.ok(e, s.name);
+    assert.deepEqual(
+      { name: e.name, muscles: e.muscles, mode: e.mode, weighted: e.weighted, unilateral: e.unilateral, notes: e.notes, anim: e.anim },
+      { name: s.name, muscles: s.muscles, mode: s.mode, weighted: s.weighted, unilateral: s.unilateral, notes: s.notes, anim: s.anim },
+    );
+    assert.equal(e.slug, s.anim, 'the slug of a legacy entry is its figure');
+  }
+  assert.equal(LEGACY_ENTRIES.length, SEED_EXERCISES.length + 1);
+  const row = LEGACY_ENTRIES.find((x) => x.name === 'Rowing haltère à un bras');
+  assert.equal(row?.slug, 'one-arm-row');
+  assert.equal(row?.anim, 'row');
+  for (const e of LEGACY_ENTRIES) assert.deepEqual(e.garmin, BY_ANIM[e.anim ?? ''], `${e.name}: the Garmin pair of today`);
+  for (const e of LEGACY_ENTRIES) assert.ok(CATALOG.includes(e), `${e.name} is in the catalogue`);
+});

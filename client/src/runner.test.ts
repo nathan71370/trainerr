@@ -3,9 +3,9 @@ import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, ski
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
-  { id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true },
-  { id: 2, name: 'Développé incliné', muscles: '', mode: 'reps', weighted: true, unilateral: false, notes: '', media: null, anim: null, builtin: true },
-  { id: 3, name: 'Gainage', muscles: '', mode: 'time', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true },
+  { id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [] },
+  { id: 2, name: 'Développé incliné', muscles: '', mode: 'reps', weighted: true, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [] },
+  { id: 3, name: 'Gainage', muscles: '', mode: 'time', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [] },
 ];
 const workout: Workout = {
   id: 7,
