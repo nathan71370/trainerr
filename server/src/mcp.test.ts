@@ -89,10 +89,11 @@ test('the tools read the real data: review, sessions, program, history of an exe
   const a = boot.workouts[0];
   const pull = a.items[0].exerciseId;
   const curl = a.items[4].exerciseId;
-  const send = (date: string, sets: unknown[]) =>
-    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: a.id, date, startedAt: Date.parse(`${date}T18:00:00Z`), finishedAt: Date.parse(`${date}T18:40:00Z`), sets }) });
+  const send = (date: string, sets: unknown[], startedAt = Date.parse(`${date}T18:00:00Z`)) =>
+    json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: a.id, date, startedAt, finishedAt: startedAt + 2_400_000, sets }) });
   await send('2026-12-03', [{ exerciseId: pull, setIndex: 0, reps: 3 }, { exerciseId: curl, setIndex: 0, reps: 10, weight: 8 }]);
-  await send('2026-12-08', [{ exerciseId: pull, setIndex: 0, reps: 4 }, { exerciseId: pull, setIndex: 1, reps: 3 }, { exerciseId: curl, setIndex: 0, reps: 10, weight: 9 }]);
+  // just finished (00:30 in Paris): a session cannot end after the server's clock
+  await send('2026-12-08', [{ exerciseId: pull, setIndex: 0, reps: 4 }, { exerciseId: pull, setIndex: 1, reps: 3 }, { exerciseId: curl, setIndex: 0, reps: 10, weight: 9 }], Date.parse('2026-12-07T22:50:00Z'));
   const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
   const written = changes();
 

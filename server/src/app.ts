@@ -19,7 +19,7 @@ import { feedPage } from './feed.ts';
 import { memberCards } from './members.ts';
 import { likeSession, unlikeSession, likers, likeCount, hasLiked } from './likes.ts';
 import {
-  deleteSubscription, notifySessionFinished, notifySessionLiked, notifyTest, parsePrefs, parseSubscription, readPrefs, savePrefs, saveSubscription,
+  deleteSubscription, FUTURE_SLACK_MS, notifySessionFinished, notifySessionLiked, notifyTest, parsePrefs, parseSubscription, readPrefs, savePrefs, saveSubscription,
   type PushSender,
 } from './push.ts';
 
@@ -496,6 +496,19 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- completed sessions (history) ----
+  /**
+   * The stored row of a session whose start was sent in the future and clamped: its start then depends on the time of
+   * the first save, so a resend is recognised by a clamped row (start = end) with an earlier start and the same sets.
+   */
+  const clampedTwin = (uid: number, workoutId: number, sentStart: number, sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt: number | null }[]) => {
+    const key = (r: unknown[]) => JSON.stringify(r);
+    const want = key(sets.map((s) => [s.exerciseId, s.setIndex, s.reps, s.seconds, s.weight, s.doneAt]));
+    const rows = db
+      .prepare('SELECT id, xp FROM sessions WHERE user_id = ? AND workout_id = ? AND started_at = finished_at AND started_at < ? ORDER BY id DESC')
+      .all(uid, workoutId, sentStart) as { id: number; xp: number }[];
+    const setsOf = db.prepare('SELECT exercise_id, set_index, reps, seconds, weight, done_at FROM session_sets WHERE session_id = ? ORDER BY id');
+    return rows.find((r) => key((setsOf.all(r.id) as Json[]).map((s) => [s.exercise_id, s.set_index, s.reps, s.seconds, s.weight, s.done_at])) === want);
+  };
   app.post('/api/sessions', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const uid = me(c);
@@ -503,8 +516,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const w = workoutOf(b.workoutId, uid);
     if (!w) return c.json({ error: 'séance inconnue' }, 404);
     const date = typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : localDate(now());
-    const startedAt = isNum(b.startedAt) ? b.startedAt : now();
-    const finishedAt = isNum(b.finishedAt) ? Math.max(b.finishedAt, startedAt) : now();
+    // a wrong device clock cannot date a session after now + 5 min (it would stay on top of everyone's feed)
+    const latest = now() + FUTURE_SLACK_MS;
+    const sentStart = isNum(b.startedAt) ? b.startedAt : now();
+    const startedAt = Math.min(sentStart, latest);
+    const sentEnd = isNum(b.finishedAt) ? Math.max(b.finishedAt, sentStart) : now();
+    const finishedAt = Math.min(sentEnd, latest);
     if (!Array.isArray(b.sets) || b.sets.length === 0) return c.json({ error: 'aucune série faite' }, 400);
     const sets: { exerciseId: number; name: string; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt: number | null }[] = [];
     for (const raw of b.sets) {
@@ -523,7 +540,11 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     }
     // a double tap or a retry after a lost answer sends the same session again: it is saved once
     if (isNum(b.startedAt)) {
-      const same = db.prepare('SELECT id, xp FROM sessions WHERE user_id = ? AND workout_id = ? AND started_at = ?').get(uid, w.id, startedAt) as { id: number; xp: number } | undefined;
+      const same = (
+        sentStart === startedAt
+          ? db.prepare('SELECT id, xp FROM sessions WHERE user_id = ? AND workout_id = ? AND started_at = ?').get(uid, w.id, startedAt)
+          : clampedTwin(uid, w.id, sentStart, sets)
+      ) as { id: number; xp: number } | undefined;
       if (same) return c.json({ id: same.id, xp: same.xp, profile: profileJson(uid) }, 200);
     }
     const xp = sessionXp({ setsDone: sets.length });
@@ -546,8 +567,9 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     // the session goes to Garmin in the background; a failure never affects what was saved
     garmin(uid).start([id]);
     // only here, never on the replay above; an old session saved late is filtered by notifySessionFinished (12 h)
+    // a session sent as ending in the future (clamped above) notifies nobody
     const sender = pusher();
-    if (sender) {
+    if (sender && sentEnd <= latest) {
       const at = now();
       background(() => notifySessionFinished(db, sender, id, at));
     }
@@ -606,7 +628,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const sender = pusher();
     if (r.first && sender) {
       const liker = me(c);
-      background(() => notifySessionLiked(db, sender, id, liker));
+      const at = now();
+      background(() => notifySessionLiked(db, sender, id, liker, at));
     }
     return c.json({ ...r, liked: true });
   });
@@ -645,7 +668,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   app.post('/api/push/test', async (c) => {
     const sender = pusher();
     if (!sender) return noPush(c);
-    return c.json({ sent: await notifyTest(db, sender, me(c)) });
+    return c.json({ sent: await notifyTest(db, sender, me(c), now()) });
   });
 
   // ---- weekly review (Monday to Sunday) compared with the week before ----

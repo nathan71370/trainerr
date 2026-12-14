@@ -46,13 +46,15 @@ const garmin = (userId: number): GarminSync => {
   return sync;
 };
 // Web Push: only with sign-in (alone there is nobody to notify); the VAPID pair is created in the database on first start.
+// A wrong configuration (VAPID_SUBJECT) or any other failure starts the app without notifications instead of stopping it.
 let push: PushSender | undefined;
 if (auth.mode === 'oidc') {
   try {
     push = webPushSender(db, process.env.VAPID_SUBJECT?.trim() || process.env.APP_URL?.trim() || 'https://localhost', parsePushHosts(process.env.PUSH_HOSTS));
   } catch (err) {
-    console.error(`${(err as Error).message}\nArrêt.`);
-    process.exit(1);
+    // the message of webPushSender's own check names the variable, never a key; anything else is reported by its type only
+    const why = err instanceof Error && err.message.startsWith('VAPID_SUBJECT') ? err.message : `erreur ${err instanceof Error ? err.name : 'inconnue'}`;
+    console.error(`Notifications désactivées : ${why}.`);
   }
 }
 const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push });

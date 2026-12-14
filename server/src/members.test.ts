@@ -96,7 +96,8 @@ test('member page of another member: card, profile, recent sessions as feed item
 
 test('member page: only that member’s sessions, 20 newest', async () => {
   const { ada, bob, save, cleanup } = await world();
-  for (let i = 0; i < 22; i++) await save(ada, '2026-11-06', T + i * 3_600_000);
+  // hourly sessions back from T (the test clock is TEST_NOW: a session cannot end after it)
+  for (let i = 0; i < 22; i++) await save(ada, '2026-11-06', T - i * 3_600_000);
   await save(bob, '2026-11-06', T);
   const adaId = (await ada('/api/bootstrap')).body.me.id;
   const r = await bob(`/api/members/${adaId}?date=2026-11-06`);

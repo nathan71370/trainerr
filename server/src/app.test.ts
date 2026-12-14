@@ -10,7 +10,7 @@ import { CATALOG } from './catalog/index.ts';
 import { LEGACY_ENTRIES } from './catalog/entries/legacy.ts';
 import type { AuthLayer } from './auth.ts';
 import type { GarminSync } from './garminSync.ts';
-import { DEL, post, put, setup, setupMembers, type Body } from './testHelpers.ts';
+import { DEL, TEST_NOW, post, put, setup, setupMembers, type Body } from './testHelpers.ts';
 
 test('the empty database is seeded with the exercises, workouts A/B/C and the schedule', async () => {
   const { json, cleanup } = setup();
@@ -540,6 +540,50 @@ test('the same session sent twice is saved once', async () => {
   const other = await json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: b.id, date: '2026-11-06', startedAt: 5000, finishedAt: 6000, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps: 5 }] }) });
   assert.equal(other.status, 201);
   assert.notEqual(other.body.id, first.body.id);
+  cleanup();
+});
+
+test('a session ending in the future (wrong device clock) is saved ending at most 5 minutes from now', async () => {
+  const MIN = 60_000;
+  let clock = TEST_NOW;
+  const { json, db, cleanup } = setup({ now: () => clock });
+  const b = (await json('/api/bootstrap?date=2026-11-06')).body.workouts[1];
+  const send = (startedAt: number, finishedAt: number, reps = 5) =>
+    json('/api/sessions', post({ workoutId: b.id, date: '2026-11-06', startedAt, finishedAt, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps, doneAt: startedAt + 1000 }] }));
+  const row = (id: number) => ({ ...(db.prepare('SELECT started_at, finished_at FROM sessions WHERE id = ?').get(id) as object) });
+  // a normal save is untouched
+  const normal = await send(TEST_NOW - 40 * MIN, TEST_NOW - MIN);
+  assert.deepEqual(row(normal.body.id), { started_at: TEST_NOW - 40 * MIN, finished_at: TEST_NOW - MIN });
+  // the end is clamped, the start (in the past) is kept, so a resend still matches
+  const late = await send(TEST_NOW - 10 * MIN, TEST_NOW + 3 * 86_400_000);
+  assert.equal(late.status, 201);
+  assert.deepEqual(row(late.body.id), { started_at: TEST_NOW - 10 * MIN, finished_at: TEST_NOW + 5 * MIN });
+  clock += 20 * MIN;
+  const lateAgain = await send(TEST_NOW - 10 * MIN, TEST_NOW + 3 * 86_400_000);
+  assert.deepEqual([lateAgain.status, lateAgain.body.id], [200, late.body.id]);
+  cleanup();
+});
+
+test('a session starting in the future is clamped too, and the same request resent later is still a replay', async () => {
+  const MIN = 60_000;
+  let clock = TEST_NOW;
+  const { json, db, cleanup } = setup({ now: () => clock });
+  const b = (await json('/api/bootstrap?date=2026-11-06')).body.workouts[1];
+  const S = TEST_NOW + 2 * 86_400_000;
+  const send = (startedAt: number, finishedAt: number, reps = 5) =>
+    json('/api/sessions', post({ workoutId: b.id, date: '2026-11-06', startedAt, finishedAt, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps, doneAt: startedAt + 1000 }] }));
+  const first = await send(S, S + 30 * MIN);
+  assert.equal(first.status, 201);
+  assert.deepEqual({ ...(db.prepare('SELECT started_at, finished_at FROM sessions WHERE id = ?').get(first.body.id) as object) }, { started_at: TEST_NOW + 5 * MIN, finished_at: TEST_NOW + 5 * MIN });
+  // the same request, resent now and after a while (the bound has moved): saved once
+  assert.deepEqual([(await send(S, S + 30 * MIN)).status], [200]);
+  clock += 3 * 3_600_000;
+  const again = await send(S, S + 30 * MIN);
+  assert.deepEqual([again.status, again.body.id], [200, first.body.id]);
+  // another session of the same workout from the same wrong clock is still saved
+  const other = await send(S + 3 * 3_600_000, S + 4 * 3_600_000, 7);
+  assert.equal(other.status, 201);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM sessions').get() as { n: number }).n, 2);
   cleanup();
 });
 

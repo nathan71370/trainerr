@@ -25,7 +25,7 @@ function vapidKeys(db: DatabaseSync): { publicKey: string; privateKey: string } 
   return k;
 }
 
-/** `subject`: an https: URL or a mailto: address the push services may contact; checked here so a wrong one stops the start. */
+/** `subject`: an https: URL or a mailto: address the push services may contact; checked here: a wrong one throws, and the server starts without notifications. */
 export function webPushSender(db: DatabaseSync, subject: string, extraHosts: readonly string[] = []): PushSender {
   let protocol = '';
   try { protocol = new URL(subject).protocol; } catch { /* checked below */ }

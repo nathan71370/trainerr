@@ -24,7 +24,9 @@ const MAX_ENDPOINT = 2000;
 /** no push for a session that ended longer ago than this when it is saved (offline for a day, history upload) */
 export const FRESH_SESSION_MS = 12 * 3_600_000;
 /** a session that ends further in the future than this (a wrong clock) sends nothing either */
-const FUTURE_SLACK_MS = 5 * 60_000;
+export const FUTURE_SLACK_MS = 5 * 60_000;
+/** a subscription not re-sent for this long (the member has not opened the app on that device) is dropped at send time */
+export const STALE_SUBSCRIPTION_MS = 60 * 86_400_000;
 const TITLE = 'Trainerr';
 
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -62,7 +64,7 @@ export function savePrefs(db: DatabaseSync, userId: number, prefs: NotificationP
 const KEY = /^[A-Za-z0-9_-]{1,200}={0,2}$/;
 
 /** The browsers' push services: the server only ever sends to them (no request to an arbitrary or internal host). */
-const PUSH_HOST_EXACT = ['fcm.googleapis.com'];
+const PUSH_HOST_EXACT = ['fcm.googleapis.com', 'jmt17.google.com'];
 const PUSH_HOST_SUFFIXES = ['.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
 const IP_LITERAL = /^(\d{1,3}\.){3}\d{1,3}$|^\[/;
 
@@ -125,17 +127,18 @@ export function deleteSubscription(db: DatabaseSync, userId: number, endpoint: s
   db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').run(userId, endpoint);
 }
 
-type SubRow = PushTarget & { id: number };
+type SubRow = PushTarget & { id: number; created_at: number };
 const subscriptionsOf = (db: DatabaseSync, userIds: number[]): SubRow[] => {
-  const q = db.prepare('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ? ORDER BY id');
+  const q = db.prepare('SELECT id, endpoint, p256dh, auth, created_at FROM push_subscriptions WHERE user_id = ? ORDER BY id');
   return userIds.flatMap((id) => q.all(id) as unknown as SubRow[]);
 };
 
 /** Sends to every device concurrently; 'gone' deletes that subscription. Never rejects. Returns how many were accepted. */
-async function deliver(db: DatabaseSync, push: PushSender, all: SubRow[], msg: PushMessage): Promise<number> {
-  // checked again at send time: a row saved before the allow-list (or after PUSH_HOSTS shrank) is dropped, never called
+async function deliver(db: DatabaseSync, push: PushSender, all: SubRow[], msg: PushMessage, now: number): Promise<number> {
+  // checked again at send time: a row saved before the allow-list (or after PUSH_HOSTS shrank) is dropped, never called;
+  // so is one not refreshed for 60 days (`created_at` is reset by the re-POST each time the app opens on that device)
   const subs = all.filter((s) => {
-    if (isPushEndpoint(s.endpoint, push.extraHosts)) return true;
+    if (isPushEndpoint(s.endpoint, push.extraHosts) && now - s.created_at <= STALE_SUBSCRIPTION_MS) return true;
     db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(s.id);
     return false;
   });
@@ -196,12 +199,12 @@ export function notifySessionFinished(db: DatabaseSync, push: PushSender, sessio
       body: `${clip(s.member_name)} a terminé ${clip(s.workout_name)} · ${minutes} min · ${sets}`,
       url: `/?session=${s.id}`,
       tag: `session-${s.id}`,
-    });
+    }, now);
   }, undefined);
 }
 
 /** A member liked a session for the first time: its owner is notified, unless they turned likes off. Never rejects. */
-export function notifySessionLiked(db: DatabaseSync, push: PushSender, sessionId: number, likerId: number): Promise<void> {
+export function notifySessionLiked(db: DatabaseSync, push: PushSender, sessionId: number, likerId: number, now: number): Promise<void> {
   return safely('like notification', async () => {
     const s = sessionFacts(db, sessionId);
     const liker = db.prepare('SELECT name FROM users WHERE id = ?').get(likerId) as { name: string } | undefined;
@@ -211,12 +214,12 @@ export function notifySessionLiked(db: DatabaseSync, push: PushSender, sessionId
       body: `${clip(liker.name)} a aimé ta séance ${clip(s.workout_name)}`,
       url: `/?session=${s.id}`,
       tag: `like-${s.id}-${likerId}`,
-    });
+    }, now);
   }, undefined);
 }
 
 /** A test notification to the member's own devices; resolves to how many were accepted. Never rejects. */
-export function notifyTest(db: DatabaseSync, push: PushSender, userId: number): Promise<number> {
+export function notifyTest(db: DatabaseSync, push: PushSender, userId: number, now: number): Promise<number> {
   return safely('test notification', () =>
-    deliver(db, push, subscriptionsOf(db, [userId]), { title: TITLE, body: 'Les notifications marchent.', url: '/', tag: 'test' }), 0);
+    deliver(db, push, subscriptionsOf(db, [userId]), { title: TITLE, body: 'Les notifications marchent.', url: '/', tag: 'test' }, now), 0);
 }

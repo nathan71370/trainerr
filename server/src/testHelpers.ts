@@ -43,10 +43,10 @@ function notifications() {
 }
 
 /** App without sign-in (AUTH_MODE=none): everything is the local member's. */
-export function setup({ push }: { push?: PushSender } = {}) {
+export function setup({ push, now = () => TEST_NOW }: { push?: PushSender; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
-  const app = createApp({ db, mediaDir, now: () => TEST_NOW, push });
+  const app = createApp({ db, mediaDir, now, push });
   const req = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
   const json = async (path: string, init: RequestInit = {}) => {

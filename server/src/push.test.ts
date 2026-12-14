@@ -279,7 +279,7 @@ test('webPushSender: the VAPID pair is generated once and kept', () => {
   assert.match(getSetting(db, 'vapid:private') ?? '', /^[A-Za-z0-9_-]{43}$/);
 });
 
-test('webPushSender: an invalid subject stops the start', () => {
+test('webPushSender: an invalid subject throws (the server then starts without notifications)', () => {
   const db = openDb(':memory:');
   assert.throws(() => webPushSender(db, 'ftp://example.test'));
 });
@@ -290,7 +290,8 @@ test('only the known push services are accepted as endpoints', async () => {
     'https://internal.example/x', 'https://localhost/x', 'https://10.0.0.1/x', 'https://[::1]/x', 'https://127.0.0.1/x',
     'https://fcm.googleapis.com.evil.example/x', 'https://evilpush.apple.com/x', 'https://push.apple.com.evil.example/x',
     'https://notify.windows.com/x', 'https://fcm.googleapis.com:8443/x', 'https://user:pw@fcm.googleapis.com/x',
-    'https://fcm.googleapis.com./x', 'https://evil.example/fcm.googleapis.com',
+    'https://fcm.googleapis.com./x', 'https://evil.example/fcm.googleapis.com', 'https://jmt17.google.com.evil.example/x',
+    'https://evil.jmt17.google.com/x',
   ];
   for (const e of refused) {
     const r = await w.bob('/api/push/subscriptions', post({ endpoint: e, keys: KEYS }));
@@ -298,7 +299,7 @@ test('only the known push services are accepted as endpoints', async () => {
   }
   const accepted = [
     'https://fcm.googleapis.com/fcm/send/abc', 'https://fcm.googleapis.com:443/wp/abc', 'https://updates.push.services.mozilla.com/wpush/v2/abc',
-    'https://web.push.apple.com/abc', 'https://wns2-par02p.notify.windows.com/w/?token=abc',
+    'https://web.push.apple.com/abc', 'https://wns2-par02p.notify.windows.com/w/?token=abc', 'https://jmt17.google.com/fcm/send/abc',
   ];
   for (const e of accepted) assert.equal((await w.bob('/api/push/subscriptions', post({ endpoint: e, keys: KEYS }))).status, 204, e);
   w.cleanup();
@@ -323,6 +324,49 @@ test('a stored subscription whose host is no longer allowed is skipped and delet
   await w.settle();
   assert.deepEqual(w.sent().sort(), [endpoint('bob'), endpoint('cleo')]);
   assert.deepEqual(subsOf(w.db).map((s) => s.endpoint), [endpoint('bob'), endpoint('cleo')]);
+  w.cleanup();
+});
+
+const DAY = 86_400_000;
+const createdAt = (db: ReturnType<typeof openDb>, e: string) =>
+  (db.prepare('SELECT created_at FROM push_subscriptions WHERE endpoint = ?').get(e) as { created_at: number }).created_at;
+
+test('a subscription not refreshed for more than 60 days is skipped and deleted at send time', async () => {
+  const w = await world();
+  await w.bob('/api/push/subscriptions', sub('bob-old'));
+  w.db.prepare('UPDATE push_subscriptions SET created_at = ? WHERE endpoint = ?').run(TEST_NOW - 61 * DAY, endpoint('bob-old'));
+  w.db.prepare('UPDATE push_subscriptions SET created_at = ? WHERE endpoint = ?').run(TEST_NOW - 59 * DAY, endpoint('cleo'));
+  await w.save(w.ada);
+  await w.settle();
+  assert.deepEqual(w.sent().sort(), [endpoint('bob'), endpoint('cleo')]);
+  assert.deepEqual(subsOf(w.db).map((s) => s.endpoint), [endpoint('bob'), endpoint('cleo')]);
+  // the same rule for likes and the test notification
+  await w.bob('/api/push/subscriptions', sub('bob-old'));
+  w.db.prepare('UPDATE push_subscriptions SET created_at = ? WHERE endpoint = ?').run(TEST_NOW - 61 * DAY, endpoint('bob-old'));
+  assert.deepEqual((await w.bob('/api/push/test', post({}))).body, { sent: 1 });
+  assert.ok(!subsOf(w.db).some((s) => s.endpoint === endpoint('bob-old')));
+  w.cleanup();
+});
+
+test('a re-POST of the same subscription (app opened) refreshes its age', async () => {
+  const w = await world();
+  w.db.prepare('UPDATE push_subscriptions SET created_at = ? WHERE endpoint = ?').run(TEST_NOW - 61 * DAY, endpoint('bob'));
+  assert.equal((await w.bob('/api/push/subscriptions', sub('bob'))).status, 204);
+  assert.equal(createdAt(w.db, endpoint('bob')), TEST_NOW);
+  await w.save(w.ada);
+  await w.settle();
+  assert.deepEqual(w.sent().sort(), [endpoint('bob'), endpoint('cleo')]);
+  w.cleanup();
+});
+
+test('sign-out: deleting this browser’s subscription removes only the caller’s row for that endpoint', async () => {
+  const w = await world();
+  await w.bob('/api/push/subscriptions', sub('bob-tablet'));
+  assert.equal((await w.bob('/api/push/subscriptions', unsub('bob-tablet'))).status, 204);
+  assert.deepEqual(subsOf(w.db), [{ user_id: w.ids.bob, endpoint: endpoint('bob') }, { user_id: w.ids.cleo, endpoint: endpoint('cleo') }]);
+  // another member signing out with Bob's endpoint changes nothing
+  assert.equal((await w.cleo('/api/push/subscriptions', unsub('bob'))).status, 204);
+  assert.equal(subsOf(w.db).length, 2);
   w.cleanup();
 });
 
