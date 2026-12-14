@@ -45,6 +45,6 @@ export const BICEPS_ENTRIES: CatalogEntry[] = [
   {
     slug: 'zottman-curl', name: 'Curl Zottman', group: 'biceps', muscles: 'Biceps, avant-bras', equipment: ['dumbbells'],
     mode: 'reps', weighted: true, unilateral: false, anim: null, garmin: ['CURL', null],
-    notes: 'Debout, un haltère dans chaque main, paumes vers l’avant. Monte comme un curl classique, tourne les poignets en haut pour avoir les paumes vers le bas, puis redescends lentement dans cette position. Retourne les paumes en bas avant la répétition suivante. La descente fait travailler les avant-bras : prends léger.',
+    notes: 'Debout, un haltère dans chaque main, paumes vers l’avant. Monte comme un curl classique, tourne les poignets en haut pour avoir les paumes vers le bas, puis redescends lentement dans cette position. Retourne les paumes vers l’avant en bas avant la répétition suivante. La descente fait travailler les avant-bras : prends léger.',
   },
 ];

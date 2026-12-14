@@ -23,7 +23,7 @@ export const CORE_ENTRIES: CatalogEntry[] = [
     notes: 'Allongé sur le dos, mains sous les fesses ou le long du corps, jambes tendues. Monte les jambes jusqu’à la verticale, puis redescends lentement en t’arrêtant juste avant que le bas du dos se décolle du sol. Trop dur : genoux légèrement pliés.',
   },
   {
-    slug: 'captains-chair-knee-raise', name: 'Relevés de genoux à la chaise romaine', group: 'core', muscles: 'Abdominaux, fléchisseurs de hanche', equipment: ['dip-station'],
+    slug: 'captains-chair-knee-raise', name: 'Relevés de genoux à la chaise du capitaine', group: 'core', muscles: 'Abdominaux, fléchisseurs de hanche', equipment: ['dip-station'],
     mode: 'reps', weighted: false, unilateral: false, anim: null, garmin: ['LEG_RAISE', null],
     notes: 'Avant-bras sur les appuis, mains sur les poignées, dos contre le dossier, jambes pendantes. Remonte les genoux vers la poitrine en enroulant le bassin, puis redescends lentement sans balancer. Monter seulement les cuisses fait surtout travailler les hanches : c’est l’enroulement du bassin qui fait travailler les abdos.',
   },
