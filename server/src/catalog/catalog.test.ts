@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG, validateCatalog } from './index.ts';
 import { LEGACY_ENTRIES } from './entries/legacy.ts';
-import type { CatalogEntry } from './types.ts';
+import { MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
 import { SEED_EXERCISES } from '../seed.ts';
 import { BY_ANIM } from '../garmin.ts';
 
@@ -64,7 +64,7 @@ test('every seeded exercise has a legacy entry with the same text', () => {
 
 const HOME_KIT = new Set(['bodyweight', 'dumbbells', 'bench', 'bands']);
 const atHome = (e: CatalogEntry) => e.equipment.every((t) => HOME_KIT.has(t));
-for (const [group, min, home] of [['chest', 16, 3], ['back', 20, 3], ['shoulders', 16, 3], ['biceps', 12, 3], ['triceps', 12, 3], ['forearms', 5, 2], ['core', 18, 3]] as const) {
+for (const [group, min, home] of [['chest', 16, 3], ['back', 20, 3], ['shoulders', 16, 3], ['biceps', 12, 3], ['triceps', 12, 3], ['forearms', 5, 2], ['core', 18, 3], ['quadriceps', 16, 3], ['hamstrings', 10, 3], ['glutes', 10, 3], ['calves', 6, 2], ['full-body', 9, 3]] as const) {
   test(`${group} has at least ${min} entries`, () => {
     assert.ok(CATALOG.filter((e) => e.group === group).length >= min, `${CATALOG.filter((e) => e.group === group).length} ${group} entries`);
   });
@@ -72,3 +72,8 @@ for (const [group, min, home] of [['chest', 16, 3], ['back', 20, 3], ['shoulders
     assert.ok(CATALOG.filter((e) => e.group === group && atHome(e)).length >= home, `${CATALOG.filter((e) => e.group === group && atHome(e)).length} ${group} entries at home`);
   });
 }
+
+test('the whole catalogue: about 150 entries and every muscle group filled', () => {
+  assert.ok(CATALOG.length >= 150, `${CATALOG.length} entries`);
+  for (const group of MUSCLE_GROUPS) assert.ok(CATALOG.some((e) => e.group === group), `${group} is empty`);
+});
