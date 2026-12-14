@@ -87,7 +87,7 @@ function program(db: DatabaseSync) {
     const id = byDay.get(i) ?? null;
     return { day, workoutId: id, workoutName: workouts.find((w) => w.id === id)?.name ?? null };
   });
-  const rest = db.prepare("SELECT value FROM settings WHERE key = 'restSeconds'").get() as { value: string } | undefined;
+  const rest = db.prepare("SELECT value FROM user_settings WHERE user_id = 1 AND key = 'restSeconds'").get() as { value: string } | undefined;
   return { restSeconds: Number(rest?.value ?? 90), schedule, workouts, exercises };
 }
 

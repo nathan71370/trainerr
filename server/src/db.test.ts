@@ -1,0 +1,93 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { getSetting, getUserSetting, openDb, setUserSetting } from './db.ts';
+
+/** Schema of the last release before accounts. */
+const PRE_ACCOUNTS_SCHEMA = `
+  CREATE TABLE exercises (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, muscles TEXT NOT NULL DEFAULT '', mode TEXT NOT NULL DEFAULT 'reps',
+    weighted INTEGER NOT NULL DEFAULT 0, unilateral INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '',
+    media TEXT, anim TEXT, builtin INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE workouts (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', warmup TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
+  );
+  CREATE TABLE workout_items (
+    id INTEGER PRIMARY KEY, workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
+    exercise_id INTEGER NOT NULL REFERENCES exercises(id) ON DELETE CASCADE, position INTEGER NOT NULL,
+    sets INTEGER NOT NULL, target_min INTEGER, target_max INTEGER, weight REAL
+  );
+  CREATE TABLE schedule (
+    weekday INTEGER PRIMARY KEY CHECK (weekday BETWEEN 0 AND 6),
+    workout_id INTEGER REFERENCES workouts(id) ON DELETE SET NULL
+  );
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE sessions (
+    id INTEGER PRIMARY KEY, workout_id INTEGER REFERENCES workouts(id) ON DELETE SET NULL, workout_name TEXT NOT NULL,
+    local_date TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL, xp INTEGER NOT NULL,
+    garmin_activity_id TEXT, garmin_sets_ok INTEGER NOT NULL DEFAULT 0, garmin_error TEXT
+  );
+  CREATE TABLE session_sets (
+    id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    exercise_id INTEGER REFERENCES exercises(id) ON DELETE SET NULL, exercise_name TEXT NOT NULL,
+    set_index INTEGER NOT NULL, reps INTEGER, seconds INTEGER, weight REAL, done_at INTEGER
+  );
+`;
+
+function legacyDb(): DatabaseSync {
+  const db = new DatabaseSync(':memory:');
+  db.exec(PRE_ACCOUNTS_SCHEMA);
+  db.exec(`
+    INSERT INTO exercises (id, name, builtin, created_at) VALUES (1, 'Mine', 0, 1), (2, 'Tractions', 1, 1);
+    INSERT INTO workouts (id, name, created_at) VALUES (1, 'Séance A', 1);
+    INSERT INTO schedule (weekday, workout_id) VALUES (0, 1);
+    INSERT INTO sessions (id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (1, 1, 'Séance A', '2026-11-06', 1, 2, 10);
+    INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps) VALUES (1, 1, 'Mine', 0, 8);
+    INSERT INTO settings (key, value) VALUES ('restSeconds', '120'), ('garminEmail', 'x'), ('seeded', '1');
+  `);
+  return db;
+}
+
+const one = (db: DatabaseSync, sql: string) => db.prepare(sql).get() as Record<string, unknown>;
+const count = (db: DatabaseSync, table: string) => (one(db, `SELECT COUNT(*) AS n FROM ${table}`).n as number);
+
+test('a database from before accounts is migrated to member 1', () => {
+  const db = openDb(legacyDb());
+  assert.equal(one(db, 'SELECT user_id FROM workouts WHERE id = 1').user_id, 1);
+  assert.equal(one(db, 'SELECT user_id FROM sessions WHERE id = 1').user_id, 1);
+  assert.deepEqual({ ...one(db, 'SELECT user_id, weekday, workout_id FROM schedule WHERE weekday = 0') }, { user_id: 1, weekday: 0, workout_id: 1 });
+  assert.equal(one(db, 'SELECT user_id FROM exercises WHERE id = 1').user_id, 1);
+  assert.equal(one(db, 'SELECT user_id FROM exercises WHERE id = 2').user_id, null);
+  assert.equal(getUserSetting(db, 1, 'restSeconds'), '120');
+  assert.equal(getSetting(db, 'restSeconds'), undefined);
+  assert.equal(getSetting(db, 'garminEmail'), 'x');
+  assert.equal(getSetting(db, 'seeded'), '1');
+  assert.equal(count(db, 'session_sets'), 1);
+  const users = db.prepare('SELECT id, oidc_sub, name FROM users').all();
+  assert.deepEqual(users.map((u) => ({ ...u })), [{ id: 1, oidc_sub: null, name: 'Membre' }]);
+});
+
+test('opening twice changes nothing', () => {
+  const raw = legacyDb();
+  const db = openDb(raw);
+  const before = ['users', 'exercises', 'workouts', 'workout_items', 'schedule', 'sessions', 'session_sets', 'settings', 'user_settings'].map((t) => count(db, t));
+  setUserSetting(db, 1, 'restSeconds', '75');
+  openDb(raw);
+  const after = ['users', 'exercises', 'workouts', 'workout_items', 'schedule', 'sessions', 'session_sets', 'settings', 'user_settings'].map((t) => count(db, t));
+  assert.deepEqual(after, before);
+  assert.equal(getUserSetting(db, 1, 'restSeconds'), '75');
+});
+
+test('a fresh database seeds the programme for member 1 only', () => {
+  const db = openDb(new DatabaseSync(':memory:'));
+  assert.equal(count(db, 'users'), 1);
+  assert.equal(one(db, 'SELECT COUNT(*) AS n FROM workouts WHERE user_id <> 1').n, 0);
+  assert.equal(count(db, 'workouts'), 3);
+  assert.equal(one(db, 'SELECT COUNT(*) AS n FROM schedule WHERE user_id <> 1').n, 0);
+  assert.equal(count(db, 'schedule'), 7);
+  assert.equal(one(db, 'SELECT COUNT(*) AS n FROM exercises WHERE user_id IS NOT NULL').n, 0);
+  assert.equal(getUserSetting(db, 1, 'restSeconds'), '90');
+  assert.equal(getSetting(db, 'restSeconds'), undefined);
+});

@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { SEED_EXERCISES, SEED_SCHEDULE, SEED_WORKOUTS, DEFAULT_REST_SECONDS } from './seed.ts';
 import { runDataMigrations } from './migrations.ts';
+import { LOCAL_USER_ID } from './users.ts';
 
 export type Mode = 'reps' | 'time';
 
@@ -17,6 +18,7 @@ export interface ExerciseRow {
   media: string | null;
   anim: string | null;
   builtin: number;
+  user_id: number | null;
 }
 
 export interface WorkoutItemRow {
@@ -36,6 +38,7 @@ export interface WorkoutRow {
   subtitle: string;
   warmup: string;
   position: number;
+  user_id: number;
 }
 
 export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
@@ -48,6 +51,13 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
   }
   db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
   db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY,
+      oidc_sub TEXT UNIQUE,
+      name TEXT NOT NULL,
+      is_admin INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS exercises (
       id INTEGER PRIMARY KEY,
       name TEXT NOT NULL,
@@ -59,7 +69,8 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       media TEXT,
       anim TEXT,
       builtin INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      user_id INTEGER REFERENCES users(id)
     );
     CREATE TABLE IF NOT EXISTS workouts (
       id INTEGER PRIMARY KEY,
@@ -67,7 +78,8 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       subtitle TEXT NOT NULL DEFAULT '',
       warmup TEXT NOT NULL DEFAULT '',
       position INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id)
     );
     CREATE TABLE IF NOT EXISTS workout_items (
       id INTEGER PRIMARY KEY,
@@ -81,8 +93,24 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
     );
     CREATE INDEX IF NOT EXISTS workout_items_by_workout ON workout_items (workout_id, position);
     CREATE TABLE IF NOT EXISTS schedule (
-      weekday INTEGER PRIMARY KEY CHECK (weekday BETWEEN 0 AND 6),
-      workout_id INTEGER REFERENCES workouts(id) ON DELETE SET NULL
+      user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
+      weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+      workout_id INTEGER REFERENCES workouts(id) ON DELETE SET NULL,
+      PRIMARY KEY (user_id, weekday)
+    );
+    CREATE TABLE IF NOT EXISTS user_settings (
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      key TEXT NOT NULL,
+      value TEXT NOT NULL,
+      PRIMARY KEY (user_id, key)
+    );
+    CREATE TABLE IF NOT EXISTS mcp_tokens (
+      id INTEGER PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_used_at INTEGER
     );
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
@@ -95,7 +123,8 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       local_date TEXT NOT NULL,
       started_at INTEGER NOT NULL,
       finished_at INTEGER NOT NULL,
-      xp INTEGER NOT NULL
+      xp INTEGER NOT NULL,
+      user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id)
     );
     CREATE INDEX IF NOT EXISTS sessions_by_date ON sessions (local_date, finished_at DESC);
     CREATE TABLE IF NOT EXISTS session_sets (
@@ -118,6 +147,17 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
 
 /** Databases created before the `anim` (exercises) and `warmup` (workouts) columns or the Garmin link: add them. */
 function migrate(db: DatabaseSync): void {
+  db.exec('BEGIN');
+  try {
+    migrateSchema(db);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+function migrateSchema(db: DatabaseSync): void {
   const cols = (db.prepare('PRAGMA table_info(exercises)').all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('anim')) db.exec('ALTER TABLE exercises ADD COLUMN anim TEXT');
   const up = db.prepare('UPDATE exercises SET anim = ? WHERE builtin = 1 AND anim IS NULL AND name = ?');
@@ -132,6 +172,35 @@ function migrate(db: DatabaseSync): void {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_by_garmin ON sessions (garmin_activity_id)');
   const setCols = (db.prepare('PRAGMA table_info(session_sets)').all() as { name: string }[]).map((c) => c.name);
   if (!setCols.includes('done_at')) db.exec('ALTER TABLE session_sets ADD COLUMN done_at INTEGER');
+
+  // Accounts: member 1 is the local member and owns everything that exists before.
+  db.prepare("INSERT OR IGNORE INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (?, NULL, 'Membre', 0, ?)").run(LOCAL_USER_ID, Date.now());
+  if (!cols.includes('user_id')) db.exec('ALTER TABLE exercises ADD COLUMN user_id INTEGER REFERENCES users(id)');
+  db.prepare('UPDATE exercises SET user_id = ? WHERE builtin = 0 AND user_id IS NULL').run(LOCAL_USER_ID);
+  // SQLite refuses ADD COLUMN ... REFERENCES with a non-NULL default: migrated databases get the column without the foreign key (member 1 always exists).
+  if (!wcols.includes('user_id')) db.exec('ALTER TABLE workouts ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1');
+  if (!scols.includes('user_id')) db.exec('ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1');
+  const schedCols = (db.prepare('PRAGMA table_info(schedule)').all() as { name: string }[]).map((c) => c.name);
+  if (!schedCols.includes('user_id')) {
+    db.exec(`
+      CREATE TABLE schedule_new (
+        user_id INTEGER NOT NULL DEFAULT 1 REFERENCES users(id),
+        weekday INTEGER NOT NULL CHECK (weekday BETWEEN 0 AND 6),
+        workout_id INTEGER REFERENCES workouts(id) ON DELETE SET NULL,
+        PRIMARY KEY (user_id, weekday)
+      );
+      INSERT INTO schedule_new (user_id, weekday, workout_id) SELECT 1, weekday, workout_id FROM schedule;
+      DROP TABLE schedule;
+      ALTER TABLE schedule_new RENAME TO schedule;
+    `);
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id, finished_at DESC);
+    CREATE INDEX IF NOT EXISTS workouts_by_user ON workouts (user_id, position);
+  `);
+  // The rest time is personal; the Garmin keys follow in a later step.
+  db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key = 'restSeconds'").run(LOCAL_USER_ID);
+  db.exec("DELETE FROM settings WHERE key = 'restSeconds'");
 }
 
 /** First start: exercises, workouts A/B and the weekly schedule. Returns true if the seeding took place. */
@@ -164,11 +233,10 @@ function seedIfEmpty(db: DatabaseSync): boolean {
         insI.run(wid, exId, pos, it.sets, it.targetMin, it.targetMax);
       });
     });
-    const insS = db.prepare('INSERT INTO schedule (weekday, workout_id) VALUES (?, ?)');
-    SEED_SCHEDULE.forEach((w, day) => insS.run(day, w === null ? null : workoutIds[w]));
-    const insSet = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
-    insSet.run('restSeconds', String(DEFAULT_REST_SECONDS));
-    insSet.run('seeded', String(now));
+    const insS = db.prepare('INSERT INTO schedule (user_id, weekday, workout_id) VALUES (?, ?, ?)');
+    SEED_SCHEDULE.forEach((w, day) => insS.run(LOCAL_USER_ID, day, w === null ? null : workoutIds[w]));
+    setUserSetting(db, LOCAL_USER_ID, 'restSeconds', String(DEFAULT_REST_SECONDS));
+    db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run('seeded', String(now));
     db.prepare('COMMIT').run();
     return true;
   } catch (e) {
@@ -183,4 +251,12 @@ export function getSetting(db: DatabaseSync, key: string): string | undefined {
 
 export function setSetting(db: DatabaseSync, key: string, value: string): void {
   db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+}
+
+export function getUserSetting(db: DatabaseSync, userId: number, key: string): string | undefined {
+  return (db.prepare('SELECT value FROM user_settings WHERE user_id = ? AND key = ?').get(userId, key) as { value: string } | undefined)?.value;
+}
+
+export function setUserSetting(db: DatabaseSync, userId: number, key: string, value: string): void {
+  db.prepare('INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value').run(userId, key, value);
 }

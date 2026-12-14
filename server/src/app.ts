@@ -4,11 +4,12 @@ import type { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { extname, join } from 'node:path';
-import { getSetting, setSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
+import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminSync } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
 import { statsSummary } from './stats.ts';
+import { LOCAL_USER_ID } from './users.ts';
 import { handleMcpRequest } from './mcp.ts';
 
 export interface AppOptions {
@@ -126,7 +127,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     for (const r of q.schedule.all() as { weekday: number; workout_id: number | null }[]) days[r.weekday] = r.workout_id;
     return days;
   };
-  const restSeconds = () => Number(getSetting(db, 'restSeconds') ?? 90);
+  const restSeconds = () => Number(getUserSetting(db, LOCAL_USER_ID, 'restSeconds') ?? 90);
 
   const localMediaPath = (media: string | null) => (media && media.startsWith('/media/') ? join(mediaDir, media.slice('/media/'.length)) : null);
   const removeLocalMedia = (media: string | null) => {
@@ -374,15 +375,15 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const days = b.days;
     if (!Array.isArray(days) || days.length !== 7) return c.json({ error: '7 jours attendus' }, 400);
     for (const d of days) if (d !== null && (!isInt(d) || !q.workout.get(d))) return c.json({ error: 'séance inconnue' }, 400);
-    const up = db.prepare('INSERT INTO schedule (weekday, workout_id) VALUES (?, ?) ON CONFLICT(weekday) DO UPDATE SET workout_id = excluded.workout_id');
-    (days as (number | null)[]).forEach((d, i) => up.run(i, d));
+    const up = db.prepare('INSERT INTO schedule (user_id, weekday, workout_id) VALUES (?, ?, ?) ON CONFLICT(user_id, weekday) DO UPDATE SET workout_id = excluded.workout_id');
+    (days as (number | null)[]).forEach((d, i) => up.run(LOCAL_USER_ID, i, d));
     return c.json({ schedule: scheduleJson() });
   });
 
   app.put('/api/settings', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     if (!isInt(b.restSeconds) || b.restSeconds < 10 || b.restSeconds > 600) return c.json({ error: 'repos entre 10 et 600 s' }, 400);
-    setSetting(db, 'restSeconds', String(b.restSeconds));
+    setUserSetting(db, LOCAL_USER_ID, 'restSeconds', String(b.restSeconds));
     return c.json({ restSeconds: restSeconds() });
   });
 
