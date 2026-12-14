@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { openDb } from './db.ts';
 import { createApp } from './app.ts';
 import { createMcpServer, parisDate } from './mcp.ts';
+import { createMcpToken, deleteMcpToken } from './mcpTokens.ts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
@@ -169,4 +170,42 @@ test('MCP reads only the member it is built for', async () => {
   const program = await call(2, 'get_program');
   assert.deepEqual(program.workouts.map((w: { name: string }) => w.name), ['Seance deux']);
   assert.ok(!(await call(1, 'get_program')).workouts.some((w: { name: string }) => w.name === 'Seance deux'));
+});
+
+test('a member\'s token reads that member\'s programme only', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, post, cleanup } = setup();
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 'b', 'Bob', 0, 0)").run();
+  db.prepare("INSERT INTO workouts (name, created_at, user_id) VALUES ('Bob only', 0, 2)").run();
+  const { token } = createMcpToken(db, 2, 'Bob', 0);
+  const names = async (bearer: string) => {
+    const res = await post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_program', arguments: {} } }, bearer);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { result: { content: { text: string }[] } };
+    return (JSON.parse(body.result.content[0].text).workouts as { name: string }[]).map((w) => w.name);
+  };
+  assert.deepEqual(await names(token), ['Bob only']);
+  assert.deepEqual(await names(TOKEN), ['Séance A', 'Séance B', 'Séance C']);
+  delete process.env.MCP_TOKEN;
+  assert.deepEqual(await names(token), ['Bob only'], 'a personal token works without the variable');
+  cleanup();
+});
+
+test('a deleted token is refused with 401', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, post, cleanup } = setup();
+  const { id, token } = createMcpToken(db, 1, 'x', 0);
+  assert.equal((await post(initialize, token)).status, 200);
+  deleteMcpToken(db, 1, id);
+  assert.equal((await post(initialize, token)).status, 401);
+  cleanup();
+});
+
+test('no variable and no token: 503; a wrong bearer once a token exists: 401', async () => {
+  delete process.env.MCP_TOKEN;
+  const { db, post, cleanup } = setup();
+  assert.equal((await post(initialize)).status, 503);
+  createMcpToken(db, 1, 'x', 0);
+  assert.equal((await post(initialize, 'nope')).status, 401);
+  cleanup();
 });

@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { isValidDate, weeklySummary } from './weekly.ts';
 import { LOCAL_USER_ID } from './users.ts';
+import { userForMcpToken } from './mcpTokens.ts';
 
 /**
  * Trainerr's MCP server, read-only: an assistant reads the weekly review,
@@ -168,30 +169,37 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
   return server;
 }
 
-/** The expected token, or null if MCP is disabled (variable absent). */
+/** The MCP_TOKEN variable (it reads member 1), or null if absent. */
 function expectedToken(): string | null {
   const t = process.env.MCP_TOKEN?.trim();
   return t ? t : null;
 }
 
-function tokenMatches(header: string | null, expected: string): boolean {
+function bearerOf(header: string | null): string | null {
   const m = header?.match(/^Bearer\s+(.+)$/i);
-  if (!m) return false;
-  const given = Buffer.from(m[1].trim());
-  const want = Buffer.from(expected);
-  return given.length === want.length && timingSafeEqual(given, want);
+  return m ? m[1].trim() : null;
 }
 
-/** HTTP entry point: checks the token, then hands the request to the MCP transport. */
+function sameToken(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** HTTP entry point: resolves the member from the bearer, then hands the request to the MCP transport. */
 export async function handleMcpRequest(req: Request, db: DatabaseSync, now?: () => number): Promise<Response> {
   const expected = expectedToken();
-  if (!expected) {
+  if (!expected && !db.prepare('SELECT 1 FROM mcp_tokens LIMIT 1').get()) {
     return Response.json({ error: 'MCP désactivé : définir MCP_TOKEN.' }, { status: 503 });
   }
-  if (!tokenMatches(req.headers.get('authorization'), expected)) {
+  const given = bearerOf(req.headers.get('authorization'));
+  let userId: number | undefined;
+  if (given && expected && sameToken(given, expected)) userId = LOCAL_USER_ID;
+  else if (given) userId = userForMcpToken(db, given, (now ?? Date.now)());
+  if (userId === undefined) {
     return Response.json({ error: 'Jeton MCP manquant ou invalide.' }, { status: 401, headers: { 'www-authenticate': 'Bearer realm="trainerr"' } });
   }
-  const server = createMcpServer(db, LOCAL_USER_ID, now);
+  const server = createMcpServer(db, userId, now);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   try {
     await server.connect(transport);

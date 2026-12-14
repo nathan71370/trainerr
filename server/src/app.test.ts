@@ -944,3 +944,33 @@ test('each member has their own Garmin link, and a finished session is sent on i
   assert.deepEqual(started[0][1], [done.body.id]);
   rmSync(mediaDir, { recursive: true, force: true });
 });
+
+test('MCP tokens: the secret is shown once, the list is per member, only the owner deletes', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { name: 'Ada', admin: true });
+  const bob = as('b', { name: 'Bob' });
+  await ada('/api/bootstrap');
+  await bob('/api/bootstrap');
+  const made = await bob('/api/mcp-tokens', post({ label: '  Laptop  ' }));
+  assert.equal(made.status, 201);
+  assert.match(made.body.token, /^trn_/);
+  const listed = (await bob('/api/mcp-tokens')).body;
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].label, 'Laptop');
+  assert.equal(JSON.stringify(listed).includes(made.body.token), false);
+  assert.deepEqual((await ada('/api/mcp-tokens')).body, []);
+  assert.equal((await ada(`/api/mcp-tokens/${made.body.id}`, DEL)).status, 404);
+  assert.equal((await bob(`/api/mcp-tokens/${made.body.id}`, DEL)).status, 200);
+  assert.equal((await bob(`/api/mcp-tokens/${made.body.id}`, DEL)).status, 404);
+  await bob('/api/mcp-tokens', post({}));
+  assert.equal((await bob('/api/mcp-tokens')).body[0].label, 'MCP');
+  cleanup();
+});
+
+test('MCP tokens: the eleventh token is refused', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { name: 'Ada', admin: true });
+  for (let i = 0; i < 10; i++) assert.equal((await ada('/api/mcp-tokens', post({ label: `t${i}` }))).status, 201);
+  assert.equal((await ada('/api/mcp-tokens', post({ label: 'one too many' }))).status, 400);
+  cleanup();
+});

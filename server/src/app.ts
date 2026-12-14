@@ -12,6 +12,7 @@ import { statsSummary } from './stats.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
 import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
+import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 
 export interface AppOptions {
   db: DatabaseSync;
@@ -636,6 +637,22 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   // ---- read-only MCP server (Bearer token MCP_TOKEN, outside the same-origin guard) ----
   app.all('/mcp', (c) => handleMcpRequest(c.req.raw, db, now));
+
+  // ---- personal MCP tokens (the secret is shown once, on creation) ----
+  app.get('/api/mcp-tokens', (c) => c.json(listMcpTokens(db, me(c))));
+
+  app.post('/api/mcp-tokens', async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    const uid = me(c);
+    if (listMcpTokens(db, uid).length >= 10) return c.json({ error: '10 jetons MCP au maximum' }, 400);
+    const { id, token } = createMcpToken(db, uid, str(b.label, 40) || 'MCP', now());
+    return c.json({ id, token }, 201);
+  });
+
+  app.delete('/api/mcp-tokens/:id', (c) => {
+    if (!deleteMcpToken(db, me(c), Number(c.req.param('id')))) return c.json({ error: 'jeton inconnu' }, 404);
+    return c.json({ ok: true });
+  });
 
   // ---- Garmin Connect ----
   const garminFailure = (e: unknown) => (e instanceof GarminError ? e.message : 'Garmin injoignable');
