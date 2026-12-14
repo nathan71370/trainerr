@@ -73,3 +73,13 @@ test('none mode: 404 indisponible', async () => {
   }
   cleanup();
 });
+
+test('a non-numeric or fractional session id is 404 on the like routes', async () => {
+  const { bob, cleanup } = await world();
+  for (const id of ['abc', '1.5', '1e0', '-1']) {
+    assert.equal((await bob(`/api/sessions/${id}/like`, put({}))).status, 404, id);
+    assert.equal((await bob(`/api/sessions/${id}/like`, DEL)).status, 404, id);
+    assert.equal((await bob(`/api/sessions/${id}/likes`)).status, 404, id);
+  }
+  cleanup();
+});

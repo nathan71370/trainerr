@@ -12,8 +12,16 @@ export const hasLiked = (db: DatabaseSync, sessionId: number, userId: number): b
  * unlike, so unliking then liking again does not count as a first like (one notification per liker per session).
  */
 export function likeSession(db: DatabaseSync, sessionId: number, userId: number, now: number): { likes: number; first: boolean } {
-  db.prepare('INSERT OR IGNORE INTO session_likes (session_id, user_id, created_at) VALUES (?, ?, ?)').run(sessionId, userId, now);
-  const first = db.prepare('INSERT OR IGNORE INTO like_pushes (session_id, user_id) VALUES (?, ?)').run(sessionId, userId).changes === 1;
+  let first: boolean;
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT OR IGNORE INTO session_likes (session_id, user_id, created_at) VALUES (?, ?, ?)').run(sessionId, userId, now);
+    first = db.prepare('INSERT OR IGNORE INTO like_pushes (session_id, user_id) VALUES (?, ?)').run(sessionId, userId).changes === 1;
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
   return { likes: likeCount(db, sessionId), first };
 }
 

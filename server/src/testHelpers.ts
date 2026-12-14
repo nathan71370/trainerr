@@ -20,10 +20,11 @@ const bodyOf = async (res: Response): Promise<Body> => {
 type FakeResult = 'ok' | 'gone' | 'failed' | Error;
 
 /** A push sender that records what it is asked to send; `result` decides each answer (an Error is thrown). */
-export function fakePush(result: (to: PushTarget) => FakeResult = () => 'ok') {
+export function fakePush(result: (to: PushTarget) => FakeResult = () => 'ok', extraHosts: string[] = []) {
   const calls: { to: PushTarget; msg: PushMessage }[] = [];
   const sender: PushSender & { calls: typeof calls } = {
     publicKey: 'test-public-key',
+    extraHosts,
     calls,
     async send(to, msg) {
       calls.push({ to, msg });

@@ -8,7 +8,7 @@ import { LOCAL_USER_ID } from './users.ts';
 import { moveLegacyGarminTokens, processBridge } from './garminBridge.ts';
 import { createGarminSync, type GarminSync } from './garminSync.ts';
 import { webPushSender } from './webPush.ts';
-import type { PushSender } from './push.ts';
+import { parsePushHosts, type PushSender } from './push.ts';
 
 const port = Number(process.env.PORT ?? 3000);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -49,7 +49,7 @@ const garmin = (userId: number): GarminSync => {
 let push: PushSender | undefined;
 if (auth.mode === 'oidc') {
   try {
-    push = webPushSender(db, process.env.VAPID_SUBJECT?.trim() || process.env.APP_URL?.trim() || 'https://localhost');
+    push = webPushSender(db, process.env.VAPID_SUBJECT?.trim() || process.env.APP_URL?.trim() || 'https://localhost', parsePushHosts(process.env.PUSH_HOSTS));
   } catch (err) {
     console.error(`${(err as Error).message}\nArrêt.`);
     process.exit(1);

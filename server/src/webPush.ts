@@ -26,13 +26,14 @@ function vapidKeys(db: DatabaseSync): { publicKey: string; privateKey: string } 
 }
 
 /** `subject`: an https: URL or a mailto: address the push services may contact; checked here so a wrong one stops the start. */
-export function webPushSender(db: DatabaseSync, subject: string): PushSender {
+export function webPushSender(db: DatabaseSync, subject: string, extraHosts: readonly string[] = []): PushSender {
   let protocol = '';
   try { protocol = new URL(subject).protocol; } catch { /* checked below */ }
   if (protocol !== 'https:' && protocol !== 'mailto:') throw new Error('VAPID_SUBJECT must be an https: URL or a mailto: address');
   const { publicKey, privateKey } = vapidKeys(db);
   return {
     publicKey,
+    extraHosts,
     async send(to, msg) {
       let timer: NodeJS.Timeout | undefined;
       // web-push's timeout is an idle timeout: the deadline also bounds a service that answers slowly

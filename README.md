@@ -90,6 +90,7 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the OpenID Connect provider and this app's client | required with `oidc` |
 | `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` |
 | `VAPID_SUBJECT` | contact given to the push services with notifications, an `https:` URL or a `mailto:` address; the VAPID keys are created in the database on first start | `APP_URL` |
+| `PUSH_HOSTS` | extra push-service hosts allowed as notification endpoints, comma-separated suffixes (the push services of Chrome, Firefox, Safari and Edge are always allowed) | unset |
 | `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |
 | `TRAINERR_TZ` | time zone used for the local start time of Garmin activities | `Europe/Paris` |
 | `TRAINERR_PORT` | port published by `compose.yaml` | `3000` |

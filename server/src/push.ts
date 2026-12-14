@@ -8,7 +8,12 @@ import { getUserSetting, setUserSetting } from './db.ts';
 
 export interface PushMessage { title: string; body: string; url: string; tag: string }
 export interface PushTarget { endpoint: string; p256dh: string; auth: string }
-export interface PushSender { publicKey: string; send(to: PushTarget, msg: PushMessage): Promise<'ok' | 'gone' | 'failed'> }
+export interface PushSender {
+  publicKey: string;
+  /** host suffixes accepted besides the known push services (PUSH_HOSTS) */
+  extraHosts?: readonly string[];
+  send(to: PushTarget, msg: PushMessage): Promise<'ok' | 'gone' | 'failed'>;
+}
 /** `sessions`: 'all', or the ids of the members whose finished sessions notify me */
 export interface NotificationPrefs { sessions: 'all' | number[]; likes: boolean }
 
@@ -18,6 +23,8 @@ const MAX_SUBSCRIPTIONS = 10;
 const MAX_ENDPOINT = 2000;
 /** no push for a session that ended longer ago than this when it is saved (offline for a day, history upload) */
 export const FRESH_SESSION_MS = 12 * 3_600_000;
+/** a session that ends further in the future than this (a wrong clock) sends nothing either */
+const FUTURE_SLACK_MS = 5 * 60_000;
 const TITLE = 'Trainerr';
 
 const isId = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0;
@@ -54,18 +61,40 @@ export function savePrefs(db: DatabaseSync, userId: number, prefs: NotificationP
 
 const KEY = /^[A-Za-z0-9_-]{1,200}={0,2}$/;
 
-/** A subscription sent by a browser (PushSubscription.toJSON()), or undefined when invalid. */
-export function parseSubscription(v: unknown): PushTarget | undefined {
-  if (v === null || typeof v !== 'object') return undefined;
-  const { endpoint, keys } = v as Record<string, unknown>;
-  if (typeof endpoint !== 'string' || endpoint.length > MAX_ENDPOINT) return undefined;
+/** The browsers' push services: the server only ever sends to them (no request to an arbitrary or internal host). */
+const PUSH_HOST_EXACT = ['fcm.googleapis.com'];
+const PUSH_HOST_SUFFIXES = ['.push.services.mozilla.com', '.push.apple.com', '.notify.windows.com'];
+const IP_LITERAL = /^(\d{1,3}\.){3}\d{1,3}$|^\[/;
+
+/** Parses `PUSH_HOSTS` (comma-separated host suffixes) into suffixes without their leading dot. */
+export function parsePushHosts(v: string | undefined): string[] {
+  return (v ?? '').split(',').map((h) => h.trim().toLowerCase().replace(/^\.+/, '')).filter(Boolean);
+}
+
+/** An https URL of a known push service (or an extra host suffix): default port, no credentials, no IP literal. */
+export function isPushEndpoint(endpoint: string, extraHosts: readonly string[] = []): boolean {
+  if (endpoint.length > MAX_ENDPOINT) return false;
   let url: URL;
   try {
     url = new URL(endpoint);
   } catch {
-    return undefined;
+    return false;
   }
-  if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+  if (url.protocol !== 'https:' || url.port !== '' || url.username || url.password) return false;
+  const host = url.hostname;
+  if (IP_LITERAL.test(host)) return false;
+  return (
+    PUSH_HOST_EXACT.includes(host) ||
+    PUSH_HOST_SUFFIXES.some((sfx) => host.endsWith(sfx)) ||
+    extraHosts.some((h) => host === h || host.endsWith(`.${h}`))
+  );
+}
+
+/** A subscription sent by a browser (PushSubscription.toJSON()), or undefined when invalid. */
+export function parseSubscription(v: unknown, extraHosts: readonly string[] = []): PushTarget | undefined {
+  if (v === null || typeof v !== 'object') return undefined;
+  const { endpoint, keys } = v as Record<string, unknown>;
+  if (typeof endpoint !== 'string' || !isPushEndpoint(endpoint, extraHosts)) return undefined;
   if (keys === null || typeof keys !== 'object') return undefined;
   const { p256dh, auth } = keys as Record<string, unknown>;
   if (typeof p256dh !== 'string' || typeof auth !== 'string' || !KEY.test(p256dh) || !KEY.test(auth)) return undefined;
@@ -103,7 +132,13 @@ const subscriptionsOf = (db: DatabaseSync, userIds: number[]): SubRow[] => {
 };
 
 /** Sends to every device concurrently; 'gone' deletes that subscription. Never rejects. Returns how many were accepted. */
-async function deliver(db: DatabaseSync, push: PushSender, subs: SubRow[], msg: PushMessage): Promise<number> {
+async function deliver(db: DatabaseSync, push: PushSender, all: SubRow[], msg: PushMessage): Promise<number> {
+  // checked again at send time: a row saved before the allow-list (or after PUSH_HOSTS shrank) is dropped, never called
+  const subs = all.filter((s) => {
+    if (isPushEndpoint(s.endpoint, push.extraHosts)) return true;
+    db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(s.id);
+    return false;
+  });
   const results = await Promise.allSettled(
     subs.map(async (s) => {
       const r = await push.send({ endpoint: s.endpoint, p256dh: s.p256dh, auth: s.auth }, msg);
@@ -143,12 +178,12 @@ const sessionFacts = (db: DatabaseSync, sessionId: number) =>
 
 /**
  * A member finished a session: every other member who follows them is notified, on each of their devices.
- * Nothing when the session ended more than 12 hours before `now`. Never rejects.
+ * Nothing when the session ended more than 12 hours before `now`, or more than 5 minutes after it. Never rejects.
  */
 export function notifySessionFinished(db: DatabaseSync, push: PushSender, sessionId: number, now: number): Promise<void> {
   return safely('session notification', async () => {
     const s = sessionFacts(db, sessionId);
-    if (!s || now - s.finished_at > FRESH_SESSION_MS) return;
+    if (!s || now - s.finished_at > FRESH_SESSION_MS || s.finished_at - now > FUTURE_SLACK_MS) return;
     const others = (db.prepare('SELECT id FROM users WHERE id <> ? ORDER BY id').all(s.user_id) as { id: number }[]).map((u) => u.id);
     const recipients = others.filter((id) => {
       const p = readPrefs(db, id).sessions;

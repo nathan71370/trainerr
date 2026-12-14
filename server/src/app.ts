@@ -180,8 +180,11 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   const social = () => auth.mode !== 'none';
   /** the push sender when notifications are on */
   const pusher = (): PushSender | undefined => (social() ? push : undefined);
-  /** starts a notification job after the response; the jobs never reject (they catch and log themselves) */
-  const background = (job: Promise<unknown>) => onNotify?.(job);
+  /** starts a notification job on the next turn of the event loop, after the response; jobs never reject (they catch and log themselves) */
+  const background = (start: () => Promise<unknown>) => {
+    const job = new Promise((resolve) => setImmediate(() => resolve(start())));
+    onNotify?.(job);
+  };
 
   const localMediaPath = (media: string | null) => (media && media.startsWith('/media/') ? join(mediaDir, media.slice('/media/'.length)) : null);
   const removeLocalMedia = (media: string | null) => {
@@ -544,7 +547,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     garmin(uid).start([id]);
     // only here, never on the replay above; an old session saved late is filtered by notifySessionFinished (12 h)
     const sender = pusher();
-    if (sender) background(notifySessionFinished(db, sender, id, now()));
+    if (sender) {
+      const at = now();
+      background(() => notifySessionFinished(db, sender, id, at));
+    }
     return c.json({ id, xp, profile: profileJson(uid) }, 201);
   });
 
@@ -583,27 +589,38 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // ---- likes: any member's session, never one's own ----
+  /** session id from the path: a plain positive integer, else undefined (404) */
+  const sessionParam = (c: Context): number | undefined => {
+    const raw = c.req.param('id') ?? '';
+    return /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : undefined;
+  };
   app.put('/api/sessions/:id/like', (c) => {
     if (!social()) return c.json({ error: 'indisponible' }, 404);
-    const id = Number(c.req.param('id'));
+    const id = sessionParam(c);
+    if (id === undefined) return c.json({ error: 'séance inconnue' }, 404);
     const s = q.session.get(id) as Json | undefined;
     if (!s) return c.json({ error: 'séance inconnue' }, 404);
     if (s.user_id === me(c)) return c.json({ error: 'pas sur ta propre séance' }, 400);
     const r = likeSession(db, id, me(c), now());
     // the first like ever of this member on this session, never after an unlike
     const sender = pusher();
-    if (r.first && sender) background(notifySessionLiked(db, sender, id, me(c)));
+    if (r.first && sender) {
+      const liker = me(c);
+      background(() => notifySessionLiked(db, sender, id, liker));
+    }
     return c.json({ ...r, liked: true });
   });
   app.delete('/api/sessions/:id/like', (c) => {
     if (!social()) return c.json({ error: 'indisponible' }, 404);
-    const id = Number(c.req.param('id'));
+    const id = sessionParam(c);
+    if (id === undefined) return c.json({ error: 'séance inconnue' }, 404);
     if (!q.session.get(id)) return c.json({ error: 'séance inconnue' }, 404);
     return c.json({ ...unlikeSession(db, id, me(c)), liked: false });
   });
   app.get('/api/sessions/:id/likes', (c) => {
     if (!social()) return c.json({ error: 'indisponible' }, 404);
-    const id = Number(c.req.param('id'));
+    const id = sessionParam(c);
+    if (id === undefined) return c.json({ error: 'séance inconnue' }, 404);
     if (!q.session.get(id)) return c.json({ error: 'séance inconnue' }, 404);
     return c.json(likers(db, id));
   });
@@ -612,7 +629,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   const noPush = (c: Context) => c.json({ error: 'indisponible' }, 404);
   app.post('/api/push/subscriptions', async (c) => {
     if (!pusher()) return noPush(c);
-    const t = parseSubscription(await c.req.json().catch(() => null));
+    const t = parseSubscription(await c.req.json().catch(() => null), pusher()!.extraHosts);
     if (!t) return c.json({ error: 'abonnement invalide' }, 400);
     saveSubscription(db, me(c), t, now());
     return c.body(null, 204);

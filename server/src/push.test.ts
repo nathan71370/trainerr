@@ -1,14 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb, getSetting } from './db.ts';
-import { parsePrefs, type PushTarget } from './push.ts';
+import { parsePrefs, parsePushHosts, type PushTarget } from './push.ts';
 import { webPushSender } from './webPush.ts';
 import { DEL, TEST_NOW, fakePush, post, put, setup, setupMembers, type Body } from './testHelpers.ts';
 
 const T = Date.parse('2026-11-06T08:00:00Z'); // 10 h before TEST_NOW
 const HOUR = 3_600_000;
 const KEYS = { p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) };
-const endpoint = (name: string) => `https://push.example.test/${name}`;
+const endpoint = (name: string) => `https://fcm.googleapis.com/fcm/send/${name}`;
 const sub = (name: string) => post({ endpoint: endpoint(name), keys: KEYS });
 const unsub = (name: string): RequestInit => ({ ...DEL, body: JSON.stringify({ endpoint: endpoint(name) }) });
 
@@ -136,7 +136,7 @@ test('a failing or throwing push service keeps the subscriptions and the save st
   }
   assert.equal(w.push.calls.length, 2);
   assert.deepEqual(subsOf(w.db).map((s) => s.endpoint), [endpoint('bob'), endpoint('cleo')]);
-  assert.ok(!JSON.stringify(errors).includes('push.example.test'), 'no endpoint in the logs');
+  assert.ok(!JSON.stringify(errors).includes('fcm.googleapis.com'), 'no endpoint in the logs');
   w.cleanup();
 });
 
@@ -211,9 +211,9 @@ test('a member deletes only their own subscription', async () => {
 test('subscription validation and the limit of 10 per member', async () => {
   const w = await world();
   for (const body of [
-    { endpoint: 'http://push.example.test/x', keys: KEYS },
+    { endpoint: 'http://fcm.googleapis.com/x', keys: KEYS },
     { endpoint: 'not a url', keys: KEYS },
-    { endpoint: `https://push.example.test/${'x'.repeat(2000)}`, keys: KEYS },
+    { endpoint: `https://fcm.googleapis.com/${'x'.repeat(2000)}`, keys: KEYS },
     { endpoint: endpoint('x'), keys: { p256dh: 'B'.repeat(87) } },
     { endpoint: endpoint('x'), keys: { p256dh: 'not base64!', auth: 'a'.repeat(22) } },
     { endpoint: endpoint('x') },
@@ -244,7 +244,7 @@ test('bootstrap: public key and preferences, never an endpoint or a key', async 
   assert.deepEqual(boot.push, { publicKey: 'test-public-key' });
   assert.deepEqual(boot.settings.notifications, { sessions: 'all', likes: true });
   const text = JSON.stringify(boot);
-  assert.ok(!text.includes('push.example.test'));
+  assert.ok(!text.includes('fcm.googleapis.com'));
   assert.ok(!text.includes(KEYS.p256dh) && !text.includes(KEYS.auth));
   w.cleanup();
 });
@@ -282,4 +282,71 @@ test('webPushSender: the VAPID pair is generated once and kept', () => {
 test('webPushSender: an invalid subject stops the start', () => {
   const db = openDb(':memory:');
   assert.throws(() => webPushSender(db, 'ftp://example.test'));
+});
+
+test('only the known push services are accepted as endpoints', async () => {
+  const w = await world();
+  const refused = [
+    'https://internal.example/x', 'https://localhost/x', 'https://10.0.0.1/x', 'https://[::1]/x', 'https://127.0.0.1/x',
+    'https://fcm.googleapis.com.evil.example/x', 'https://evilpush.apple.com/x', 'https://push.apple.com.evil.example/x',
+    'https://notify.windows.com/x', 'https://fcm.googleapis.com:8443/x', 'https://user:pw@fcm.googleapis.com/x',
+    'https://fcm.googleapis.com./x', 'https://evil.example/fcm.googleapis.com',
+  ];
+  for (const e of refused) {
+    const r = await w.bob('/api/push/subscriptions', post({ endpoint: e, keys: KEYS }));
+    assert.deepEqual(r, { status: 400, body: { error: 'abonnement invalide' } }, e);
+  }
+  const accepted = [
+    'https://fcm.googleapis.com/fcm/send/abc', 'https://fcm.googleapis.com:443/wp/abc', 'https://updates.push.services.mozilla.com/wpush/v2/abc',
+    'https://web.push.apple.com/abc', 'https://wns2-par02p.notify.windows.com/w/?token=abc',
+  ];
+  for (const e of accepted) assert.equal((await w.bob('/api/push/subscriptions', post({ endpoint: e, keys: KEYS }))).status, 204, e);
+  w.cleanup();
+});
+
+test('PUSH_HOSTS: extra host suffixes given to the sender are accepted', async () => {
+  const push = fakePush(undefined, ['push.example.test']);
+  const ctx = setupMembers({ push });
+  const bob = ctx.as('demo-b', { name: 'Bob' });
+  for (const e of ['https://push.example.test/a', 'https://eu.push.example.test/a']) {
+    assert.equal((await bob('/api/push/subscriptions', post({ endpoint: e, keys: KEYS }))).status, 204, e);
+  }
+  assert.equal((await bob('/api/push/subscriptions', post({ endpoint: 'https://xpush.example.test/a', keys: KEYS }))).status, 400);
+  ctx.cleanup();
+});
+
+test('a stored subscription whose host is no longer allowed is skipped and deleted at send time', async () => {
+  const w = await world();
+  w.db.prepare('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(w.ids.bob, 'https://internal.example/x', KEYS.p256dh, KEYS.auth, TEST_NOW);
+  await w.save(w.ada);
+  await w.settle();
+  assert.deepEqual(w.sent().sort(), [endpoint('bob'), endpoint('cleo')]);
+  assert.deepEqual(subsOf(w.db).map((s) => s.endpoint), [endpoint('bob'), endpoint('cleo')]);
+  w.cleanup();
+});
+
+test('a session that ends more than 5 minutes in the future sends nothing', async () => {
+  const w = await world();
+  await w.save(w.ada, { startedAt: TEST_NOW, finishedAt: TEST_NOW + 6 * 60_000 });
+  await w.settle();
+  assert.equal(w.push.calls.length, 0);
+  await w.save(w.ada, { startedAt: TEST_NOW + 1, finishedAt: TEST_NOW + 4 * 60_000 });
+  await w.settle();
+  assert.equal(w.push.calls.length, 2);
+  w.cleanup();
+});
+
+test('notifications start after the response, not inside the request', async () => {
+  const w = await world();
+  await w.save(w.ada);
+  assert.equal(w.push.calls.length, 0, 'nothing sent before the response');
+  await w.settle();
+  assert.equal(w.push.calls.length, 2);
+  w.cleanup();
+});
+
+test('parsePushHosts', () => {
+  assert.deepEqual(parsePushHosts(' .Push.Example.test, ,other.test '), ['push.example.test', 'other.test']);
+  assert.deepEqual(parsePushHosts(undefined), []);
 });
