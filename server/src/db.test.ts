@@ -43,7 +43,7 @@ function legacyDb(): DatabaseSync {
     INSERT INTO exercises (id, name, builtin, created_at) VALUES (1, 'Mine', 0, 1), (2, 'Tractions', 1, 1);
     INSERT INTO workouts (id, name, created_at) VALUES (1, 'Séance A', 1);
     INSERT INTO schedule (weekday, workout_id) VALUES (0, 1);
-    INSERT INTO sessions (id, workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (1, 1, 'Séance A', '2026-11-06', 1, 2, 10);
+    INSERT INTO sessions (id, workout_id, workout_name, local_date, started_at, finished_at, xp, garmin_activity_id, garmin_sets_ok) VALUES (1, 1, 'Séance A', '2026-11-06', 1, 2, 10, '987654321', 1);
     INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps) VALUES (1, 1, 'Mine', 0, 8);
     INSERT INTO settings (key, value) VALUES ('restSeconds', '120'), ('garminEmail', 'x'), ('garmin:name', 'Alex'), ('seeded', '1');
   `);
@@ -57,6 +57,8 @@ test('a database from before accounts is migrated to member 1', () => {
   const db = openDb(legacyDb());
   assert.equal(one(db, 'SELECT user_id FROM workouts WHERE id = 1').user_id, 1);
   assert.equal(one(db, 'SELECT user_id FROM sessions WHERE id = 1').user_id, 1);
+  // the Garmin link survives: a session already sent is not sent twice
+  assert.deepEqual({ ...one(db, 'SELECT garmin_activity_id, garmin_sets_ok FROM sessions WHERE id = 1') }, { garmin_activity_id: '987654321', garmin_sets_ok: 1 });
   assert.deepEqual({ ...one(db, 'SELECT user_id, weekday, workout_id FROM schedule WHERE weekday = 0') }, { user_id: 1, weekday: 0, workout_id: 1 });
   assert.equal(one(db, 'SELECT user_id FROM exercises WHERE id = 1').user_id, 1);
   assert.equal(one(db, 'SELECT user_id FROM exercises WHERE id = 2').user_id, null);
