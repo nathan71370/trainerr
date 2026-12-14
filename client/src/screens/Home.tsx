@@ -118,7 +118,7 @@ export function Home() {
             <div className="blank">Ta première séance terminée apparaîtra ici, avec son XP.</div>
           ) : (
             <ul className="sessions">
-              {recentSessions.slice(0, 6).map((s) => {
+              {recentSessions.slice(0, 3).map((s) => {
                 const d = fmtShortDate(s.date);
                 return (
                   <li key={s.id}>
@@ -139,7 +139,7 @@ export function Home() {
               })}
             </ul>
           )}
-          {recentSessions.length > 6 && (
+          {recentSessions.length > 3 && (
             <button className="link" style={{ marginTop: 12 }} onClick={() => go({ name: 'history' })}>
               Tout l’historique
             </button>

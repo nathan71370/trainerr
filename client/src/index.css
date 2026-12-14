@@ -50,6 +50,12 @@ body {
 }
 .main {
   padding-top: calc(env(safe-area-inset-top) + 28px);
+  /* hidden labels (.sr, absolutely placed) must stay inside this scroller: without it they stretched the page
+     itself and a second scrollbar appeared next to this one */
+  position: relative;
+  /* a discreet scrollbar: thin, no track */
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
 .screen {
   max-width: 1180px;
