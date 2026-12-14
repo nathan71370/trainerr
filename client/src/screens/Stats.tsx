@@ -17,8 +17,11 @@ const fmtRange = (from: string, to: string, today: string) => {
 };
 const dayNumber = (date: string) => Math.round(Date.parse(`${date}T12:00:00Z`) / 86_400_000);
 
-/** Stats over a chosen period: every figure and chart below is recomputed by the server for that period. */
-export function Stats() {
+/**
+ * Stats over a chosen period: every figure and chart below is recomputed by the server for that period.
+ * `memberId`: another member's stats, inside their page (which has its own title): no title of its own here.
+ */
+export function Stats({ memberId }: { memberId?: number } = {}) {
   const { go } = useStore();
   const today = localDate();
   const [period, setPeriod] = useState<Period>(loadPeriod);
@@ -30,8 +33,7 @@ export function Stats() {
     let stale = false;
     setError(null);
     const { from, to } = periodRange(period, today);
-    api
-      .stats(from, to)
+    (memberId === undefined ? api.stats(from, to) : api.memberStats(memberId, from, to))
       .then((stats) => {
         if (!stale) setData({ period, stats });
       })
@@ -41,7 +43,7 @@ export function Stats() {
     return () => {
       stale = true;
     };
-  }, [period, today, attempt]);
+  }, [period, today, attempt, memberId]);
 
   const pick = (p: Period) => {
     savePeriod(p);
@@ -50,14 +52,17 @@ export function Stats() {
   // the previous period stays on screen, dimmed, while the new one loads
   const loading = !data || data.period !== period;
   const s = data?.stats;
+  const range = s ? (s.totals.sessions === 0 && s.all ? 'Aucune séance enregistrée' : `${s.all ? 'Depuis le début, ' : ''}${fmtRange(s.from, s.to, today)}`) : 'Chargement…';
 
   return (
     <>
-      <Top title="Stats" sub={s ? (s.totals.sessions === 0 && s.all ? 'Aucune séance enregistrée' : `${s.all ? 'Depuis le début, ' : ''}${fmtRange(s.from, s.to, today)}`) : 'Chargement…'}>
-        <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'weekly' })}>
-          Bilan de la semaine
-        </button>
-      </Top>
+      {memberId === undefined && (
+        <Top title="Stats" sub={range}>
+          <button className="btn btn-quiet btn-sm" onClick={() => go({ name: 'weekly' })}>
+            Bilan de la semaine
+          </button>
+        </Top>
+      )}
 
       <div className="seg stats-period" role="group" aria-label="Période">
         {PERIODS.map((p) => (
@@ -66,6 +71,7 @@ export function Stats() {
           </button>
         ))}
       </div>
+      {memberId !== undefined && <p className="muted num stats-range">{range}</p>}
 
       {error ? (
         <div className="blank">

@@ -10,8 +10,8 @@ export type Screen =
   | { name: 'history' }
   /** signed-in mode only: everyone's sessions; `session`: shown expanded at the top (link from a notification) */
   | { name: 'feed'; tab?: 'feed' | 'members' | 'mine'; session?: number }
-  /** signed-in mode only: a member's page */
-  | { name: 'member'; id: number }
+  /** signed-in mode only: a member's page, on one of its three segments */
+  | { name: 'member'; id: number; tab?: 'sessions' | 'stats' | 'program' }
   | { name: 'stats' }
   | { name: 'weekly' }
   | { name: 'workouts' }

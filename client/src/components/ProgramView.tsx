@@ -1,0 +1,56 @@
+import { useState } from 'react';
+import { useStore } from '../store';
+import { plural } from '../format';
+import { ofName } from '../account';
+import { programDays } from '../members';
+import type { MemberProgram } from '../types';
+
+/**
+ * Another member's programme, read-only: one row per workout with its number of exercises.
+ * `detailed` (member page): also the exercises of each workout and the days it is planned on.
+ */
+export function ProgramView({ program, detailed = false }: { program: MemberProgram; detailed?: boolean }) {
+  const names = new Map(program.exercises.map((e) => [e.id, e.name]));
+  return (
+    <ul className={`exlist${detailed ? ' program' : ''}`}>
+      {program.workouts.map((w) => {
+        const days = detailed ? programDays(program.schedule, w.id) : '';
+        const exercises = detailed ? w.items.map((it) => names.get(it.exerciseId)).filter(Boolean) : [];
+        return (
+          <li key={w.id}>
+            <span className="name">
+              {w.name}
+              {w.subtitle && <span className="muted"> · {w.subtitle}</span>}
+              {detailed && exercises.length > 0 && <span className="program-exercises muted">{exercises.join(' · ')}</span>}
+            </span>
+            <span className="spec num">
+              {plural(w.items.length, 'exercice')}
+              {days && <span className="program-days">{days}</span>}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * Copies a member's programme into one's own (workouts added after one's own, empty days filled, no weights),
+ * then reloads everything. Shared by the first screen and the member page.
+ */
+export function useCopyProgram(): { busy: boolean; copy: (member: { id: number; name: string }) => Promise<void> } {
+  const { copyProgram, notify } = useStore();
+  const [busy, setBusy] = useState(false);
+  const copy = async (member: { id: number; name: string }) => {
+    setBusy(true);
+    try {
+      await copyProgram(member.id);
+      notify(`Programme ${ofName(member.name)}${member.name} copié.`);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'erreur', true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, copy };
+}

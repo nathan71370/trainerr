@@ -2318,3 +2318,133 @@ button.split-row[aria-pressed='true'] {
     animation: none;
   }
 }
+
+/* ---------- members (signed in): the list and a member's page ---------- */
+.members {
+  display: grid;
+  gap: 10px;
+  max-width: 860px;
+}
+.member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'who level'
+    'line line';
+  gap: 4px 12px;
+  align-items: baseline;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+@media (hover: hover) {
+  .member-row:hover {
+    border-color: var(--ink);
+  }
+}
+.member-who {
+  grid-area: who;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+}
+.member-who b {
+  font: 800 19px/1.15 var(--display);
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.member-level {
+  grid-area: level;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.member-line {
+  grid-area: line;
+  font-size: 14px;
+}
+.members-alone {
+  max-width: 860px;
+  margin-top: 14px;
+}
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: -12px 0 4px -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 15px;
+}
+@media (hover: hover) {
+  .back-link:hover {
+    color: var(--ink);
+  }
+}
+/* a member's name and line take the room left by the theme button, never pushing it to its own row */
+.member-top .top-title {
+  flex: 1 1 0%;
+}
+.member-top h1 {
+  overflow-wrap: anywhere;
+}
+.member-badge {
+  margin-bottom: 20px;
+}
+.member-tabs {
+  max-width: 420px;
+  margin-bottom: 20px;
+}
+.member-note {
+  max-width: 860px;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.stats-range {
+  margin: -8px 0 16px;
+  font-size: 14px;
+}
+.member-program {
+  max-width: 860px;
+}
+.member-program > p {
+  line-height: 1.45;
+}
+.program-exercises {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+}
+.exlist.program .spec {
+  text-align: right;
+}
+.program-days {
+  display: block;
+  margin-top: 4px;
+  font: 500 13px var(--body);
+}
+.copy-confirm {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+}
+.copy-confirm p {
+  line-height: 1.45;
+}
+.copy-confirm .welcome-actions {
+  margin-top: 14px;
+}

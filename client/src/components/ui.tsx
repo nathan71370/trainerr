@@ -8,9 +8,9 @@ import { ExerciseAnim } from '../anim/ExerciseAnim';
 const theme = createTheme('trainerr');
 
 /** Screen header: title, optional line under it, optional actions, then the round light/dark button. */
-export function Top({ title, sub, eyebrow, children }: { title: ReactNode; sub?: ReactNode; eyebrow?: boolean; children?: ReactNode }) {
+export function Top({ title, sub, eyebrow, className, children }: { title: ReactNode; sub?: ReactNode; eyebrow?: boolean; className?: string; children?: ReactNode }) {
   return (
-    <header className={`top${eyebrow ? ' top-eyebrow' : ''}`}>
+    <header className={`top${eyebrow ? ' top-eyebrow' : ''}${className ? ` ${className}` : ''}`}>
       <div className="top-title">
         {eyebrow ? <p className="today-date">{title}</p> : <h1>{title}</h1>}
         {sub && <p className="muted num">{sub}</p>}

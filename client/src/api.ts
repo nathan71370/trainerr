@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { Bootstrap, EquipmentProfile, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import type { Bootstrap, EquipmentProfile, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -73,7 +73,10 @@ export const api = {
   weekly: (date: string) => call<WeeklySummary>(`/api/stats/weekly?date=${date}`),
 
   setName: (name: string) => call<Me>('/api/me', { method: 'PUT', body: json({ name }) }),
-  members: () => call<Member[]>('/api/members'),
+  members: () => call<Member[]>(`/api/members?date=${localDate()}`),
+  member: (id: number) => call<MemberDetail>(`/api/members/${id}?date=${localDate()}`),
+  /** Same as `stats`, for any member (signed-in mode only). */
+  memberStats: (id: number, from: string | null, to: string) => call<StatsSummary>(`/api/members/${id}/stats?${from ? `from=${from}&` : ''}to=${to}&date=${localDate()}`),
   memberProgram: (id: number) => call<MemberProgram>(`/api/members/${id}/program`),
   copyProgram: (id: number) => call<MemberProgram>(`/api/members/${id}/program/copy`, { method: 'POST' }),
 

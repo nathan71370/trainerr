@@ -3,21 +3,20 @@ import { api } from '../api';
 import { useStore } from '../store';
 import { fmtLongDate, plural } from '../format';
 import { Top } from '../components/ui';
+import { ProgramView, useCopyProgram } from '../components/ProgramView';
 import { ofName } from '../account';
 import type { Member, MemberProgram } from '../types';
 
 type Candidate = { member: Member; program: MemberProgram };
 
-const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
-
 /** First screen of a member without any workout: copy someone's program or start from scratch. */
 export function Welcome() {
   const boot = useStore((s) => s.boot)!;
-  const { go, copyProgram, notify } = useStore();
+  const go = useStore((s) => s.go);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [listing, setListing] = useState(false);
   const [picked, setPicked] = useState<Candidate | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, copy } = useCopyProgram();
 
   // the other members who have at least one workout (nobody to copy from without sign-in)
   const shared = boot.authMode === 'oidc';
@@ -35,17 +34,6 @@ export function Welcome() {
     };
   }, [shared, meId]);
 
-  const onCopy = async (c: Candidate) => {
-    setBusy(true);
-    try {
-      await copyProgram(c.member.id);
-      notify(`Programme ${ofName(c.member.name)}${c.member.name} copié.`);
-    } catch (e) {
-      notify(message(e), true);
-      setBusy(false);
-    }
-  };
-
   return (
     <>
       <Top eyebrow title={fmtLongDate(boot.today.date)} />
@@ -58,19 +46,9 @@ export function Welcome() {
               Le programme {ofName(picked.member.name)}
               <strong>{picked.member.name}</strong> : ses séances et sa semaine, sans ses charges. Tu pourras tout changer ensuite.
             </p>
-            <ul className="exlist">
-              {picked.program.workouts.map((w) => (
-                <li key={w.id}>
-                  <span className="name">
-                    {w.name}
-                    {w.subtitle && <span className="muted"> · {w.subtitle}</span>}
-                  </span>
-                  <span className="spec num">{plural(w.items.length, 'exercice')}</span>
-                </li>
-              ))}
-            </ul>
+            <ProgramView program={picked.program} />
             <div className="welcome-actions">
-              <button type="button" className="btn" disabled={busy} onClick={() => void onCopy(picked)}>
+              <button type="button" className="btn" disabled={busy} onClick={() => void copy(picked.member)}>
                 {busy ? 'Copie…' : 'Copier ce programme'}
               </button>
               <button type="button" className="btn btn-quiet" disabled={busy} onClick={() => setPicked(null)}>

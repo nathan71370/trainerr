@@ -9,7 +9,7 @@ import { Workouts, WorkoutEdit } from './screens/Workouts';
 import { Exercises, ExerciseEdit } from './screens/Exercises';
 import { Settings } from './screens/Settings';
 import { Feed } from './screens/Feed';
-import { MemberPage } from './screens/Members';
+import { MemberPage } from './screens/Member';
 import { LevelBadge } from './components/ui';
 
 const TABS = [
@@ -129,7 +129,7 @@ export default function App() {
           {/* signed in, the history is the « Moi » segment of the Fil; alone, there is no feed */}
           {screen.name === 'history' && (social ? <Feed tab="mine" /> : <History />)}
           {screen.name === 'feed' && (social ? <Feed tab={screen.tab} session={screen.session} /> : <History />)}
-          {screen.name === 'member' && (social ? <MemberPage id={screen.id} /> : <History />)}
+          {screen.name === 'member' && (social ? <MemberPage id={screen.id} tab={screen.tab} /> : <History />)}
           {screen.name === 'stats' && <Stats />}
           {screen.name === 'weekly' && <Weekly />}
           {screen.name === 'workouts' && <Workouts />}

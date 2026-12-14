@@ -129,12 +129,23 @@ export interface Me {
   isAdmin: boolean;
 }
 
-/** Another member, as listed by GET /api/members. */
+/** A member, as listed by GET /api/members (oneself included, already sorted). */
 export interface Member {
   id: number;
   name: string;
   level: number;
   sessions: number;
+  /** finished sessions this week (Monday → Sunday of the date asked) */
+  weekSessions: number;
+  /** weeks in a row with at least one session, this one included when it has one */
+  streakWeeks: number;
+}
+
+/** A member's page (GET /api/members/:id): card, level and their 20 newest sessions. */
+export interface MemberDetail {
+  member: Member;
+  profile: Profile;
+  recentSessions: FeedItem[];
 }
 
 /** A member's program, read-only (GET /api/members/:id/program). */

@@ -5,7 +5,7 @@ import { mergePage } from '../feed';
 import { Top } from '../components/ui';
 import { FeedCard, useLikes } from '../components/FeedCard';
 import { History, historySub } from './History';
-import { MembersPlaceholder } from './Members';
+import { Members } from './Members';
 import type { FeedItem, SessionDetail } from '../types';
 
 type Tab = 'feed' | 'members' | 'mine';
@@ -33,7 +33,7 @@ export function Feed({ tab = 'feed', session }: { tab?: Tab; session?: number })
         ))}
       </div>
       {tab === 'feed' && <FeedList session={session} />}
-      {tab === 'members' && <MembersPlaceholder />}
+      {tab === 'members' && <Members />}
       {tab === 'mine' && <History embedded />}
     </>
   );
