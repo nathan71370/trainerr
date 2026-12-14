@@ -4,7 +4,7 @@ import type { CatalogEntry } from '../types.ts';
 export const CHEST_ENTRIES: CatalogEntry[] = [
   {
     slug: 'barbell-bench-press', name: 'Développé couché', group: 'chest', muscles: 'Pectoraux, triceps, épaules', equipment: ['barbell', 'bench'],
-    mode: 'reps', weighted: true, unilateral: false, anim: null, garmin: ['BENCH_PRESS', null],
+    mode: 'reps', weighted: true, unilateral: false, anim: 'barbell-bench-press', garmin: ['BENCH_PRESS', null],
     notes: 'Allongé sur le banc, yeux sous la barre, pieds à plat, omoplates serrées et basses. Descends la barre jusqu’au bas des pectoraux, coudes à environ 45° du corps, puis pousse jusqu’aux bras tendus sans décoller les fesses. Règle les sécurités du rack juste sous la poitrine, ou demande à quelqu’un de te parer dès que tu approches de l’échec.',
   },
   {

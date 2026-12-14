@@ -14,7 +14,7 @@ export const TRICEPS_ENTRIES: CatalogEntry[] = [
   },
   {
     slug: 'cable-pushdown', name: 'Extension triceps à la poulie haute', group: 'triceps', muscles: 'Triceps', equipment: ['cable'],
-    mode: 'reps', weighted: true, unilateral: false, anim: null, garmin: ['TRICEPS_EXTENSION', null],
+    mode: 'reps', weighted: true, unilateral: false, anim: 'cable-pushdown', garmin: ['TRICEPS_EXTENSION', null],
     notes: 'Face à la poulie haute, une barre ou une corde en main, coudes collés aux côtes, buste légèrement penché vers l’avant. Pousse vers le bas jusqu’aux bras tendus, puis remonte lentement jusqu’à ce que les avant-bras dépassent l’horizontale. Les coudes ne bougent pas : si les épaules poussent, c’est trop lourd.',
   },
   {

@@ -194,3 +194,116 @@ describe('pointsOf', () => {
     expect(SEGMENTS.some((s) => s[0] === 'neck' && s[1] === 'hip')).toBe(true);
   });
 });
+
+/* ---------- the sets: structure, drawing, proportions, link with the catalogue ---------- */
+
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ExerciseAnim } from './ExerciseAnim';
+import { ANIM_SETS } from './catalog';
+import { LIMBS, limbLengths, refLength, shapePoints, shapesOf, type Anim, type Pt } from './core';
+import { CATALOG } from '../../../server/src/catalog/index.ts';
+
+const inBox = ([x, y]: Pt) => x >= 0 && x <= 200 && y >= 0 && y <= 200;
+const ARM = /Arm|forearm/;
+
+/** Legacy figures drawn before the proportions were fixed; new figures never go in here. */
+const PROPORTION_EXEMPT: Record<string, string> = {
+  'ab-wheel': 'short trunk, long forearms',
+  chinup: 'forearms stretched at the top',
+  dip: 'wide shoulders',
+  'incline-curl': 'long shins (high bench)',
+  'incline-press': 'long shins (high bench)',
+  'inverted-row': 'short thighs',
+  'long-plank': 'long upper arms',
+  plank: 'long upper arms',
+  'reverse-fly': 'long neck',
+  row: 'kneeling leg drawn long, far shin short',
+  'shoulder-press': 'long shins (high stool)',
+};
+/** Legacy figures whose segments change length between the poses (arms swinging out of the picture plane). */
+const STRETCH_EXEMPT: Record<string, string> = {
+  chinup: 'the upper arms point at the viewer at the top',
+  'reverse-fly': 'the arms open out of the picture plane',
+};
+
+/** The problems of a figure's proportions, empty when it is fine (the check every set author relies on). */
+function proportionProblems(a: Anim): string[] {
+  const out: string[] = [];
+  const [la, lb] = a.poses.map(limbLengths);
+  for (const l of LIMBS) {
+    const ref = refLength(a.view, l.name);
+    if (ref === undefined) continue;
+    if (!STRETCH_EXEMPT[a.slug] && Math.abs(la[l.name] - lb[l.name]) > 0.25 * Math.max(la[l.name], lb[l.name])) out.push(`${l.name} changes length between the poses (${la[l.name]} → ${lb[l.name]})`);
+    if (PROPORTION_EXEMPT[a.slug]) continue;
+    // a limb can look shorter (it points towards the viewer), never longer
+    const min = ARM.test(l.name) || a.view === 'front' ? (l.name === 'trunk' || l.name === 'neck' ? 0.75 : 0.5) : 0.75;
+    for (const [i, len] of [la[l.name], lb[l.name]].entries()) {
+      if (len > ref * 1.25) out.push(`${l.name} too long in pose ${'AB'[i]} (${len}, reference ${ref})`);
+      if (len < ref * min) out.push(`${l.name} too short in pose ${'AB'[i]} (${len}, reference ${ref})`);
+    }
+  }
+  return out;
+}
+
+describe('animation sets', () => {
+  test('slugs are unique across all the sets, and ANIM_LIST is the sets in order', () => {
+    const all = Object.values(ANIM_SETS).flat();
+    expect(new Set(all.map((a) => a.slug)).size).toBe(all.length);
+    expect(ANIM_LIST.map((a) => a.slug)).toEqual(all.map((a) => a.slug));
+    expect(ANIM_SETS.legacy).toHaveLength(24);
+  });
+
+  test('every animation renders, still and animated, with all its props, parts and scene', () => {
+    for (const a of ANIM_LIST) {
+      for (const frame of [undefined, 0, 0.5, 1]) {
+        const html = renderToStaticMarkup(createElement(ExerciseAnim, { slug: a.slug, frame }));
+        expect(html, a.slug).toContain('<svg');
+        expect(html, a.slug).not.toContain('NaN');
+      }
+    }
+  });
+
+  test('props and parts give the same shapes in both poses (otherwise they cannot be animated)', () => {
+    for (const a of ANIM_LIST) {
+      const sa = shapesOf(a, a.poses[0], 0);
+      const sb = shapesOf(a, a.poses[1], 1);
+      for (const k of ['back', 'props', 'front'] as const) expect(sb[k].map((s) => s.t + s.cls), `${a.slug}.${k}`).toEqual(sa[k].map((s) => s.t + s.cls));
+    }
+  });
+
+  test('props, parts and scene elements stay inside the 200×200 box', () => {
+    for (const a of ANIM_LIST) {
+      for (const [i, pose] of a.poses.entries()) {
+        const s = shapesOf(a, pose, i as 0 | 1);
+        for (const shape of [...s.back, ...s.props, ...s.front]) for (const p of shapePoints(shape)) expect(inBox(p), `${a.slug} ${shape.cls} ${p}`).toBe(true);
+      }
+      for (const el of a.scene ?? []) {
+        if (el.t === 'line') expect(inBox([el.x1, el.y1]) && inBox([el.x2, el.y2]), `${a.slug} scene line`).toBe(true);
+        if (el.t === 'circle') expect(inBox([el.cx - el.r, el.cy - el.r]) && inBox([el.cx + el.r, el.cy + el.r]), `${a.slug} scene circle`).toBe(true);
+      }
+    }
+  });
+
+  test('proportions: every segment keeps its length between the poses and stays close to the reference figure', () => {
+    const problems = ANIM_LIST.map((a) => [a.slug, proportionProblems(a)] as const).filter(([, p]) => p.length > 0);
+    expect(Object.fromEntries(problems)).toEqual({});
+  });
+
+  test('the exemption lists only name legacy figures', () => {
+    for (const slug of [...Object.keys(PROPORTION_EXEMPT), ...Object.keys(STRETCH_EXEMPT)]) expect(ANIM_SETS.legacy.map((a) => a.slug)).toContain(slug);
+  });
+
+  test('every catalogue entry that names a figure names one that exists', () => {
+    const missing = CATALOG.filter((e) => e.anim !== null && !ANIMS[e.anim]).map((e) => `${e.slug} → ${e.anim}`);
+    expect(missing).toEqual([]);
+    // new figures take the slug of their catalogue entry
+    for (const [set, list] of Object.entries(ANIM_SETS)) if (set !== 'legacy') for (const a of list) {
+      const entry = CATALOG.find((e) => e.slug === a.slug);
+      expect(entry, `${a.slug} has a catalogue entry of the same slug`).toBeDefined();
+      expect(entry?.anim, `${a.slug}: its entry points to it`).toBe(a.slug);
+      expect(entry?.name, `${a.slug}: the label is the French name of the exercise`).toBe(a.label);
+      expect(entry?.group === set || (set === 'full-body' && entry?.group === 'full-body'), `${a.slug} is in the set of its group (${entry?.group})`).toBe(true);
+    }
+  });
+});
