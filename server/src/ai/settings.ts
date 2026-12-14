@@ -80,13 +80,17 @@ export function aiSettingsRoutes(app: Hono, o: { db: DatabaseSync; box: KeyBox |
       const baseUrl = has(b, 'baseUrl') ? baseUrlOf(b.baseUrl) : undefined;
       const model = has(b, 'model') ? modelOf(b.model) : undefined;
       const cur = rowOf(db, uid);
+      if (provider === 'anthropic' && baseUrl) return bad('Le service d’Anthropic n’a pas d’adresse à régler : laisse ce champ vide.');
       const changed = !!cur && cur.provider !== provider;
       if (!apiKey && (!cur || changed)) return bad('Colle la clé de ton service d’IA.');
+      // The address decides where the key is sent: a new address needs the key pasted again (a borrowed session must not redirect the stored one).
+      const nextUrl = provider === 'anthropic' ? null : baseUrl !== undefined ? baseUrl : changed ? null : (cur?.base_url ?? null);
+      if (!apiKey && nextUrl !== (cur?.base_url ?? null)) return bad('Tu changes l’adresse du service : colle aussi la clé, pour qu’elle ne parte pas ailleurs sans ton accord.');
       // Another provider: its address and model from before make no sense any more, unless given now.
       const row = {
         cipher: apiKey ? box!.seal(apiKey, uid) : cur!.key_cipher,
         last4: apiKey ? apiKey.slice(-4) : cur!.key_last4,
-        baseUrl: baseUrl !== undefined ? baseUrl : changed ? null : (cur?.base_url ?? null),
+        baseUrl: nextUrl,
         model: model !== undefined ? model : changed ? null : (cur?.model ?? null),
       };
       if (provider === 'openai' && (!row.baseUrl || !row.model)) return bad('Un service compatible OpenAI demande son adresse https:// et le nom du modèle.');

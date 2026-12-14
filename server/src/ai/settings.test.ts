@@ -117,3 +117,39 @@ test('storedKey: none, the key, or unreadable after the secret changed', async (
   assert.equal(storedKey(db, keyBoxFromSecret('another-secret-entirely'), 1), 'unreadable');
   cleanup();
 });
+
+test('the service address cannot change without the key being pasted again; anthropic takes no address', async () => {
+  const { json, cleanup } = setup({ ai: testAi() });
+  const url = 'https://llm.example.com/v1';
+  assert.equal((await json('/api/ai/settings', put({ provider: 'openai', key: KEY, baseUrl: url, model: 'm' }))).status, 200);
+  // same address, no key: fine
+  assert.equal((await json('/api/ai/settings', put({ provider: 'openai', baseUrl: url, model: 'm2' }))).status, 200);
+  // another address, no key: refused, the stored address is untouched
+  for (const baseUrl of ['https://evil.example.com/v1', 'https://llm.example.com/v2']) {
+    const r = await json('/api/ai/settings', put({ provider: 'openai', baseUrl, model: 'm' }));
+    assert.equal(r.status, 400, baseUrl);
+    assert.match(r.body.error, /clé/);
+    assert.match(r.body.error, /adresse/);
+  }
+  assert.equal((await json('/api/ai/settings')).body.settings.baseUrl, url);
+  // clearing the address without the key is a change too (and openai needs one anyway)
+  assert.equal((await json('/api/ai/settings', put({ provider: 'openai', baseUrl: null, model: 'm' }))).status, 400);
+  // with the key it goes through
+  const ok = await json('/api/ai/settings', put({ provider: 'openai', key: KEY, baseUrl: 'https://other.example.com/v1', model: 'm' }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.baseUrl, 'https://other.example.com/v1');
+  cleanup();
+});
+
+test('provider anthropic refuses a base URL and stores none', async () => {
+  const { json, cleanup } = setup({ ai: testAi() });
+  const r = await json('/api/ai/settings', put({ provider: 'anthropic', key: KEY, baseUrl: 'https://llm.example.com/v1' }));
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /adresse/);
+  assert.deepEqual((await json('/api/ai/settings')).body, { settings: null });
+  const ok = await json('/api/ai/settings', put({ provider: 'anthropic', key: KEY, baseUrl: '' }));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.baseUrl, null);
+  assert.equal((await json('/api/ai/settings', put({ provider: 'anthropic', baseUrl: 'https://llm.example.com/v1' }))).status, 400);
+  cleanup();
+});

@@ -50,14 +50,14 @@ test('cleanAnalysis keeps the good suggestions of every kind, with ids, pending 
   assert.deepEqual(r.suggestions.map((s) => s.id), [1, 2, 3, 4, 5, 6, 7, 8]);
   assert.ok(r.suggestions.every((s) => s.status === 'pending' && s.workoutId === 7));
   assert.deepEqual(r.suggestions.map((s) => s.label), [
-    `${W1.name} : passe à 62,5 kg (séance Push)`,
-    `${B1.name} : passe à 4 séries (séance Push)`,
-    `${B1.name} : vise 12 à 15 reps (séance Push)`,
-    `${TIMED.name} : vise 45 s (séance Push)`,
-    `${B1.name} : remplace par ${B2.name} (séance Push)`,
-    `Ajoute ${B2.name} : 3 séries de 8 à 12 reps (séance Push)`,
+    `${W1.name} : passe à 62,5 kg (Push)`,
+    `${B1.name} : passe à 4 séries (Push)`,
+    `${B1.name} : vise 12 à 15 reps (Push)`,
+    `${TIMED.name} : vise 45 s (Push)`,
+    `${B1.name} : remplace par ${B2.name} (Push)`,
+    `Ajoute ${B2.name} : 3 séries de 8 à 12 reps (Push)`,
     `${B1.name} : retire de la séance Push`,
-    `${B1.name} : passe à 1 série (séance Push)`,
+    `${B1.name} : passe à 1 série (Push)`,
   ]);
   assert.deepEqual(r.suggestions[0], { id: 1, status: 'pending', label: r.suggestions[0].label, reason: 'Tu as fini les séries facilement.', kind: 'weight', workoutId: 7, ref: W1.slug, weight: 62.5 });
   assert.deepEqual(r.suggestions[5], { id: 6, status: 'pending', label: r.suggestions[5].label, reason: 'Tu as fini les séries facilement.', kind: 'add', workoutId: 7, to: B2.slug, sets: 3, min: 8, max: 12 });
@@ -301,7 +301,9 @@ test('bad date: 400; no key: 409; without SECRET_KEY: 404', async () => {
   off.cleanup();
 });
 
-const suggestion = async (who: any, id: number, action: string) => who(`/api/ai/analysis/suggestions/${id}`, post({ action }));
+const stamp = async (who: any) => ((await who('/api/ai/analysis')).body.report?.createdAt ?? 1) as number;
+const suggestion = async (who: any, id: number, action: string, createdAt?: number | null) =>
+  who(`/api/ai/analysis/suggestions/${id}`, post(createdAt === null ? { action } : { action, createdAt: createdAt ?? (await stamp(who)) }));
 async function withReport(suggestions: (wid: number) => unknown[], profile?: EquipmentProfile) {
   const m = await members();
   const wid = await scene(m.ada, m.db);
@@ -356,6 +358,47 @@ test('applying an add appends at the end with no weight; a remove closes the gap
   now = plain(items(db, wid));
   assert.deepEqual(now.map((x) => [x.position, x.slug]), [[0, W1.slug], [1, TIMED.slug], [2, B2.slug]]);
   assert.equal(now[0].weight, 60);
+  cleanup();
+});
+
+test('a suggestion of an older report is refused: 409 outdated when createdAt is missing or differs, nothing changes; the matching one applies', async () => {
+  const { ada, db, wid, cleanup, answerWith } = await withReport((w) => [S({ workoutId: w })]);
+  const first = await stamp(ada);
+  const base = JSON.stringify(items(db, wid));
+  for (const bad of [null, first - 1, first + 1, 'x']) {
+    const r = await suggestion(ada, 1, 'apply', bad as any);
+    assert.equal(r.status, 409, String(bad));
+    assert.equal(r.body.error, 'outdated');
+    assert.match(r.body.message, /\S/);
+  }
+  assert.equal((await suggestion(ada, 1, 'ignore', first - 1)).status, 409, 'ignoring is tied to the report too');
+  assert.equal(JSON.stringify(items(db, wid)), base);
+  assert.deepEqual((await ada('/api/ai/analysis')).body.report.suggestions.map((s: any) => s.status), ['pending']);
+  // a newer report is stored: the number of the old card now points at another change
+  answerWith(answer([S({ workoutId: wid, kind: 'sets', ref: B1.slug, weight: null, sets: 5 })]));
+  const next = await ada(ANALYSE, post({}));
+  assert.equal(next.status, 200);
+  db.prepare('UPDATE ai_reports SET created_at = created_at + 5000').run(); // the test clock is frozen: let time pass
+  next.body.createdAt += 5000;
+  const stale = await suggestion(ada, 1, 'apply', first);
+  assert.equal(stale.status, 409);
+  assert.equal(stale.body.error, 'outdated');
+  assert.equal(JSON.stringify(items(db, wid)), base);
+  assert.equal((await suggestion(ada, 1, 'apply', next.body.createdAt)).status, 200);
+  assert.equal(items(db, wid)[1].sets, 5);
+  cleanup();
+});
+
+test('workout ids are never reused: a pending suggestion for a deleted workout stays outdated after a new workout is created', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w })]);
+  assert.equal((await ada(`/api/workouts/${wid}`, { method: 'DELETE' })).status, 200);
+  const again = await ada('/api/workouts', post({ name: 'Push', items: [{ exerciseId: ex(db, W1.slug), sets: 3, targetMin: 8, targetMax: 12, weight: 60 }] }));
+  assert.equal(again.status, 201);
+  assert.ok(again.body.id > wid, `new id ${again.body.id} must be above ${wid}`);
+  const r = await suggestion(ada, 1, 'apply');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'outdated');
+  assert.equal(items(db, again.body.id)[0].weight, 60);
   cleanup();
 });
 
@@ -484,7 +527,7 @@ test('without sign-in the local member can analyse and apply', async () => {
   const r = await json(ANALYSE, post({}));
   assert.equal(r.status, 200);
   assert.equal(r.body.suggestions.length, 1);
-  assert.equal((await json('/api/ai/analysis/suggestions/1', post({ action: 'apply' }))).status, 200);
+  assert.equal((await json('/api/ai/analysis/suggestions/1', post({ action: 'apply', createdAt: r.body.createdAt }))).status, 200);
   assert.equal(items(db, wid)[0].weight, 62.5);
   cleanup();
 });

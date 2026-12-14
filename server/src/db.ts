@@ -5,6 +5,7 @@ import { SEED_EXERCISES, SEED_SCHEDULE, SEED_WORKOUTS, DEFAULT_REST_SECONDS } fr
 import { migrateBuiltinsToCatalog, syncCatalog } from './catalog/sync.ts';
 import { runDataMigrations } from './migrations.ts';
 import { LOCAL_USER_ID } from './users.ts';
+import { insertWorkout } from './programme.ts';
 
 export type Mode = 'reps' | 'time';
 
@@ -284,13 +285,12 @@ function seedIfEmpty(db: DatabaseSync): boolean {
         if (found) ids.set(it.exercise, found.id);
       }
     }
-    const insW = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at) VALUES (?, ?, ?, ?, ?)');
     const insI = db.prepare(
       'INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)',
     );
     const workoutIds: number[] = [];
     SEED_WORKOUTS.forEach((w, wi) => {
-      const wid = Number(insW.run(w.name, w.subtitle, w.warmup, wi, now).lastInsertRowid);
+      const wid = insertWorkout(db, { name: w.name, subtitle: w.subtitle, warmup: w.warmup, position: wi, createdAt: now });
       workoutIds.push(wid);
       w.items.forEach((it, pos) => {
         const exId = ids.get(it.exercise);

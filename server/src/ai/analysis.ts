@@ -7,6 +7,7 @@ import { available, readProfile, type EquipmentProfile } from '../equipment.ts';
 import { inTransaction, parseItems, replaceItems, type ItemInput } from '../programme.ts';
 import { isValidDate } from '../weekly.ts';
 import { AiFailure, aiError, type Ask, type Task } from './ask.ts';
+import { cleanText } from './text.ts';
 import { exerciseDetail, exerciseRef, historySummary } from './context.ts';
 
 export const FINDING_KINDS = ['progress', 'plateau', 'regression', 'imbalance', 'recovery'] as const;
@@ -34,13 +35,7 @@ const BY_SLUG = new Map<string, CatalogEntry>(CATALOG.map((e) => [e.slug, e]));
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const invalid = (): never => { throw new AiFailure('invalid_answer'); };
 
-/** Text written by the model: control characters become spaces, runs of spaces collapse; bounded length (after cleaning). */
-function text(v: unknown, min: number, max: number): string {
-  if (typeof v !== 'string') return invalid();
-  // eslint-disable-next-line no-control-regex
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/ {2,}/g, ' ').trim();
-  return t.length >= min && t.length <= max ? t : invalid();
-}
+const text = cleanText;
 
 const fr = (n: number) => String(n).replace('.', ',');
 const topOf = (mode: 'reps' | 'time') => (mode === 'time' ? 3600 : 100);
@@ -74,7 +69,7 @@ export function cleanAnalysis(raw: unknown, programme: ProgrammeView, profile: E
     const workout = programme.find((w) => w.id === o.workoutId);
     if (!workout) continue;
     const base = { id: kept.length + 1, reason, status: 'pending' as const, workoutId: workout.id };
-    const place = ` (séance ${workout.name})`;
+    const place = ` (${workout.name})`;
     const item = typeof o.ref === 'string' ? workout.items.find((i) => i.ref === o.ref) : undefined;
     const inWorkout = (slug: unknown) => typeof slug === 'string' && workout.items.some((i) => i.ref === slug);
     const entry = typeof o.to === 'string' ? BY_SLUG.get(o.to) : undefined;
@@ -273,9 +268,13 @@ export function aiAnalysisRoutes(app: Hono, o: { db: DatabaseSync; ask: Ask; me:
     const report = id ? readReport(db, uid) : null;
     const found = report?.suggestions.find((s) => s.id === id);
     if (!report || !found) return c.json({ error: 'Cette suggestion n’existe pas.' }, 404);
-    const b = (await c.req.json().catch(() => null)) as { action?: unknown } | null;
+    const b = (await c.req.json().catch(() => null)) as { action?: unknown; createdAt?: unknown } | null;
     const action = b?.action;
     if (action !== 'apply' && action !== 'ignore') return c.json({ error: 'Action invalide (apply ou ignore).' }, 400);
+    // the number alone names a different change in a newer report: the card must say which report it shows
+    if (b?.createdAt !== report.createdAt) {
+      return c.json({ error: 'outdated', message: 'Une analyse plus récente a remplacé celle que tu regardes. Je recharge le rapport.' }, 409);
+    }
     const outcome = inTransaction(db, (): 'done' | 'not_pending' | 'outdated' => {
       // read again inside the transaction: the status is decided on what is stored now
       const fresh = readReport(db, uid)?.suggestions.find((s) => s.id === id);

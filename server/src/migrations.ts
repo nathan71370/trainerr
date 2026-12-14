@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { SEED_EXERCISES, SEED_WORKOUTS } from './seed.ts';
 import { sessionRecords } from './records.ts';
+import { insertWorkout } from './programme.ts';
 
 /** Content of the first release, to recognise what the user has not edited. */
 export const LEGACY_ROW_NAME = 'Rowing haltère à un bras';
@@ -200,7 +201,7 @@ const DATA_MIGRATIONS: DataMigration[] = [
       const legIds = legs.items.map((it) => ensureExercise(db, it.exercise));
       if (!db.prepare('SELECT 1 FROM workouts WHERE name = ?').get(legs.name)) {
         const pos = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workouts').get() as { p: number }).p;
-        const wid = Number(db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at) VALUES (?, ?, ?, ?, ?)').run(legs.name, legs.subtitle, legs.warmup, pos, Date.now()).lastInsertRowid);
+        const wid = insertWorkout(db, { name: legs.name, subtitle: legs.subtitle, warmup: legs.warmup, position: pos, createdAt: Date.now() });
         const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)');
         legs.items.forEach((it, i) => ins.run(wid, legIds[i], i, it.sets, it.targetMin, it.targetMax));
         const book = db.prepare('UPDATE schedule SET workout_id = ? WHERE weekday = ? AND workout_id IS NULL');

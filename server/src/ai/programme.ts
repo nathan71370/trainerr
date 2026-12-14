@@ -6,6 +6,7 @@ import { available, parseProfile, type EquipmentProfile } from '../equipment.ts'
 import { appendWorkouts, fillEmptyDays, inTransaction, parseItems, setScheduleDay, type NewWorkout } from '../programme.ts';
 import { isValidDate } from '../weekly.ts';
 import { AiFailure, aiError, type Ask, type Task } from './ask.ts';
+import { cleanText } from './text.ts';
 import { historySummary, type HistoryWeek } from './context.ts';
 
 export const GOALS = ['muscle', 'strength', 'fat_loss', 'fitness'] as const;
@@ -35,15 +36,10 @@ const BY_SLUG = new Map<string, CatalogEntry>(CATALOG.map((e) => [e.slug, e]));
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const invalid = (): never => { throw new AiFailure('invalid_answer'); };
 
-/** Text of a bounded length (trimmed); anything else is an invalid answer. */
-function text(v: unknown, min: number, max: number): string {
-  if (typeof v !== 'string') return invalid();
-  const t = v.trim();
-  return t.length >= min && t.length <= max ? t : invalid();
-}
+const text = cleanText;
 
 /**
- * Checks what the model answered (or what the client sends back) and returns it cleaned: only known fields, trimmed text.
+ * Checks what the model answered (or what the client sends back) and returns it cleaned: only known fields, texts without control characters.
  * Throws `AiFailure('invalid_answer')` for anything outside the rules: nothing is ever half accepted.
  */
 export function cleanProgramme(raw: unknown, profile: EquipmentProfile, sessionsPerWeek: number): ProgrammeDraft {

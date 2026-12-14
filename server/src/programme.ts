@@ -48,15 +48,31 @@ export function scheduleOf(db: DatabaseSync, userId: number): (number | null)[] 
   return days;
 }
 
+export type WorkoutRow = { name: string; subtitle: string; warmup: string; position: number; createdAt: number; userId?: number };
+
+/**
+ * The one way to insert a workout. SQLite reuses the id of a deleted newest row (INTEGER PRIMARY KEY without AUTOINCREMENT),
+ * so a stored suggestion or a run kept on another device could point at a different workout: ids come from a high-water mark
+ * kept in `settings` (`workout_id_seq`), never below the largest id in the table. An absent mark means MAX(id).
+ */
+export function insertWorkout(db: DatabaseSync, w: WorkoutRow): number {
+  const mark = Number((db.prepare("SELECT value FROM settings WHERE key = 'workout_id_seq'").get() as { value: string } | undefined)?.value) || 0;
+  const max = (db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM workouts').get() as { m: number }).m;
+  const id = Math.max(mark, max) + 1;
+  if (w.userId === undefined) db.prepare('INSERT INTO workouts (id, name, subtitle, warmup, position, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, w.name, w.subtitle, w.warmup, w.position, w.createdAt);
+  else db.prepare('INSERT INTO workouts (id, name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, w.name, w.subtitle, w.warmup, w.position, w.createdAt, w.userId);
+  db.prepare("INSERT INTO settings (key, value) VALUES ('workout_id_seq', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(id));
+  return id;
+}
+
 export type NewWorkout = { name: string; subtitle: string; warmup: string; items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null }[] };
 
 /** Appends workouts after the member's existing ones (weights NULL); returns their ids in order. Call inside a transaction. */
 export function appendWorkouts(db: DatabaseSync, userId: number, createdAt: number, workouts: NewWorkout[]): number[] {
   let pos = nextWorkoutPosition(db, userId);
-  const insW = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)');
   const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)');
   return workouts.map((w) => {
-    const id = Number(insW.run(w.name, w.subtitle, w.warmup, pos++, createdAt, userId).lastInsertRowid);
+    const id = insertWorkout(db, { name: w.name, subtitle: w.subtitle, warmup: w.warmup, position: pos++, createdAt, userId });
     w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax));
     return id;
   });

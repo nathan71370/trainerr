@@ -9,7 +9,7 @@ import { parseProfile, readProfile } from './equipment.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
-import { appendWorkouts, fillEmptyDays, inTransaction, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay } from './programme.ts';
+import { appendWorkouts, fillEmptyDays, inTransaction, insertWorkout, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay } from './programme.ts';
 import { statsSummary } from './stats.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
 import { noAuth, type AuthLayer } from './auth.ts';
@@ -406,10 +406,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const items = b.items === undefined ? [] : parseItems(db, b.items, uid);
     if (typeof items === 'string') return c.json({ error: items }, 400);
     const pos = nextWorkoutPosition(db, uid);
-    const r = db
-      .prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(name, str(b.subtitle) ?? '', str(b.warmup, 1000) ?? '', pos, now(), uid);
-    const id = Number(r.lastInsertRowid);
+    const id = insertWorkout(db, { name, subtitle: str(b.subtitle) ?? '', warmup: str(b.warmup, 1000) ?? '', position: pos, createdAt: now(), userId: uid });
     replaceItems(db, id, items);
     return c.json(workoutJson(workoutOf(id, uid)!), 201);
   });

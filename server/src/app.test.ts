@@ -1106,3 +1106,19 @@ test('the equipment profile is saved per member, validated, and restSeconds alon
   assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'home', items: ['dumbbells'] }, 'a refused request changes nothing');
   cleanup();
 });
+
+test('workout ids are never reused: delete the newest one, create another, the id is higher', async () => {
+  const { json, db, cleanup } = setup();
+  const a = (await json('/api/workouts', post({ name: 'Z1' }))).body.id as number;
+  const b = (await json('/api/workouts', post({ name: 'Z2' }))).body.id as number;
+  assert.ok(b > a);
+  assert.equal((await json(`/api/workouts/${b}`, { method: 'DELETE' })).status, 200);
+  const c = (await json('/api/workouts', post({ name: 'Z3' }))).body.id as number;
+  assert.ok(c > b, `${c} must be above ${b}`);
+  assert.equal((db.prepare("SELECT value FROM settings WHERE key = 'workout_id_seq'").get() as { value: string }).value, String(c));
+  // a mark behind the table (older data, restored backup) never lowers ids
+  db.prepare("DELETE FROM settings WHERE key = 'workout_id_seq'").run();
+  const d = (await json('/api/workouts', post({ name: 'Z4' }))).body.id as number;
+  assert.ok(d > c);
+  cleanup();
+});

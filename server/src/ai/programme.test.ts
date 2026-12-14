@@ -45,6 +45,25 @@ test('cleanProgramme accepts a valid answer and returns the cleaned draft', () =
   assert.equal('extra' in c, false);
 });
 
+test('cleanProgramme strips control characters from every text, lengths checked after cleaning', () => {
+  const d: any = draft();
+  d.explanation = 'Un\u0000 plan\u202e\n simple.';
+  d.workouts[0].name = '\u0007Haut\tdu corps\u0085';
+  d.workouts[0].subtitle = 'Pous\u2028ser';
+  d.workouts[0].warmup = 'Dix\r\nminutes';
+  const c = cleanProgramme(d, HOME, 3);
+  assert.equal(c.explanation, 'Un plan\u202e simple.');
+  assert.equal(c.workouts[0].name, 'Haut du corps');
+  assert.equal(c.workouts[0].subtitle, 'Pous ser');
+  assert.equal(c.workouts[0].warmup, 'Dix minutes');
+  bad((dd) => { dd.workouts[0].name = '\u0000\u0001 \t'; }); // nothing left after cleaning
+  const long: any = draft();
+  long.workouts[0].name = 'x'.repeat(60) + '\u0000';
+  assert.equal(cleanProgramme(long, HOME, 3).workouts[0].name.length, 60);
+  long.workouts[0].name = 'x'.repeat(61);
+  assert.throws(() => cleanProgramme(long, HOME, 3), AiFailure);
+});
+
 test('cleanProgramme: shape and sizes', () => {
   assert.throws(() => cleanProgramme(null, HOME, 3), AiFailure);
   assert.throws(() => cleanProgramme('x', HOME, 3), AiFailure);
@@ -338,6 +357,18 @@ test('apply replace drops the member’s stored analysis (workout ids are reused
   assert.equal((await apply(ada, { draft: draft(), mode: 'replace', equipment: HOME })).status, 201);
   assert.equal(reports('ada'), 0, 'replace drops the report');
   assert.equal(reports('bob'), 1, 'another member keeps theirs');
+  cleanup();
+});
+
+test('apply replace: the new workouts get ids above every id ever used', async () => {
+  const { ada, cleanup } = await members();
+  await ada('/api/workouts', post({ name: 'Ancienne A' }));
+  const last = (await ada('/api/workouts', post({ name: 'Ancienne B' }))).body.id as number;
+  const r = await apply(ada, { draft: draft(), mode: 'replace', equipment: HOME });
+  assert.equal(r.status, 201);
+  for (const id of r.body.workouts) assert.ok(id > last, `${id} must be above ${last}`);
+  const r2 = await apply(ada, { draft: draft(), mode: 'replace', equipment: HOME });
+  for (const id of r2.body.workouts) assert.ok(id > Math.max(...r.body.workouts));
   cleanup();
 });
 

@@ -58,8 +58,9 @@ export function guardedFetch(safe: SafeFetch): typeof fetch {
     const url = input instanceof Request ? input.url : String(input);
     const headers: Record<string, string> = {};
     new Headers(init?.headers).forEach((v, k) => { headers[k] = v; });
-    // The SDK sends the key as a bearer token: the guarded fetch drops any Authorization header unless handed over
-    // on purpose (it then goes to the first host only, never across a redirect to another host).
+    // The SDK sends the key in an `x-api-key` header (it stays in `headers`). An Authorization header (the SDK's
+    // auth-token mode, not used here) is taken out: the guarded fetch drops it unless handed over on purpose
+    // (it then goes to the first host only, never across a redirect to another host).
     const authorization = headers.authorization;
     delete headers.authorization;
     const body = init?.body;
