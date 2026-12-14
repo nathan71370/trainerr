@@ -50,7 +50,7 @@ export const QUADRICEPS_ENTRIES: CatalogEntry[] = [
   {
     slug: 'single-leg-box-squat', name: 'Squat sur une jambe vers un banc', group: 'quadriceps', muscles: 'Quadriceps, fessiers', equipment: ['bench'],
     mode: 'reps', weighted: false, unilateral: true, anim: null, garmin: ['SQUAT', null],
-    notes: 'Debout devant le banc, sur une jambe, l’autre tendue devant toi, bras tendus pour l’équilibre. Descends lentement jusqu’à effleurer le banc avec les fesses, sans t’y laisser tomber, puis remonte sur la même jambe. Le genou reste dans l’axe du pied. Toutes les répétitions d’une jambe, puis l’autre ; trop dur : prends un siège plus haut.',
+    notes: 'Debout devant le banc, sur une jambe, l’autre tendue devant toi, bras tendus pour l’équilibre. Descends lentement jusqu’à effleurer le banc avec les fesses, sans t’y laisser tomber, puis remonte sur la même jambe. Le genou reste dans l’axe du pied. Toutes les répétitions d’une jambe, puis l’autre ; trop dur : pose un coussin sur le banc pour descendre moins bas.',
   },
   {
     slug: 'dumbbell-walking-lunge', name: 'Fentes marchées haltères', group: 'quadriceps', muscles: 'Quadriceps, fessiers', equipment: ['dumbbells'],
@@ -60,7 +60,7 @@ export const QUADRICEPS_ENTRIES: CatalogEntry[] = [
   {
     slug: 'dumbbell-reverse-lunge', name: 'Fentes arrière', group: 'quadriceps', muscles: 'Quadriceps, fessiers', equipment: ['dumbbells'],
     mode: 'reps', weighted: true, unilateral: true, anim: null, garmin: ['LUNGE', null],
-    notes: 'Debout, un haltère dans chaque main. Recule une jambe d’un grand pas et descends jusqu’à ce que le genou arrière frôle le sol, puis reviens en poussant dans le talon de la jambe avant. Plus facile pour les genoux que la fente avant. Toutes les répétitions d’une jambe, puis l’autre.',
+    notes: 'Debout, un haltère dans chaque main. Recule une jambe d’un grand pas et descends jusqu’à ce que le genou arrière frôle le sol, puis reviens en poussant dans le talon de la jambe avant. Le buste reste droit et le genou avant dans l’axe du pied. Toutes les répétitions d’une jambe, puis l’autre.',
   },
   {
     slug: 'split-squat', name: 'Fentes statiques', group: 'quadriceps', muscles: 'Quadriceps, fessiers', equipment: ['bodyweight'],
