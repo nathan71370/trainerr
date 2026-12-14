@@ -309,6 +309,32 @@ body {
   justify-content: center;
   gap: 10px 12px;
 }
+/* phone: right under the finished session (the grid gap is already above it) */
+.after-done {
+  margin-top: -18px;
+}
+@media (min-width: 1001px) {
+  .home > section:first-child {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .home > .side {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .after-done {
+    grid-column: 2;
+    grid-row: 2;
+    margin-top: 0;
+  }
+  .after-done .redo {
+    margin: 0;
+  }
+  .after-done .other-workouts {
+    justify-content: flex-start;
+    margin-top: 6px;
+  }
+}
 .rest-day {
   padding: 8px 0 32px;
 }

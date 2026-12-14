@@ -63,14 +63,9 @@ export function Home() {
                 Démarrer la séance
               </button>
             )}
-            {done && (
-              <button className="link redo" onClick={() => startWorkout(workout.id)}>
-                Refaire la séance quand même
-              </button>
-            )}
-            {others.length > 0 && (
+            {!done && others.length > 0 && (
               <div className="other-workouts">
-                <span className="muted">{done ? 'Ou enchaîner avec' : 'Plutôt une autre séance ?'}</span>
+                <span className="muted">Plutôt une autre séance ?</span>
                 {others.map((w) => (
                   <button key={w.id} className="btn btn-quiet" onClick={() => startWorkout(w.id)}>
                     {w.name}
@@ -93,6 +88,25 @@ export function Home() {
           </div>
         )}
       </section>
+
+      {/* once today's session is done: beside the list on a wide screen (no scrolling for it), under it on a phone */}
+      {workout && done && (
+        <div className="after-done">
+          <button className="link redo" onClick={() => startWorkout(workout.id)}>
+            Refaire la séance quand même
+          </button>
+          {others.length > 0 && (
+            <div className="other-workouts">
+              <span className="muted">Ou enchaîner avec</span>
+              {others.map((w) => (
+                <button key={w.id} className="btn btn-quiet" onClick={() => startWorkout(w.id)}>
+                  {w.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <aside className="side">
         <section>
