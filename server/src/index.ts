@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.ts';
+import { authFromEnv, type AuthLayer } from './auth.ts';
 import { openDb } from './db.ts';
 import { processBridge } from './garminBridge.ts';
 import { createGarminSync } from './garminSync.ts';
@@ -10,6 +11,15 @@ const port = Number(process.env.PORT ?? 3000);
 const here = fileURLToPath(new URL('.', import.meta.url));
 const dataDir = process.env.DATA_DIR ?? join(here, '..', '..', 'data');
 const staticDir = process.env.STATIC_DIR ?? join(here, '..', '..', 'client', 'dist');
+
+// AUTH_MODE=oidc: sign-in through an OpenID Connect provider; a half configuration stops the server.
+let auth: AuthLayer;
+try {
+  auth = authFromEnv(process.env);
+} catch (err) {
+  console.error(`${(err as Error).message}\nArrêt.`);
+  process.exit(1);
+}
 
 const db = openDb(join(dataDir, 'trainerr.db'));
 // Garmin Connect: Python bridge next to the server, token in the data volume.
@@ -22,8 +32,8 @@ const garmin = createGarminSync({
     tokensDir: join(dataDir, 'garmin'),
   }),
 });
-const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin });
+const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth });
 
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
-  console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin.status().available ? 'disponible' : 'absent'})`);
+  console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin.status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);
 });

@@ -1,7 +1,7 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { extname, join } from 'node:path';
 import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
@@ -9,7 +9,8 @@ import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminSync } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
 import { statsSummary } from './stats.ts';
-import { LOCAL_USER_ID } from './users.ts';
+import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
+import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
 
 export interface AppOptions {
@@ -20,6 +21,8 @@ export interface AppOptions {
   now?: () => number;
   /** upload to Garmin Connect; absent = feature unavailable */
   garmin?: GarminSync;
+  /** who is making the request; default: nobody signs in, everything is the local member's */
+  auth?: AuthLayer;
 }
 
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
@@ -81,32 +84,34 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth }: AppOptions): Hono {
   const app = new Hono();
   const garmin = garminOpt ?? createGarminSync({ db, bridge: { available: false, open: () => Promise.reject(new Error('Garmin indisponible')) } });
   mkdirSync(mediaDir, { recursive: true });
 
   // ---- prepared statements ----
   const q = {
-    exercises: db.prepare('SELECT * FROM exercises ORDER BY builtin DESC, id'),
-    exercise: db.prepare('SELECT * FROM exercises WHERE id = ?'),
-    workouts: db.prepare('SELECT * FROM workouts ORDER BY position, id'),
-    workout: db.prepare('SELECT * FROM workouts WHERE id = ?'),
+    // a member sees the built-in exercises (user_id NULL) and their own
+    exercises: db.prepare('SELECT * FROM exercises WHERE user_id IS NULL OR user_id = ? ORDER BY builtin DESC, id'),
+    exercise: db.prepare('SELECT * FROM exercises WHERE id = ? AND (user_id IS NULL OR user_id = ?)'),
+    workouts: db.prepare('SELECT * FROM workouts WHERE user_id = ? ORDER BY position, id'),
+    workout: db.prepare('SELECT * FROM workouts WHERE id = ? AND user_id = ?'),
     items: db.prepare('SELECT * FROM workout_items WHERE workout_id = ? ORDER BY position, id'),
-    schedule: db.prepare('SELECT weekday, workout_id FROM schedule ORDER BY weekday'),
-    profile: db.prepare('SELECT COALESCE(SUM(xp), 0) AS xp, COUNT(*) AS n FROM sessions'),
-    sessionByDate: db.prepare('SELECT id FROM sessions WHERE local_date = ? AND workout_id = ? ORDER BY finished_at DESC LIMIT 1'),
+    schedule: db.prepare('SELECT weekday, workout_id FROM schedule WHERE user_id = ? ORDER BY weekday'),
+    profile: db.prepare('SELECT COALESCE(SUM(xp), 0) AS xp, COUNT(*) AS n FROM sessions WHERE user_id = ?'),
+    sessionByDate: db.prepare('SELECT id FROM sessions WHERE user_id = ? AND local_date = ? AND workout_id = ? ORDER BY finished_at DESC LIMIT 1'),
     recent: db.prepare(`
       SELECT s.id, s.workout_id, s.workout_name, s.local_date, s.started_at, s.finished_at, s.xp,
              (SELECT COUNT(*) FROM session_sets ss WHERE ss.session_id = s.id) AS sets_done
-      FROM sessions s ORDER BY s.finished_at DESC LIMIT ?`),
+      FROM sessions s WHERE s.user_id = ? ORDER BY s.finished_at DESC LIMIT ?`),
     lastPerf: db.prepare(`
       SELECT ss.exercise_id, ss.session_id, s.local_date, ss.set_index, ss.reps, ss.seconds, ss.weight
       FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
-      WHERE ss.exercise_id IS NOT NULL
+      WHERE ss.exercise_id IS NOT NULL AND s.user_id = ?
         AND ss.session_id = (SELECT ss2.session_id FROM session_sets ss2 JOIN sessions s2 ON s2.id = ss2.session_id
-                             WHERE ss2.exercise_id = ss.exercise_id ORDER BY s2.finished_at DESC LIMIT 1)
+                             WHERE ss2.exercise_id = ss.exercise_id AND s2.user_id = s.user_id ORDER BY s2.finished_at DESC LIMIT 1)
       ORDER BY ss.exercise_id, ss.set_index`),
+    /** any member's session: the feed reads them */
     session: db.prepare('SELECT * FROM sessions WHERE id = ?'),
     sessionSets: db.prepare('SELECT * FROM session_sets WHERE session_id = ? ORDER BY id'),
   };
@@ -118,16 +123,30 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     warmup: w.warmup,
     items: (q.items.all(w.id) as unknown as WorkoutItemRow[]).map(itemJson),
   });
-  const profileJson = () => {
-    const p = q.profile.get() as { xp: number; n: number };
+  const profileJson = (userId: number) => {
+    const p = q.profile.get(userId) as { xp: number; n: number };
     return { totalXp: p.xp, ...levelFor(p.xp), sessions: p.n };
   };
-  const scheduleJson = () => {
+  const scheduleJson = (userId: number) => {
     const days: (number | null)[] = Array(7).fill(null);
-    for (const r of q.schedule.all() as { weekday: number; workout_id: number | null }[]) days[r.weekday] = r.workout_id;
+    for (const r of q.schedule.all(userId) as { weekday: number; workout_id: number | null }[]) days[r.weekday] = r.workout_id;
     return days;
   };
-  const restSeconds = () => Number(getUserSetting(db, LOCAL_USER_ID, 'restSeconds') ?? 90);
+  const restSeconds = (userId: number) => Number(getUserSetting(db, userId, 'restSeconds') ?? 90);
+  const exerciseOf = (id: unknown, userId: number) => (isInt(id) ? (q.exercise.get(id, userId) as unknown as ExerciseRow | undefined) : undefined);
+  const workoutOf = (id: unknown, userId: number) => (isInt(id) ? (q.workout.get(id, userId) as unknown as WorkoutRow | undefined) : undefined);
+  const programJson = (userId: number) => ({
+    workouts: (q.workouts.all(userId) as unknown as WorkoutRow[]).map(workoutJson),
+    schedule: scheduleJson(userId),
+    exercises: (q.exercises.all(userId) as unknown as ExerciseRow[]).map(exerciseJson),
+  });
+  const meJson = (userId: number) => {
+    const u = getUser(db, userId);
+    return { id: userId, name: u?.name ?? cleanName(''), isAdmin: u?.is_admin === 1 };
+  };
+  /** member id of the request, set by the middleware on /api/* */
+  const MEMBER = 'trainerrMember';
+  const me = (c: Context): number => c.get(MEMBER as never) as number;
 
   const localMediaPath = (media: string | null) => (media && media.startsWith('/media/') ? join(mediaDir, media.slice('/media/'.length)) : null);
   const removeLocalMedia = (media: string | null) => {
@@ -137,8 +156,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
-  // No authentication (meant for a private network): at least refuse the writes
-  // triggered from another origin (CSRF).
+  // AUTH_MODE=oidc: sign-in routes, then a session is required (except on the public paths)
+  if (auth.middleware) app.use('*', auth.middleware);
+
+  // Refuse the writes triggered from another origin (CSRF), with or without sign-in.
   app.use('/api/*', async (c, next) => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
       const site = c.req.header('sec-fetch-site');
@@ -158,29 +179,44 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     await next();
   });
 
+  // Every API route works for one member: the local member without sign-in, else the signed-in person.
+  app.use('/api/*', async (c, next) => {
+    let member = LOCAL_USER_ID;
+    if (auth.mode !== 'none') {
+      const who = auth.identify(c);
+      if (!who) return c.json({ error: 'signed_out', loginUrl: '/auth/login' }, 401);
+      member = memberFor(db, who, now());
+    }
+    c.set(MEMBER as never, member as never);
+    await next();
+  });
+
   // ---- full state for the client ----
   app.get('/api/bootstrap', (c) => {
+    const uid = me(c);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(c.req.query('date') ?? '') ? (c.req.query('date') as string) : localDate(now());
     const weekday = weekdayOf(date);
-    const schedule = scheduleJson();
+    const schedule = scheduleJson(uid);
     const workoutId = schedule[weekday];
-    const todaySession = workoutId === null ? undefined : (q.sessionByDate.get(date, workoutId) as { id: number } | undefined);
+    const todaySession = workoutId === null ? undefined : (q.sessionByDate.get(uid, date, workoutId) as { id: number } | undefined);
 
     const lastPerformance: Record<string, { date: string; sets: { reps: number | null; seconds: number | null; weight: number | null }[] }> = {};
-    for (const r of q.lastPerf.all() as { exercise_id: number; local_date: string; reps: number | null; seconds: number | null; weight: number | null }[]) {
+    for (const r of q.lastPerf.all(uid) as { exercise_id: number; local_date: string; reps: number | null; seconds: number | null; weight: number | null }[]) {
       const k = String(r.exercise_id);
       lastPerformance[k] ??= { date: r.local_date, sets: [] };
       lastPerformance[k].sets.push({ reps: r.reps, seconds: r.seconds, weight: r.weight });
     }
 
     return c.json({
-      settings: { restSeconds: restSeconds() },
-      exercises: (q.exercises.all() as unknown as ExerciseRow[]).map(exerciseJson),
-      workouts: (q.workouts.all() as unknown as WorkoutRow[]).map(workoutJson),
+      authMode: auth.mode,
+      me: meJson(uid),
+      settings: { restSeconds: restSeconds(uid) },
+      exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
+      workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
       today: { date, weekday, workoutId, sessionId: todaySession?.id ?? null },
-      profile: profileJson(),
-      recentSessions: (q.recent.all(60) as Json[]).map(sessionSummary),
+      profile: profileJson(uid),
+      recentSessions: (q.recent.all(uid, 60) as Json[]).map(sessionSummary),
       lastPerformance,
     });
   });
@@ -208,9 +244,9 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const anim = b.anim === undefined ? null : animOf(b.anim);
     if (anim === undefined) return c.json({ error: 'animation inconnue' }, 400);
     const r = db
-      .prepare('INSERT INTO exercises (name, muscles, mode, weighted, unilateral, notes, media, anim, builtin, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)')
-      .run(name, str(b.muscles) ?? '', mode, b.weighted ? 1 : 0, b.unilateral ? 1 : 0, str(b.notes, 2000) ?? '', mediaUrlOf(b.mediaUrl), anim, now());
-    return c.json(exerciseJson(q.exercise.get(r.lastInsertRowid) as unknown as ExerciseRow), 201);
+      .prepare('INSERT INTO exercises (name, muscles, mode, weighted, unilateral, notes, media, anim, builtin, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)')
+      .run(name, str(b.muscles) ?? '', mode, b.weighted ? 1 : 0, b.unilateral ? 1 : 0, str(b.notes, 2000) ?? '', mediaUrlOf(b.mediaUrl), anim, now(), me(c));
+    return c.json(exerciseJson(exerciseOf(Number(r.lastInsertRowid), me(c))!), 201);
   });
 
   function mediaUrlOf(v: unknown): string | null {
@@ -226,7 +262,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   app.put('/api/exercises/:id', async (c) => {
     const id = Number(c.req.param('id'));
-    const cur = q.exercise.get(id) as unknown as ExerciseRow | undefined;
+    const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const name = b.name === undefined ? cur.name : str(b.name);
@@ -251,12 +287,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       anim,
       id,
     );
-    return c.json(exerciseJson(q.exercise.get(id) as unknown as ExerciseRow));
+    return c.json(exerciseJson(exerciseOf(id, me(c))!));
   });
 
   app.delete('/api/exercises/:id', (c) => {
     const id = Number(c.req.param('id'));
-    const cur = q.exercise.get(id) as unknown as ExerciseRow | undefined;
+    const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
     removeLocalMedia(cur.media);
     db.prepare('DELETE FROM exercises WHERE id = ?').run(id);
@@ -265,7 +301,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   app.post('/api/exercises/:id/media', async (c) => {
     const id = Number(c.req.param('id'));
-    const cur = q.exercise.get(id) as unknown as ExerciseRow | undefined;
+    const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
     const body = await c.req.parseBody().catch(() => ({}));
     const file = (body as Record<string, unknown>).file;
@@ -277,16 +313,16 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     writeFileSync(join(mediaDir, name), Buffer.from(await file.arrayBuffer()));
     removeLocalMedia(cur.media);
     db.prepare('UPDATE exercises SET media = ? WHERE id = ?').run(`/media/${name}`, id);
-    return c.json(exerciseJson(q.exercise.get(id) as unknown as ExerciseRow));
+    return c.json(exerciseJson(exerciseOf(id, me(c))!));
   });
 
   app.delete('/api/exercises/:id/media', (c) => {
     const id = Number(c.req.param('id'));
-    const cur = q.exercise.get(id) as unknown as ExerciseRow | undefined;
+    const cur = exerciseOf(id, me(c));
     if (!cur) return c.json({ error: 'exercice inconnu' }, 404);
     removeLocalMedia(cur.media);
     db.prepare('UPDATE exercises SET media = NULL WHERE id = ?').run(id);
-    return c.json(exerciseJson(q.exercise.get(id) as unknown as ExerciseRow));
+    return c.json(exerciseJson(exerciseOf(id, me(c))!));
   });
 
   app.get('/media/:name', (c) => {
@@ -310,12 +346,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   // ---- workouts (templates) ----
   type ItemInput = { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; weight: number | null };
-  function parseItems(v: unknown): ItemInput[] | string {
+  function parseItems(v: unknown, userId: number): ItemInput[] | string {
     if (!Array.isArray(v)) return 'liste d’exercices attendue';
     const out: ItemInput[] = [];
     for (const raw of v) {
       const it = (raw ?? {}) as Json;
-      if (!isInt(it.exerciseId) || !q.exercise.get(it.exerciseId)) return 'exercice inconnu';
+      if (!isInt(it.exerciseId) || !exerciseOf(it.exerciseId, userId)) return 'exercice inconnu';
       if (!isInt(it.sets) || it.sets < 1 || it.sets > 20) return 'nombre de séries entre 1 et 20';
       const tMin = it.targetMin == null ? null : isInt(it.targetMin) && it.targetMin > 0 ? it.targetMin : NaN;
       const tMax = it.targetMax == null ? null : isInt(it.targetMax) && it.targetMax > 0 ? it.targetMax : NaN;
@@ -333,65 +369,79 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight));
   }
 
+  const nextWorkoutPosition = (userId: number) =>
+    (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workouts WHERE user_id = ?').get(userId) as { p: number }).p;
+
   app.post('/api/workouts', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const name = str(b.name);
     if (!name) return c.json({ error: 'nom requis' }, 400);
-    const items = b.items === undefined ? [] : parseItems(b.items);
+    const uid = me(c);
+    const items = b.items === undefined ? [] : parseItems(b.items, uid);
     if (typeof items === 'string') return c.json({ error: items }, 400);
-    const pos = (db.prepare('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workouts').get() as { p: number }).p;
-    const r = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at) VALUES (?, ?, ?, ?, ?)').run(name, str(b.subtitle) ?? '', str(b.warmup, 1000) ?? '', pos, now());
+    const pos = nextWorkoutPosition(uid);
+    const r = db
+      .prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(name, str(b.subtitle) ?? '', str(b.warmup, 1000) ?? '', pos, now(), uid);
     const id = Number(r.lastInsertRowid);
     replaceItems(id, items);
-    return c.json(workoutJson(q.workout.get(id) as unknown as WorkoutRow), 201);
+    return c.json(workoutJson(workoutOf(id, uid)!), 201);
   });
 
   app.put('/api/workouts/:id', async (c) => {
+    const uid = me(c);
     const id = Number(c.req.param('id'));
-    const cur = q.workout.get(id) as unknown as WorkoutRow | undefined;
+    const cur = workoutOf(id, uid);
     if (!cur) return c.json({ error: 'séance inconnue' }, 404);
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const name = b.name === undefined ? cur.name : str(b.name);
     if (!name) return c.json({ error: 'nom requis' }, 400);
-    const items = b.items === undefined ? undefined : parseItems(b.items);
+    const items = b.items === undefined ? undefined : parseItems(b.items, uid);
     if (typeof items === 'string') return c.json({ error: items }, 400);
     db
-      .prepare('UPDATE workouts SET name = ?, subtitle = ?, warmup = ? WHERE id = ?')
-      .run(name, b.subtitle === undefined ? cur.subtitle : str(b.subtitle) ?? '', b.warmup === undefined ? cur.warmup : str(b.warmup, 1000) ?? '', id);
+      .prepare('UPDATE workouts SET name = ?, subtitle = ?, warmup = ? WHERE id = ? AND user_id = ?')
+      .run(name, b.subtitle === undefined ? cur.subtitle : str(b.subtitle) ?? '', b.warmup === undefined ? cur.warmup : str(b.warmup, 1000) ?? '', id, uid);
     if (items) replaceItems(id, items);
-    return c.json(workoutJson(q.workout.get(id) as unknown as WorkoutRow));
+    return c.json(workoutJson(workoutOf(id, uid)!));
   });
 
   app.delete('/api/workouts/:id', (c) => {
+    const uid = me(c);
     const id = Number(c.req.param('id'));
-    if (!q.workout.get(id)) return c.json({ error: 'séance inconnue' }, 404);
-    db.prepare('DELETE FROM workouts WHERE id = ?').run(id);
-    return c.json({ ok: true, schedule: scheduleJson() });
+    if (!workoutOf(id, uid)) return c.json({ error: 'séance inconnue' }, 404);
+    db.prepare('DELETE FROM workouts WHERE id = ? AND user_id = ?').run(id, uid);
+    return c.json({ ok: true, schedule: scheduleJson(uid) });
   });
 
   // ---- schedule & settings ----
+  const setScheduleDay = (userId: number, weekday: number, workoutId: number | null) =>
+    db
+      .prepare('INSERT INTO schedule (user_id, weekday, workout_id) VALUES (?, ?, ?) ON CONFLICT(user_id, weekday) DO UPDATE SET workout_id = excluded.workout_id')
+      .run(userId, weekday, workoutId);
+
   app.put('/api/schedule', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     const days = b.days;
     if (!Array.isArray(days) || days.length !== 7) return c.json({ error: '7 jours attendus' }, 400);
-    for (const d of days) if (d !== null && (!isInt(d) || !q.workout.get(d))) return c.json({ error: 'séance inconnue' }, 400);
-    const up = db.prepare('INSERT INTO schedule (user_id, weekday, workout_id) VALUES (?, ?, ?) ON CONFLICT(user_id, weekday) DO UPDATE SET workout_id = excluded.workout_id');
-    (days as (number | null)[]).forEach((d, i) => up.run(LOCAL_USER_ID, i, d));
-    return c.json({ schedule: scheduleJson() });
+    const uid = me(c);
+    for (const d of days) if (d !== null && !workoutOf(d, uid)) return c.json({ error: 'séance inconnue' }, 400);
+    (days as (number | null)[]).forEach((d, i) => setScheduleDay(uid, i, d));
+    return c.json({ schedule: scheduleJson(uid) });
   });
 
   app.put('/api/settings', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
     if (!isInt(b.restSeconds) || b.restSeconds < 10 || b.restSeconds > 600) return c.json({ error: 'repos entre 10 et 600 s' }, 400);
-    setUserSetting(db, LOCAL_USER_ID, 'restSeconds', String(b.restSeconds));
-    return c.json({ restSeconds: restSeconds() });
+    setUserSetting(db, me(c), 'restSeconds', String(b.restSeconds));
+    return c.json({ restSeconds: restSeconds(me(c)) });
   });
 
   // ---- completed sessions (history) ----
   app.post('/api/sessions', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as Json;
+    const uid = me(c);
     if (!isInt(b.workoutId)) return c.json({ error: 'séance requise' }, 400);
-    const w = q.workout.get(b.workoutId) as unknown as WorkoutRow | undefined;
+    const w = workoutOf(b.workoutId, uid);
     if (!w) return c.json({ error: 'séance inconnue' }, 404);
     const date = typeof b.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.date) ? b.date : localDate(now());
     const startedAt = isNum(b.startedAt) ? b.startedAt : now();
@@ -400,7 +450,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const sets: { exerciseId: number; name: string; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt: number | null }[] = [];
     for (const raw of b.sets) {
       const s = (raw ?? {}) as Json;
-      const ex = isInt(s.exerciseId) ? (q.exercise.get(s.exerciseId) as unknown as ExerciseRow | undefined) : undefined;
+      const ex = exerciseOf(s.exerciseId, uid);
       if (!ex) return c.json({ error: 'exercice inconnu dans les séries' }, 400);
       sets.push({
         exerciseId: ex.id,
@@ -414,16 +464,16 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     }
     // a double tap or a retry after a lost answer sends the same session again: it is saved once
     if (isNum(b.startedAt)) {
-      const same = db.prepare('SELECT id, xp FROM sessions WHERE workout_id = ? AND started_at = ?').get(w.id, startedAt) as { id: number; xp: number } | undefined;
-      if (same) return c.json({ id: same.id, xp: same.xp, profile: profileJson() }, 200);
+      const same = db.prepare('SELECT id, xp FROM sessions WHERE user_id = ? AND workout_id = ? AND started_at = ?').get(uid, w.id, startedAt) as { id: number; xp: number } | undefined;
+      if (same) return c.json({ id: same.id, xp: same.xp, profile: profileJson(uid) }, 200);
     }
     const xp = sessionXp({ setsDone: sets.length });
     db.prepare('BEGIN').run();
     let id: number;
     try {
       id = Number(
-        db.prepare('INSERT INTO sessions (workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(w.id, w.name, date, startedAt, finishedAt, xp).lastInsertRowid,
+        db.prepare('INSERT INTO sessions (workout_id, workout_name, local_date, started_at, finished_at, xp, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(w.id, w.name, date, startedAt, finishedAt, xp, uid).lastInsertRowid,
       );
       const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
       for (const s of sets) ins.run(id, s.exerciseId, s.name, s.setIndex, s.reps, s.seconds, s.weight, s.doneAt);
@@ -434,7 +484,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     }
     // the session goes to Garmin in the background; a failure never affects what was saved
     garmin.start([id]);
-    return c.json({ id, xp, profile: profileJson() }, 201);
+    return c.json({ id, xp, profile: profileJson(uid) }, 201);
   });
 
   app.get('/api/sessions/:id', (c) => {
@@ -455,15 +505,15 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   app.delete('/api/sessions/:id', (c) => {
     const id = Number(c.req.param('id'));
-    if (db.prepare('DELETE FROM sessions WHERE id = ?').run(id).changes === 0) return c.json({ error: 'séance inconnue' }, 404);
-    return c.json({ ok: true, profile: profileJson() });
+    if (db.prepare('DELETE FROM sessions WHERE id = ? AND user_id = ?').run(id, me(c)).changes === 0) return c.json({ error: 'séance inconnue' }, 404);
+    return c.json({ ok: true, profile: profileJson(me(c)) });
   });
 
   // ---- weekly review (Monday to Sunday) compared with the week before ----
   app.get('/api/stats/weekly', (c) => {
     const date = c.req.query('date') ?? localDate(now());
     if (!isValidDate(date)) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
-    return c.json(weeklySummary(db, LOCAL_USER_ID, date));
+    return c.json(weeklySummary(db, me(c), date));
   });
 
   // ---- stats over a period, compared with the period before; without `from`, everything since the first session ----
@@ -473,8 +523,106 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const from = c.req.query('from');
     if (!isValidDate(date) || !isValidDate(to) || (from !== undefined && !isValidDate(from))) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
     if (from !== undefined && from > to) return c.json({ error: 'la période commence après sa fin' }, 400);
-    return c.json(statsSummary(db, LOCAL_USER_ID, { from, to, date }));
+    return c.json(statsSummary(db, me(c), { from, to, date }));
   });
+
+  // ---- the member and the others ----
+  app.put('/api/me', async (c) => {
+    const b = (await c.req.json().catch(() => ({}))) as Json;
+    renameUser(db, me(c), typeof b.name === 'string' ? b.name : '');
+    return c.json(meJson(me(c)));
+  });
+
+  app.get('/api/members', (c) => {
+    const rows = db
+      .prepare(`SELECT u.id, u.name, COALESCE(SUM(s.xp), 0) AS xp, COUNT(s.id) AS n
+                FROM users u LEFT JOIN sessions s ON s.user_id = u.id GROUP BY u.id ORDER BY u.id`)
+      .all() as { id: number; name: string; xp: number; n: number }[];
+    // without sign-in there is nobody to share with: the local member only
+    const shown = auth.mode === 'none' ? rows.filter((r) => r.id === LOCAL_USER_ID) : rows;
+    return c.json(shown.map((r) => ({ id: r.id, name: r.name, level: levelFor(r.xp).level, sessions: r.n })));
+  });
+
+  /** id of another member from the path, or undefined when nobody has it */
+  const memberParam = (c: Context): number | undefined => {
+    const id = Number(c.req.param('id'));
+    return isInt(id) && getUser(db, id) ? id : undefined;
+  };
+
+  // read-only: workouts, schedule and the exercises they can use
+  app.get('/api/members/:id/program', (c) => {
+    const id = memberParam(c);
+    if (id === undefined) return c.json({ error: 'membre inconnu' }, 404);
+    return c.json(programJson(id));
+  });
+
+  // Copies another member's workouts and schedule into the caller's: workouts after the existing ones,
+  // only the empty days of the schedule, custom exercises as the caller's own (one of the same name is reused), no weights.
+  app.post('/api/members/:id/program/copy', (c) => {
+    const uid = me(c);
+    const from = memberParam(c);
+    if (from === undefined) return c.json({ error: 'membre inconnu' }, 404);
+    if (from === uid) return c.json({ error: 'c’est déjà ton programme' }, 400);
+    const exerciseIds = new Map<number, number>();
+    const ownExercise = (exerciseId: number): number => {
+      const known = exerciseIds.get(exerciseId);
+      if (known !== undefined) return known;
+      const ex = db.prepare('SELECT * FROM exercises WHERE id = ?').get(exerciseId) as unknown as ExerciseRow;
+      let id = ex.id;
+      if (ex.user_id !== null && ex.user_id !== uid) {
+        const same = db.prepare('SELECT id FROM exercises WHERE user_id = ? AND name = ? ORDER BY id LIMIT 1').get(uid, ex.name) as { id: number } | undefined;
+        id = same?.id ?? copyExercise(ex, uid);
+      }
+      exerciseIds.set(exerciseId, id);
+      return id;
+    };
+    const workoutIds = new Map<number, number>();
+    db.prepare('BEGIN').run();
+    try {
+      let pos = nextWorkoutPosition(uid);
+      const insW = db.prepare('INSERT INTO workouts (name, subtitle, warmup, position, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)');
+      const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)');
+      for (const w of q.workouts.all(from) as unknown as WorkoutRow[]) {
+        const id = Number(insW.run(w.name, w.subtitle, w.warmup, pos++, now(), uid).lastInsertRowid);
+        workoutIds.set(w.id, id);
+        for (const it of q.items.all(w.id) as unknown as WorkoutItemRow[]) {
+          insI.run(id, ownExercise(it.exercise_id), it.position, it.sets, it.target_min, it.target_max);
+        }
+      }
+      const mine = scheduleJson(uid);
+      scheduleJson(from).forEach((d, day) => {
+        const copy = d === null ? undefined : workoutIds.get(d);
+        if (copy !== undefined && mine[day] === null) setScheduleDay(uid, day, copy);
+      });
+      db.prepare('COMMIT').run();
+    } catch (e) {
+      db.prepare('ROLLBACK').run();
+      throw e;
+    }
+    return c.json(programJson(uid));
+  });
+
+  /** A custom exercise of someone else becomes the member's own; an uploaded photo is duplicated, so each one can change theirs. */
+  function copyExercise(ex: ExerciseRow, userId: number): number {
+    const id = Number(
+      db
+        .prepare('INSERT INTO exercises (name, muscles, mode, weighted, unilateral, notes, media, anim, builtin, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, 0, ?, ?)')
+        .run(ex.name, ex.muscles, ex.mode, ex.weighted, ex.unilateral, ex.notes, ex.anim, now(), userId).lastInsertRowid,
+    );
+    let media = ex.media;
+    const src = localMediaPath(ex.media);
+    if (src) {
+      const name = `${id}-${randomBytes(6).toString('hex')}${extname(src)}`;
+      try {
+        copyFileSync(src, join(mediaDir, name));
+        media = `/media/${name}`;
+      } catch {
+        media = null; // the file is gone: no photo rather than a broken one
+      }
+    }
+    db.prepare('UPDATE exercises SET media = ? WHERE id = ?').run(media, id);
+    return id;
+  }
 
   // ---- read-only MCP server (Bearer token MCP_TOKEN, outside the same-origin guard) ----
   app.all('/mcp', (c) => handleMcpRequest(c.req.raw, db, now));

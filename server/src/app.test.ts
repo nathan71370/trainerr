@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { openDb } from './db.ts';
 import { LEGACY_ISOLATION_NOTES, LEGACY_LEG_RAISE_NOTES, LEGACY_PULLUP_NOTES, LEGACY_ROW_NAME } from './migrations.ts';
 import { createApp } from './app.ts';
+import type { AuthLayer } from './auth.ts';
 
 function setup() {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
@@ -635,5 +636,274 @@ test('stats over a period: defaults, everything, and invalid dates', async () =>
   assert.equal((await json('/api/stats?from=2026-11-31')).status, 400);
   assert.equal((await json('/api/stats?from=2026-11-07&to=2026-11-06')).status, 400);
   assert.equal((await json('/api/stats?to=demain')).status, 400);
+  cleanup();
+});
+
+// ---- members (AUTH_MODE=oidc) ----
+
+type Body = any;
+
+/** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
+function setupMembers() {
+  const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
+  const db = openDb(':memory:');
+  const auth: AuthLayer = {
+    mode: 'oidc',
+    identify: (c) => {
+      const sub = c.req.header('x-sub');
+      return sub ? { sub, name: c.req.header('x-name') ?? sub, isAdmin: c.req.header('x-admin') === '1' } : undefined;
+    },
+  };
+  const app = createApp({ db, mediaDir, now: () => Date.parse('2026-11-06T18:00:00Z'), auth });
+  /** a `json` function for that person; null = signed out */
+  const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
+    async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {
+      const who: Record<string, string> = sub === null ? {} : { 'x-sub': sub, 'x-name': name ?? sub, 'x-admin': admin ? '1' : '0' };
+      const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...who, ...(init.headers ?? {}) } });
+      return { status: res.status, body: await res.json() };
+    };
+  return { db, app, as, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+}
+const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
+const put = (body: unknown): RequestInit => ({ method: 'PUT', body: JSON.stringify(body) });
+const DEL: RequestInit = { method: 'DELETE' };
+
+test('signed out: the API answers 401 with the login URL, health stays open', async () => {
+  const { as, cleanup } = setupMembers();
+  const anon = as(null);
+  for (const [path, init] of [['/api/bootstrap', {}], ['/api/members', {}], ['/api/workouts', post({ name: 'X' })], ['/api/me', put({ name: 'X' })]] as const) {
+    const r = await anon(path, init);
+    assert.equal(r.status, 401, path);
+    assert.deepEqual(r.body, { error: 'signed_out', loginUrl: '/auth/login' }, path);
+  }
+  assert.deepEqual(await anon('/api/health'), { status: 200, body: { ok: true } });
+  cleanup();
+});
+
+test('without sign-in (AUTH_MODE=none) the bootstrap names the local member and the member list holds only it', async () => {
+  const { json, cleanup } = setup();
+  const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
+  assert.equal(boot.authMode, 'none');
+  assert.deepEqual(boot.me, { id: 1, name: 'Membre', isAdmin: false });
+  const members = await json('/api/members');
+  assert.deepEqual(members.body, [{ id: 1, name: 'Membre', level: 1, sessions: 0 }]);
+  cleanup();
+});
+
+test('the admin sees the existing programme, a newcomer starts empty', async () => {
+  const { as, cleanup } = setupMembers();
+  const admin = (await as('a', { name: 'Ada', admin: true })('/api/bootstrap?date=2026-11-06')).body;
+  assert.equal(admin.authMode, 'oidc');
+  assert.deepEqual(admin.me, { id: 1, name: 'Ada', isAdmin: true });
+  assert.equal(admin.workouts.length, 3);
+  assert.equal(admin.today.workoutId, admin.workouts[1].id);
+  const bob = (await as('b', { name: 'Bob' })('/api/bootstrap?date=2026-11-06')).body;
+  assert.deepEqual(bob.me, { id: 2, name: 'Bob', isAdmin: false });
+  assert.equal(bob.workouts.length, 0);
+  assert.deepEqual(bob.schedule, [null, null, null, null, null, null, null]);
+  assert.equal(bob.today.workoutId, null);
+  assert.equal(bob.exercises.length, 23, 'the built-in exercises are everyone’s');
+  assert.deepEqual(bob.recentSessions, []);
+  assert.equal(bob.settings.restSeconds, 90);
+  assert.deepEqual(bob.profile, { totalXp: 0, level: 1, levelXp: 0, levelNeeded: 100, sessions: 0 });
+  cleanup();
+});
+
+test('a member cannot read, change or delete another member’s workout', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  const before = (await ada('/api/bootstrap?date=2026-11-06')).body.workouts[0];
+  assert.equal((await bob(`/api/workouts/${before.id}`, put({ name: 'Volée', items: [] }))).status, 404);
+  assert.equal((await bob(`/api/workouts/${before.id}`, DEL)).status, 404);
+  assert.equal((await bob('/api/bootstrap?date=2026-11-06')).body.workouts.length, 0);
+  const after = (await ada('/api/bootstrap?date=2026-11-06')).body.workouts[0];
+  assert.deepEqual(after, before);
+  // same for a custom exercise and its media
+  const ex = (await ada('/api/exercises', post({ name: 'Tirage maison', weighted: true }))).body;
+  assert.equal((await bob(`/api/exercises/${ex.id}`, put({ name: 'Volé' }))).status, 404);
+  assert.equal((await bob(`/api/exercises/${ex.id}`, DEL)).status, 404);
+  assert.equal((await bob(`/api/exercises/${ex.id}/media`, DEL)).status, 404);
+  assert.equal((await bob('/api/bootstrap?date=2026-11-06')).body.exercises.some((e: { id: number }) => e.id === ex.id), false);
+  const mine = (await ada('/api/bootstrap?date=2026-11-06')).body.exercises.find((e: { id: number }) => e.id === ex.id);
+  assert.equal(mine.name, 'Tirage maison');
+  cleanup();
+});
+
+test('a member cannot schedule or train with another member’s workout or custom exercise', async () => {
+  const { db, as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  const adaBoot = (await ada('/api/bootstrap?date=2026-11-06')).body;
+  const adaWorkout = adaBoot.workouts[0].id;
+  const custom = (await ada('/api/exercises', post({ name: 'Tirage maison' }))).body.id;
+  const builtin = adaBoot.exercises[0].id;
+  await bob('/api/bootstrap');
+  const count = (sql: string) => (db.prepare(sql).get(2) as { n: number }).n;
+
+  let r = await bob('/api/schedule', put({ days: [adaWorkout, null, null, null, null, null, null] }));
+  assert.deepEqual(r, { status: 400, body: { error: 'séance inconnue' } });
+  assert.equal(count('SELECT COUNT(*) AS n FROM schedule WHERE user_id = ? AND workout_id IS NOT NULL'), 0);
+
+  r = await bob('/api/workouts', post({ name: 'Ma séance', items: [{ exerciseId: custom, sets: 3 }] }));
+  assert.deepEqual(r, { status: 400, body: { error: 'exercice inconnu' } });
+  assert.equal(count('SELECT COUNT(*) AS n FROM workouts WHERE user_id = ?'), 0);
+
+  const own = (await bob('/api/workouts', post({ name: 'Ma séance', items: [{ exerciseId: builtin, sets: 3 }] }))).body;
+  r = await bob(`/api/workouts/${own.id}`, put({ items: [{ exerciseId: custom, sets: 3 }] }));
+  assert.equal(r.status, 400);
+  assert.equal((await bob('/api/bootstrap')).body.workouts[0].items[0].exerciseId, builtin);
+
+  r = await bob('/api/sessions', post({ workoutId: adaWorkout, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets: [{ exerciseId: builtin, setIndex: 0, reps: 5 }] }));
+  assert.equal(r.status, 404);
+  r = await bob('/api/sessions', post({ workoutId: own.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets: [{ exerciseId: custom, setIndex: 0, reps: 5 }] }));
+  assert.deepEqual(r, { status: 400, body: { error: 'exercice inconnu dans les séries' } });
+  assert.equal(count('SELECT COUNT(*) AS n FROM sessions WHERE user_id = ?'), 0);
+  cleanup();
+});
+
+test('two members finishing at the same start time both get a session; the same member sending twice gets one', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  const adaBoot = (await ada('/api/bootstrap?date=2026-11-06')).body;
+  const ex = adaBoot.exercises[0].id;
+  const bobWorkout = (await bob('/api/workouts', post({ name: 'Ma séance', items: [{ exerciseId: ex, sets: 1 }] }))).body.id;
+  const session = (workoutId: number) => post({ workoutId, date: '2026-11-06', startedAt: 1000, finishedAt: 2000, sets: [{ exerciseId: ex, setIndex: 0, reps: 5 }] });
+  const first = await ada('/api/sessions', session(adaBoot.workouts[1].id));
+  assert.equal(first.status, 201);
+  const other = await bob('/api/sessions', session(bobWorkout));
+  assert.equal(other.status, 201);
+  assert.notEqual(other.body.id, first.body.id);
+  const again = await ada('/api/sessions', session(adaBoot.workouts[1].id));
+  assert.equal(again.status, 200);
+  assert.equal(again.body.id, first.body.id);
+  assert.deepEqual((await ada('/api/bootstrap')).body.recentSessions.map((s: { id: number }) => s.id), [first.body.id]);
+  assert.deepEqual((await bob('/api/bootstrap')).body.recentSessions.map((s: { id: number }) => s.id), [other.body.id]);
+  cleanup();
+});
+
+test('XP and level are per member', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { name: 'Ada', admin: true });
+  const bob = as('b', { name: 'Bob' });
+  const b = (await ada('/api/bootstrap?date=2026-11-06')).body.workouts[1];
+  const sets = Array.from({ length: 6 }, (_, i) => ({ exerciseId: b.items[0].exerciseId, setIndex: i, reps: 5 }));
+  const r = await ada('/api/sessions', post({ workoutId: b.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets }));
+  assert.equal(r.body.profile.totalXp, 110);
+  assert.equal(r.body.profile.level, 2);
+  assert.deepEqual((await bob('/api/bootstrap')).body.profile, { totalXp: 0, level: 1, levelXp: 0, levelNeeded: 100, sessions: 0 });
+  assert.equal((await ada('/api/bootstrap')).body.profile.totalXp, 110);
+  assert.equal((await bob('/api/stats')).body.totals.sessions, 0);
+  assert.equal((await ada('/api/stats')).body.totals.sessions, 1);
+  assert.equal((await bob('/api/stats/weekly?date=2026-11-06')).body.week.sessionsDone, 0);
+  assert.deepEqual((await bob('/api/members')).body, [
+    { id: 1, name: 'Ada', level: 2, sessions: 1 },
+    { id: 2, name: 'Bob', level: 1, sessions: 0 },
+  ]);
+  // rest time is personal too
+  await bob('/api/settings', put({ restSeconds: 150 }));
+  assert.equal((await ada('/api/bootstrap')).body.settings.restSeconds, 90);
+  assert.equal((await bob('/api/bootstrap')).body.settings.restSeconds, 150);
+  cleanup();
+});
+
+test('any member can open another member’s session, only its owner deletes it', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  const b = (await ada('/api/bootstrap?date=2026-11-06')).body.workouts[1];
+  const id = (await ada('/api/sessions', post({ workoutId: b.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets: [{ exerciseId: b.items[0].exerciseId, setIndex: 0, reps: 5 }] }))).body.id;
+  const seen = await bob(`/api/sessions/${id}`);
+  assert.equal(seen.status, 200);
+  assert.equal(seen.body.sets.length, 1);
+  assert.equal((await bob(`/api/sessions/${id}`, DEL)).status, 404);
+  assert.equal((await ada(`/api/sessions/${id}`)).status, 200);
+  assert.equal((await ada(`/api/sessions/${id}`, DEL)).status, 200);
+  assert.equal((await bob(`/api/sessions/${id}`)).status, 404);
+  cleanup();
+});
+
+test('copying a programme brings workouts, schedule and custom exercises, without weights, and leaves the source untouched', async () => {
+  const { db, as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  const adaBoot = (await ada('/api/bootstrap?date=2026-11-06')).body;
+  const custom = (await ada('/api/exercises', post({ name: 'Tirage maison', muscles: 'Dos', weighted: true, notes: 'Lent.' }))).body;
+  const a = adaBoot.workouts[0];
+  const items = [...a.items.map((i: Body) => ({ ...i, weight: 20 })), { exerciseId: custom.id, sets: 2, targetMin: 8, targetMax: 10, weight: 30 }];
+  await ada(`/api/workouts/${a.id}`, put({ items }));
+  const source = (await ada('/api/bootstrap?date=2026-11-06')).body;
+
+  // read-only view of the programme
+  const view = await bob('/api/members/1/program');
+  assert.equal(view.status, 200);
+  assert.deepEqual(view.body.workouts, source.workouts);
+  assert.deepEqual(view.body.schedule, source.schedule);
+  assert.equal(view.body.exercises.some((e: { id: number }) => e.id === custom.id), true);
+  assert.equal((await bob('/api/members/99/program')).status, 404);
+
+  // bob already has a workout and a Sunday
+  const builtin = adaBoot.exercises[0].id;
+  const own = (await bob('/api/workouts', post({ name: 'Ma séance', items: [{ exerciseId: builtin, sets: 1 }] }))).body.id;
+  await bob('/api/schedule', put({ days: [null, null, null, null, null, null, own] }));
+
+  const r = await bob('/api/members/1/program/copy', { method: 'POST' });
+  assert.equal(r.status, 200);
+  const boot = (await bob('/api/bootstrap?date=2026-11-06')).body;
+  assert.deepEqual(boot.workouts.map((w: { name: string }) => w.name), ['Ma séance', 'Séance A', 'Séance B', 'Séance C']);
+  const copies = boot.workouts.slice(1);
+  assert.equal(copies.every((w: { id: number }) => !source.workouts.some((s: { id: number }) => s.id === w.id)), true, 'new rows');
+  assert.equal(copies[0].warmup, source.workouts[0].warmup);
+  assert.equal(copies.flatMap((w: Body) => w.items).every((i: { weight: number | null }) => i.weight === null), true, 'weights are not copied');
+  const idMap = new Map(source.workouts.map((w: { id: number }, i: number) => [w.id, copies[i].id]));
+  assert.deepEqual(boot.schedule, [...source.schedule.slice(0, 6).map((d: number | null) => (d === null ? null : idMap.get(d))), own]);
+  const mine = boot.exercises.filter((e: { builtin: boolean }) => !e.builtin);
+  assert.equal(mine.length, 1);
+  assert.notEqual(mine[0].id, custom.id);
+  assert.deepEqual({ ...mine[0], id: 0 }, { ...custom, id: 0 });
+  assert.equal(copies[0].items.at(-1).exerciseId, mine[0].id);
+  assert.deepEqual(copies[0].items.map((i: Body) => [i.sets, i.targetMin, i.targetMax]), source.workouts[0].items.map((i: Body) => [i.sets, i.targetMin, i.targetMax]));
+
+  // the source is untouched
+  const after = (await ada('/api/bootstrap?date=2026-11-06')).body;
+  assert.deepEqual([after.workouts, after.schedule, after.exercises], [source.workouts, source.schedule, source.exercises]);
+  assert.equal((db.prepare('SELECT user_id FROM exercises WHERE id = ?').get(custom.id) as { user_id: number }).user_id, 1);
+
+  assert.equal((await ada('/api/members/1/program/copy', { method: 'POST' })).status, 400, 'not from oneself');
+  assert.equal((await bob('/api/members/99/program/copy', { method: 'POST' })).status, 404);
+  cleanup();
+});
+
+test('copying twice does not duplicate the custom exercise', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  const a = (await ada('/api/bootstrap?date=2026-11-06')).body.workouts[0];
+  const custom = (await ada('/api/exercises', post({ name: 'Tirage maison' }))).body.id;
+  await ada(`/api/workouts/${a.id}`, put({ items: [...a.items, { exerciseId: custom, sets: 2 }] }));
+  await bob('/api/members/1/program/copy', { method: 'POST' });
+  const once = (await bob('/api/bootstrap?date=2026-11-06')).body;
+  await bob('/api/members/1/program/copy', { method: 'POST' });
+  const twice = (await bob('/api/bootstrap?date=2026-11-06')).body;
+  assert.equal(twice.workouts.length, 6);
+  assert.deepEqual(twice.schedule, once.schedule, 'days already filled stay as they are');
+  const mine = twice.exercises.filter((e: { builtin: boolean }) => !e.builtin);
+  assert.equal(mine.length, 1);
+  assert.equal(twice.workouts[3].items.at(-1).exerciseId, mine[0].id);
+  cleanup();
+});
+
+test('renaming: PUT /api/me trims and limits the name', async () => {
+  const { as, cleanup } = setupMembers();
+  const bob = as('b', { name: 'Bob' });
+  let r = await bob('/api/me', put({ name: `  ${'x'.repeat(60)}  ` }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { id: 2, name: 'x'.repeat(40), isAdmin: false });
+  r = await bob('/api/me', put({ name: '   ' }));
+  assert.equal(r.body.name, 'Membre');
+  r = await bob('/api/me', put({ name: ' Robert ' }));
+  assert.equal(r.body.name, 'Robert');
+  assert.equal((await bob('/api/bootstrap')).body.me.name, 'Robert', 'kept at the next sign-in');
   cleanup();
 });
