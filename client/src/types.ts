@@ -164,12 +164,20 @@ export interface McpToken {
   lastUsedAt: number | null;
 }
 
+/** Which notifications the member gets, on all their devices. `sessions`: 'all', or the members who notify. */
+export interface NotificationPrefs {
+  sessions: 'all' | number[];
+  likes: boolean;
+}
+
 export interface Bootstrap {
   /** `none`: one local member, no sign-in */
   authMode: 'none' | 'oidc';
   me: Me;
   /** equipment: null = never chosen */
-  settings: { restSeconds: number; equipment: EquipmentProfile | null };
+  settings: { restSeconds: number; equipment: EquipmentProfile | null; notifications: NotificationPrefs };
+  /** Web Push key; null without sign-in or when the server cannot send notifications */
+  push: { publicKey: string } | null;
   exercises: Exercise[];
   workouts: Workout[];
   /** Monday = index 0; workout id or null (rest) */

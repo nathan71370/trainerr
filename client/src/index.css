@@ -1104,6 +1104,36 @@ body {
   padding-top: 16px;
   border-top: 1px solid var(--line);
 }
+/* settings: notifications (this device, then what notifies on every device) */
+.notif-device {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.notif-note {
+  line-height: 1.45;
+  margin-bottom: 4px;
+}
+.notif-group {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.notif-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.notif-group .seg {
+  justify-self: start;
+}
+.notif-members {
+  display: grid;
+}
 .mcp p {
   line-height: 1.45;
 }

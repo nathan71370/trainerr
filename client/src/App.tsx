@@ -11,6 +11,7 @@ import { Settings } from './screens/Settings';
 import { Feed } from './screens/Feed';
 import { MemberPage } from './screens/Member';
 import { LevelBadge } from './components/ui';
+import { resyncPush, sessionFromLocation } from './push';
 
 const TABS = [
   { key: 'home', label: 'Aujourd’hui' },
@@ -35,6 +36,24 @@ const ICONS: Record<TabKey, ReactNode> = {
   feed: <path d="M2 10.5h3.4l2.1-5.5 3.6 10 2.2-4.5H18" />,
   settings: <><path d="M3 6h14M3 14h14" /><circle cx="7.5" cy="6" r="2" fill="var(--paper)" /><circle cx="12.5" cy="14" r="2" fill="var(--paper)" /></>,
 };
+/**
+ * A notification link (`?session=<id>`): opens that session at the top of the feed, signed-in mode only,
+ * unless a session is under way (the run stays on screen). The parameter leaves the address bar.
+ */
+function openLink(search: string): void {
+  const { boot, run, go } = useStore.getState();
+  if (!boot || boot.authMode !== 'oidc') return;
+  const id = sessionFromLocation(search);
+  if (id !== null && !run) go({ name: 'feed', session: id });
+}
+function cleanAddress(): void {
+  const params = new URLSearchParams(location.search);
+  if (!params.has('session')) return;
+  params.delete('session');
+  const rest = params.toString();
+  history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
+}
+
 const Icon = ({ name }: { name: keyof typeof ICONS }) => (
   <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     {ICONS[name]}
@@ -47,6 +66,31 @@ export default function App() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Once signed in: the link the app was opened with, then the device's push subscription sent again for this member.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (!boot || linked.current) return;
+    linked.current = true;
+    if (boot.authMode !== 'oidc') return;
+    openLink(location.search);
+    cleanAddress();
+    if (boot.push) void resyncPush(boot.push.publicKey);
+  }, [boot]);
+
+  // A notification tapped while the app is open: the service worker focuses it and says where to go.
+  useEffect(() => {
+    const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+    if (!sw) return;
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: unknown; url?: unknown } | null;
+      if (!data || data.type !== 'open' || typeof data.url !== 'string') return;
+      const url = new URL(data.url, location.origin);
+      if (url.origin === location.origin) openLink(url.search);
+    };
+    sw.addEventListener('message', onMessage);
+    return () => sw.removeEventListener('message', onMessage);
+  }, []);
 
   // The page itself no longer scrolls (the Inkrr shell does): back to the top on each change of screen.
   const main = useRef<HTMLElement>(null);

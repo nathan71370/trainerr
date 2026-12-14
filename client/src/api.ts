@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { Bootstrap, EquipmentProfile, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import type { Bootstrap, EquipmentProfile, NotificationPrefs, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -55,7 +55,8 @@ export const api = {
   deleteWorkout: (id: number) => call<{ ok: true; schedule: (number | null)[] }>(`/api/workouts/${id}`, { method: 'DELETE' }),
 
   setSchedule: (days: (number | null)[]) => call<{ schedule: (number | null)[] }>('/api/schedule', { method: 'PUT', body: json({ days }) }),
-  setSettings: (s: { restSeconds?: number; equipment?: EquipmentProfile }) => call<{ restSeconds: number; equipment: EquipmentProfile | null }>('/api/settings', { method: 'PUT', body: json(s) }),
+  setSettings: (s: { restSeconds?: number; equipment?: EquipmentProfile; notifications?: NotificationPrefs }) =>
+    call<{ restSeconds: number; equipment: EquipmentProfile | null; notifications: NotificationPrefs }>('/api/settings', { method: 'PUT', body: json(s) }),
 
   finishSession: (s: { workoutId: number; date: string; startedAt: number; finishedAt: number; sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt?: number }[] }) =>
     call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }, { ownSignOut: true }),
@@ -83,6 +84,11 @@ export const api = {
   mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
   createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),
   deleteMcpToken: (id: number) => call<{ ok: true }>(`/api/mcp-tokens/${id}`, { method: 'DELETE' }),
+
+  /** This device's Web Push subscription, for the member signed in (idempotent: sent again freely). */
+  pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => call<unknown>('/api/push/subscriptions', { method: 'POST', body: json(sub) }),
+  pushUnsubscribe: (endpoint: string) => call<unknown>('/api/push/subscriptions', { method: 'DELETE', body: json({ endpoint }) }),
+  pushTest: () => call<{ sent: number }>('/api/push/test', { method: 'POST' }),
 
   garmin: () => call<GarminStatus>('/api/garmin'),
   garminLogin: (email: string, password: string) => call<GarminStatus>('/api/garmin/login', { method: 'POST', body: json({ email, password }) }),
