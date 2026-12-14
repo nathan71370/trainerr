@@ -57,7 +57,7 @@ function CatalogueSheet({ exercise }: { exercise: Exercise }) {
       <Top title={exercise.name}>
         <p className="muted small">Exercice du catalogue</p>
       </Top>
-      <div className="form sheet">
+      <div className="form catalogue">
         <div className="group">
           <span>Muscles travaillés</span>
           <p>
@@ -69,7 +69,7 @@ function CatalogueSheet({ exercise }: { exercise: Exercise }) {
         {exercise.notes && (
           <div className="group">
             <span>Comment faire</span>
-            <p className="sheet-notes">{exercise.notes}</p>
+            <p className="catalogue-notes">{exercise.notes}</p>
           </div>
         )}
       </div>

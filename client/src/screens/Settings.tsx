@@ -128,7 +128,7 @@ function McpSection() {
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const secret = useRef<HTMLInputElement>(null);
+  const secret = useRef<HTMLTextAreaElement>(null);
 
   const refresh = () => api.mcpTokens().then(setTokens);
   useEffect(() => {
@@ -193,7 +193,7 @@ function McpSection() {
 
       {created && (
         <div className="mcp-secret" role="status">
-          <input ref={secret} className="field num" type="text" readOnly value={created.token} onFocus={(e) => e.target.select()} aria-label="Nouveau jeton" />
+          <textarea ref={secret} className="textarea num mcp-token" rows={2} readOnly value={created.token} onFocus={(e) => e.target.select()} aria-label="Nouveau jeton" />
           <button type="button" className="btn" onClick={() => void onCopy()}>
             {copied ? 'Copié' : 'Copier'}
           </button>

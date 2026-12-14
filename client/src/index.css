@@ -33,6 +33,21 @@ body {
 .nav {
   padding-top: calc(env(safe-area-inset-top) + 24px);
 }
+/* every tap target at least 44 px high (phones, the tablet) */
+@media (min-width: 761px) {
+  .nav .wordmark {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+.nav li a {
+  min-height: 44px;
+}
+.theme-toggle {
+  width: 44px;
+  height: 44px;
+}
 .main {
   padding-top: calc(env(safe-area-inset-top) + 28px);
 }
@@ -69,7 +84,7 @@ body {
   text-align: center;
 }
 .btn-sm {
-  min-height: 40px;
+  min-height: 44px;
 }
 .btn-quiet.danger {
   color: var(--danger);
@@ -115,6 +130,7 @@ body {
 }
 .level .sticker {
   white-space: nowrap;
+  flex: none;
 }
 .level .bar {
   width: 120px;
@@ -131,13 +147,20 @@ body {
   transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .level small {
+  flex: none;
   white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   color: var(--muted);
 }
+.level.wide {
+  max-width: 100%;
+}
+/* the bar gives way first on a narrow phone, the sticker and the figures stay whole */
 .level.wide .bar {
-  width: 240px;
+  width: auto;
+  flex: 0 1 240px;
+  min-width: 48px;
 }
 .nav-level {
   margin-top: auto;
@@ -991,18 +1014,18 @@ body {
 .top-actions > p {
   align-self: center;
 }
-.form.sheet {
+.form.catalogue {
   gap: 20px;
 }
-.sheet .media {
+.catalogue .media {
   aspect-ratio: 16 / 9;
   max-width: 520px;
 }
-.sheet p {
+.catalogue p {
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
-.sheet-notes {
+.catalogue-notes {
   white-space: pre-line;
 }
 .group {
@@ -1019,7 +1042,7 @@ body {
   justify-self: start;
 }
 .seg button {
-  min-height: 42px;
+  min-height: 44px;
   padding: 8px 16px;
 }
 .garmin p {
@@ -1071,11 +1094,17 @@ body {
   border: 1px solid var(--ink);
   border-radius: 12px;
 }
-.mcp-secret .field {
+.mcp-secret .mcp-token {
   flex: 1 1 240px;
   min-width: 0;
+  min-height: 0;
+  resize: none;
+  overflow: hidden;
+  /* the token has no space: it wraps anywhere rather than hiding its end */
+  word-break: break-all;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   font-size: 14px;
+  line-height: 1.45;
 }
 .mcp-once {
   flex: 1 1 100%;
