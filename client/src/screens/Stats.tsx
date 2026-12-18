@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Select } from '@azrodorza/inkrr/react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { plural } from '../format';
@@ -248,16 +249,12 @@ function Exercises({ s }: { s: StatsSummary }) {
             }
             tools={
               <div className="chart-tools">
-                <label className="select">
-                  <span className="sr">Exercice</span>
-                  <select value={exerciseKey(ex)} onChange={(e) => setPicked(e.target.value)}>
-                    {s.exercises.map((e) => (
-                      <option key={exerciseKey(e)} value={exerciseKey(e)}>
-                        {e.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <Select
+                  aria-label="Exercice"
+                  value={exerciseKey(ex)}
+                  onChange={setPicked}
+                  options={s.exercises.map((e) => ({ value: exerciseKey(e), label: e.name }))}
+                />
                 <div className="seg" role="group" aria-label="Mesure suivie">
                   {metrics.map((m) => (
                     <button key={m.key} type="button" aria-pressed={m.key === metric.key} onClick={() => setMetricKey(m.key)}>

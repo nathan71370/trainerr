@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Select } from '@azrodorza/inkrr/react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { fmtShortDate } from '../format';
@@ -49,17 +50,11 @@ export function Settings() {
             {WEEKDAYS.map((d, i) => (
               <label key={d} className="day">
                 <span>{d}</span>
-                <span className="select">
-                <select value={schedule[i] ?? ''} onChange={(e) => onDay(i, e.target.value)}>
-                  <option value="">Repos</option>
-                  {workouts.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name}
-                      {w.subtitle ? ` — ${w.subtitle}` : ''}
-                    </option>
-                  ))}
-                </select>
-                </span>
+                <Select
+                  value={String(schedule[i] ?? '')}
+                  onChange={(v) => onDay(i, v)}
+                  options={[{ value: '', label: 'Repos' }, ...workouts.map((w) => ({ value: String(w.id), label: w.subtitle ? `${w.name} — ${w.subtitle}` : w.name }))]}
+                />
               </label>
             ))}
           </div>

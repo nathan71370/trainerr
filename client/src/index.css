@@ -97,16 +97,12 @@ body {
 }
 .field,
 .textarea,
-.select select {
+.select-open {
   min-height: 48px;
 }
 .field:hover,
-.textarea:hover,
-.select select:hover {
+.textarea:hover {
   border-color: var(--ink);
-}
-.select {
-  display: block;
 }
 .toast.err {
   background: var(--danger);
@@ -1703,13 +1699,12 @@ button.equip-item:hover {
   font: 700 16px var(--display);
   color: var(--ink);
 }
-.sched .select {
+.sched .select-field {
   font-size: 15px;
   font-weight: 400;
   color: var(--ink);
 }
-.sched .select select {
-  width: 100%;
+.sched .select-open {
   background-color: var(--paper);
 }
 .rest-choices {
@@ -2100,14 +2095,12 @@ button.equip-item:hover {
   gap: 8px;
   margin-bottom: 10px;
 }
-.chart-tools .select {
+.chart-tools .select-field {
   flex: 1 1 200px;
   min-width: 0;
 }
-.chart-tools .select select {
-  width: 100%;
+.chart-tools .select-open {
   background-color: var(--paper);
-  text-overflow: ellipsis;
 }
 .chart-tools .seg {
   flex: 0 1 auto;
