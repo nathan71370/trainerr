@@ -774,6 +774,21 @@ test('without sign-in (AUTH_MODE=none) the bootstrap names the local member and 
   cleanup();
 });
 
+test('the bootstrap carries the account link only with sign-in, and only when the provider has an account page', async () => {
+  const local = setup();
+  assert.equal((await local.json('/api/bootstrap?date=2026-11-06')).body.accountHref, null);
+  local.cleanup();
+  const plain = setupMembers();
+  assert.equal((await plain.as('a')('/api/bootstrap?date=2026-11-06')).body.accountHref, null);
+  plain.cleanup();
+  const none = setupMembers({ accountHref: () => null });
+  assert.equal((await none.as('a')('/api/bootstrap?date=2026-11-06')).body.accountHref, null);
+  none.cleanup();
+  const linked = setupMembers({ accountHref: () => '/auth/account' });
+  assert.equal((await linked.as('a')('/api/bootstrap?date=2026-11-06')).body.accountHref, '/auth/account');
+  linked.cleanup();
+});
+
 test('the admin sees the existing programme, a newcomer starts empty', async () => {
   const { as, cleanup } = setupMembers();
   const admin = (await as('a', { name: 'Ada', admin: true })('/api/bootstrap?date=2026-11-06')).body;

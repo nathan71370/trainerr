@@ -56,6 +56,7 @@ const workout: Workout = {
 };
 const boot: Bootstrap = {
   authMode: 'oidc',
+  accountHref: null,
   me: { id: 2, name: 'Membre', isAdmin: false },
   settings: { restSeconds: 90, equipment: null, notifications: { sessions: 'all', likes: true } },
   push: null,

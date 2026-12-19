@@ -252,6 +252,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
     return c.json({
       authMode: auth.mode,
+      accountHref: auth.accountHref?.() ?? null,
       me: meJson(uid),
       settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid), notifications: readPrefs(db, uid) },
       push: pusher() ? { publicKey: pusher()!.publicKey } : null,

@@ -8,6 +8,7 @@ import { GarminSection } from './GarminSection';
 import { Confirm, Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { NotificationSettings } from '../components/NotificationSettings';
+import { AccountLink } from '../components/AccountLink';
 import { AiSection } from './AiSection';
 import { detachPush } from '../push';
 
@@ -83,6 +84,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 /** Settings, with sign-in only: the name the others see, and signing out. */
 function AccountSection() {
   const me = useStore((s) => s.boot!.me);
+  const accountHref = useStore((s) => s.boot!.accountHref);
   const { saveName, notify } = useStore();
   const [name, setName] = useState(me.name);
   const [busy, setBusy] = useState(false);
@@ -132,6 +134,7 @@ function AccountSection() {
         </div>
       </form>
       <form method="post" action="/auth/logout" className="account-logout" onSubmit={onLogout}>
+        <AccountLink href={accountHref} />
         <button type="submit" className="btn btn-quiet btn-sm">
           Se déconnecter
         </button>

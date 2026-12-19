@@ -175,6 +175,8 @@ export interface NotificationPrefs {
 export interface Bootstrap {
   /** `none`: one local member, no sign-in */
   authMode: 'none' | 'oidc';
+  /** link to the member's account page at the sign-in provider; null without sign-in or when it has none */
+  accountHref: string | null;
   me: Me;
   /** equipment: null = never chosen */
   settings: { restSeconds: number; equipment: EquipmentProfile | null; notifications: NotificationPrefs };

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Hono } from 'hono';
+import type { Provider } from 'oidc-app-auth';
 import { authFromEnv, noAuth } from './auth.ts';
 
 const OIDC_ENV = {
@@ -53,4 +54,39 @@ test('AUTH_MODE=oidc: the API answers 401 without a session, the public paths st
     assert.equal(res.status, 302, path);
     assert.match(res.headers.get('location') ?? '', /^\/auth\/login/, path);
   }
+});
+
+// ---- the provider's account page ----
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+test('AUTH_MODE=oidc: /auth/account leads to the account page of the provider, and back to the app', async () => {
+  const auth = authFromEnv(OIDC_ENV, { accountUrl: async () => `${OIDC_ENV.OIDC_ISSUER}/account` } as Provider);
+  const app = new Hono();
+  app.use('*', auth.middleware!);
+  const res = await app.request(`${OIDC_ENV.APP_URL}/auth/account`);
+  assert.equal(res.status, 302);
+  assert.equal(res.headers.get('location'), `${OIDC_ENV.OIDC_ISSUER}/account?back=${encodeURIComponent(`${OIDC_ENV.APP_URL}/`)}`);
+});
+
+test('the account link exists only when the provider announces an account page', async () => {
+  assert.equal(noAuth.accountHref, undefined);
+
+  const withPage = authFromEnv(OIDC_ENV, { accountUrl: async () => `${OIDC_ENV.OIDC_ISSUER}/account` } as Provider);
+  await tick();
+  assert.equal(withPage.accountHref!(), '/auth/account');
+
+  const without = authFromEnv(OIDC_ENV, { accountUrl: async () => null } as Provider);
+  await tick();
+  assert.equal(without.accountHref!(), null);
+});
+
+test('a provider that could not be asked at start is asked again, without holding a request', async () => {
+  let up = false;
+  const auth = authFromEnv(OIDC_ENV, { accountUrl: async () => { if (!up) throw new Error('down'); return `${OIDC_ENV.OIDC_ISSUER}/account`; } } as Provider);
+  await tick();
+  up = true;
+  assert.equal(auth.accountHref!(), null, 'answers at once with what is known, and asks again');
+  await tick();
+  assert.equal(auth.accountHref!(), '/auth/account');
 });

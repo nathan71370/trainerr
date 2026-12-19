@@ -68,11 +68,12 @@ export function setup({ push, ai, now = () => TEST_NOW }: { push?: PushSender; a
 }
 
 /** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-export function setupMembers({ push, ai }: { push?: PushSender; ai?: AiOptions | null } = {}) {
+export function setupMembers({ push, ai, accountHref }: { push?: PushSender; ai?: AiOptions | null; accountHref?: () => string | null } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const auth: AuthLayer = {
     mode: 'oidc',
+    accountHref,
     identify: (c) => {
       const sub = c.req.header('x-sub');
       return sub ? { sub, name: c.req.header('x-name') ?? sub, isAdmin: c.req.header('x-admin') === '1' } : undefined;
