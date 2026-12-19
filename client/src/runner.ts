@@ -190,7 +190,7 @@ export function totalSets(steps: Step[]): number {
 type LastSets = { date?: string; sets: PerformedSet[] } | undefined;
 
 /** Value shown at the start of a set (reps or seconds), before any manual adjustment. */
-export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMax'>, mode: Mode, last: LastSets): number {
+export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMax'> & { setCount?: number }, mode: Mode, last: LastSets): number {
   const target = step.targetMax ?? step.targetMin ?? null;
   // same set as last time; a set added since starts from the last one done
   const previous = last?.sets[step.setIndex] ?? last?.sets.at(-1);
@@ -198,27 +198,91 @@ export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMa
     // the timer counts down to a target: it is not lowered to a shorter hold
     const held = previous?.seconds ?? null;
     if (target === null) return held ?? 30;
+    // the top of the range held on every set last time: the timer asks for a little more (see adviceFor)
+    if (step.setCount !== undefined && toppedOut(last?.sets ?? [], mode, step.setCount, step.targetMax)) return nextHold(last?.sets ?? []);
     return Math.max(target, held ?? 0);
   }
   // reps start from what was done, not from the top of the range
   return previous?.reps ?? target ?? 8;
 }
 
+/**
+ * Bodyweight exercises that take an added load well (belt, vest, backpack, a dumbbell held or between the feet).
+ * Catalogue slugs; any other bodyweight exercise can still be loaded by hand during the session.
+ */
+const LOADABLE = new Set([
+  'pullup', 'chinup', 'negative-pullup', 'dip', 'bench-dip', 'push-up', 'decline-push-up', 'deficit-pushup', 'diamond-push-up',
+  'inverted-row', 'calf-raise', 'glute-bridge', 'single-leg-glute-bridge', 'split-squat', 'lateral-lunge',
+]);
+/** Repetitions at bodyweight from which adding load does more than adding repetitions. */
+export const LOAD_FROM_REPS = 12;
+/** Seconds added to a hold once the top of the range is held on every set. */
+export const HOLD_STEP = 5;
+
+/** An added load can be entered: repetitions at bodyweight. */
+export const canLoad = (exercise: Pick<Exercise, 'mode' | 'weighted'>) => exercise.mode === 'reps' && !exercise.weighted;
+
+const valueOf = (s: PerformedSet, mode: Mode) => (mode === 'time' ? s.seconds : s.reps) ?? 0;
+
+/** Every planned set was done, each at the top of the range or over. */
+function toppedOut(sets: PerformedSet[], mode: Mode, setCount: number, targetMax: number | null): boolean {
+  return targetMax !== null && sets.length > 0 && sets.length >= setCount && sets.every((s) => valueOf(s, mode) >= targetMax);
+}
+
+/** The hold to aim at once the range is held everywhere: one step over the shortest hold of last time (47 s → 50 s, 50 s → 55 s). */
+function nextHold(sets: PerformedSet[]): number {
+  const shortest = Math.min(...sets.map((s) => s.seconds ?? 0));
+  return Math.floor(shortest / HOLD_STEP) * HOLD_STEP + HOLD_STEP;
+}
+
+/** The next step of an exercise, from what was done last time. */
+export type Advice =
+  /** with a load, top of the range on every set: a heavier load, back to the bottom of the range */
+  | { kind: 'raise'; restartAt: number | null }
+  /** at bodyweight, enough repetitions: add load (`from` = the load of last time, 0 the first time) */
+  | { kind: 'load'; from: number; best: number }
+  /** at bodyweight, top of the range on every set and no load to add: one more repetition */
+  | { kind: 'beyond' }
+  /** timed, top of the range held on every set: hold `seconds` */
+  | { kind: 'longer'; seconds: number };
+
+export function adviceFor(
+  exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug'>,
+  target: Pick<Step, 'setCount' | 'targetMin' | 'targetMax'>,
+  last: LastSets,
+): Advice | null {
+  const sets = last?.sets ?? [];
+  if (sets.length === 0 || sets.length < target.setCount) return null;
+  const topped = toppedOut(sets, exercise.mode, target.setCount, target.targetMax);
+  const best = Math.max(...sets.map((s) => valueOf(s, exercise.mode)));
+  if (exercise.mode === 'time') return topped ? { kind: 'longer', seconds: nextHold(sets) } : null;
+  if (exercise.weighted) return topped ? { kind: 'raise', restartAt: target.targetMin } : null;
+
+  const from = Math.max(...sets.map((s) => s.weight ?? 0));
+  // with a range, the range decides; "to the max", the best set does
+  const enough = target.targetMax !== null ? topped : best >= LOAD_FROM_REPS;
+  // already loaded: the load goes up like any other; at bodyweight, only from enough repetitions on an exercise that takes it
+  if (enough && (from > 0 || (best >= LOAD_FROM_REPS && LOADABLE.has(exercise.slug ?? '')))) return { kind: 'load', from, best };
+  return topped ? { kind: 'beyond' } : null;
+}
+
 /** What you need to know during the break before starting a new exercise. */
 export interface Prep {
   /** weight to set up: the one of last time, otherwise the one of the program */
   weight: number | null;
+  /** `weight` is a load added to a bodyweight exercise */
+  added: boolean;
   /** sets of the last session, already formatted; null if never done */
   lastLine: string | null;
-  /** top of the range on every set last time: time to load heavier */
-  raise: boolean;
+  /** the next step, when last time earned one */
+  advice: Advice | null;
 }
 
 /**
  * Preparation of step `stepIndex` if it opens a new exercise, otherwise null
  * (between two sets of the same exercise, there is nothing to change).
  */
-export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercise, 'mode' | 'weighted'>, last: LastSets): Prep | null {
+export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug'>, last: LastSets): Prep | null {
   const step = steps[stepIndex];
   if (!step) return null;
   const before = steps[stepIndex - 1];
@@ -231,23 +295,18 @@ export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercis
 
   let lastLine: string | null = null;
   if (sets.length > 0) {
-    const weights = exercise.weighted ? sets.map((s) => s.weight ?? 0) : [];
+    const weights = sets.map((s) => s.weight ?? 0);
     const sameWeight = weights.every((w) => w === weights[0]);
-    if (weights.length === 0 || (sameWeight && weights[0] === 0)) lastLine = sets.map(show).join(' · ');
+    if (sameWeight && weights[0] === 0) lastLine = sets.map(show).join(' · ');
     else if (sameWeight) lastLine = `${sets.map(show).join(' · ')} @ ${kg(weights[0])}`;
-    else lastLine = sets.map((s, i) => `${show(s)} @ ${kg(weights[i])}`).join(' · ');
+    else lastLine = sets.map((s, i) => (weights[i] > 0 || exercise.weighted ? `${show(s)} @ ${kg(weights[i])}` : show(s))).join(' · ');
   }
 
   // the heaviest weight of last time: that is the one that ended up being held
   const lastWeight = sets.reduce<number | null>((m, s) => (s.weight ? Math.max(m ?? 0, s.weight) : m), null);
-  const weight = exercise.weighted ? lastWeight ?? step.weight : null;
-
-  const raise =
-    exercise.weighted &&
-    step.targetMax !== null &&
-    sets.length >= step.setCount &&
-    sets.every((s) => (value(s) ?? 0) >= step.targetMax!);
+  const weight = exercise.weighted ? lastWeight ?? step.weight : lastWeight;
+  const advice = adviceFor(exercise, step, last);
 
   if (weight === null && lastLine === null) return null;
-  return { weight, lastLine, raise };
+  return { weight, added: !exercise.weighted, lastLine, advice };
 }

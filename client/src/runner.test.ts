@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, startRun, startValue, swapExercise, warmupLines } from './runner';
+import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, startRun, startValue, swapExercise, warmupLines } from './runner';
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
@@ -153,15 +153,15 @@ describe('prepFor', () => {
   });
 
   test('new exercise: the weight and the sets of last time', () => {
-    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(10, 12)] })).toEqual({ weight: 12, lastLine: '12 · 10 @ 12 kg', raise: false });
+    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(10, 12)] })).toEqual({ weight: 12, added: false, lastLine: '12 · 10 @ 12 kg', advice: null });
   });
 
   test('top of the range on every set: time to go heavier', () => {
-    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(13, 12)] })).toMatchObject({ weight: 12, raise: true });
+    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(13, 12)] })).toMatchObject({ weight: 12, advice: { kind: 'raise', restartAt: 8 } });
   });
 
   test('no advice to go heavier if a set is missing', () => {
-    expect(prepFor(steps, 2, incline, { sets: [set(12, 12)] })!.raise).toBe(false);
+    expect(prepFor(steps, 2, incline, { sets: [set(12, 12)] })!.advice).toBeNull();
   });
 
   test('different weights from one set to the next: detailed, and the heaviest is prepared', () => {
@@ -169,16 +169,16 @@ describe('prepFor', () => {
   });
 
   test('never done: the weight of the program, without a last time', () => {
-    expect(prepFor(steps, 2, incline, undefined)).toEqual({ weight: 12, lastLine: null, raise: false });
+    expect(prepFor(steps, 2, incline, undefined)).toEqual({ weight: 12, added: false, lastLine: null, advice: null });
   });
 
   test('bodyweight: only the reps, never any advice to go heavier', () => {
-    expect(prepFor(steps, 0, exercises[0], { sets: [set(15, null), set(12, null)] })).toEqual({ weight: null, lastLine: '15 · 12', raise: false });
+    expect(prepFor(steps, 0, exercises[0], { sets: [set(15, null), set(12, null)] })).toEqual({ weight: null, added: true, lastLine: '15 · 12', advice: null });
     expect(prepFor(steps, 0, exercises[0], undefined)).toBeNull();
   });
 
   test('timed exercise: in seconds', () => {
-    expect(prepFor(steps, 4, exercises[2], { sets: [{ reps: null, seconds: 60, weight: null }] })).toMatchObject({ lastLine: '60 s', raise: false });
+    expect(prepFor(steps, 4, exercises[2], { sets: [{ reps: null, seconds: 60, weight: null }] })).toMatchObject({ lastLine: '60 s', advice: { kind: 'longer', seconds: 65 } });
   });
 });
 
@@ -264,5 +264,69 @@ describe('replacing an exercise for the session', () => {
 
   test('a replacement deleted since falls back to the exercise of the program', () => {
     expect(buildSteps(workout, exercises, [{ itemIndex: 0, fromSet: 0, exerciseId: 99 }])).toEqual(steps);
+  });
+});
+
+describe('added load on a bodyweight exercise', () => {
+  const set = (reps: number, weight: number | null = null) => ({ reps, seconds: null, weight });
+
+  test('the load of last time is the one to set up, and shows in the line', () => {
+    expect(prepFor(steps, 0, exercises[0], { sets: [set(8, 5), set(6, 5)] })).toMatchObject({ weight: 5, added: true, lastLine: '8 · 6 @ 5 kg' });
+    expect(prepFor(steps, 0, exercises[0], { sets: [set(8, 5), set(9)] })).toMatchObject({ weight: 5, lastLine: '8 @ 5 kg · 9' });
+  });
+});
+
+describe('adviceFor', () => {
+  const set = (reps: number, weight: number | null = null) => ({ reps, seconds: null, weight });
+  const held = (seconds: number) => ({ reps: null, seconds, weight: null });
+  const body = (slug: string | null) => ({ mode: 'reps' as const, weighted: false, slug });
+  const free = { setCount: 4, targetMin: null, targetMax: null };
+  const range = (setCount: number, targetMin: number, targetMax: number) => ({ setCount, targetMin, targetMax });
+
+  test('nothing without a full last session', () => {
+    expect(adviceFor(body('dip'), free, undefined)).toBeNull();
+    expect(adviceFor(body('dip'), free, { sets: [set(15), set(11)] })).toBeNull();
+  });
+
+  test('to the max at bodyweight: load from 12 repetitions on the best set, on an exercise that takes it', () => {
+    expect(adviceFor(body('dip'), free, { sets: [set(15), set(11), set(9), set(7)] })).toEqual({ kind: 'load', from: 0, best: 15 });
+    expect(adviceFor(body('dip'), free, { sets: [set(11), set(10), set(8), set(7)] })).toBeNull();
+    expect(adviceFor(body('burpee'), free, { sets: [set(20), set(20), set(20), set(20)] })).toBeNull();
+    expect(adviceFor(body(null), free, { sets: [set(20), set(20), set(20), set(20)] })).toBeNull();
+  });
+
+  test('with a range at bodyweight: load when the range is reached with enough repetitions, otherwise one more repetition', () => {
+    expect(adviceFor(body('calf-raise'), range(2, 12, 20), { sets: [set(20), set(20)] })).toEqual({ kind: 'load', from: 0, best: 20 });
+    expect(adviceFor(body('calf-raise'), range(2, 12, 20), { sets: [set(20), set(18)] })).toBeNull();
+    expect(adviceFor(body('pullup'), range(3, 3, 5), { sets: [set(5), set(5), set(5)] })).toEqual({ kind: 'beyond' });
+    expect(adviceFor(body('ab-wheel'), range(3, 6, 10), { sets: [set(12), set(12), set(12)] })).toEqual({ kind: 'beyond' });
+    expect(adviceFor(body('pullup'), range(3, 3, 5), { sets: [set(5), set(5), set(4)] })).toBeNull();
+  });
+
+  test('already loaded: the load goes up when the goal is reached, whatever the exercise', () => {
+    expect(adviceFor(body('dip'), range(2, 6, 10), { sets: [set(10, 5), set(10, 5)] })).toEqual({ kind: 'load', from: 5, best: 10 });
+    expect(adviceFor(body(null), free, { sets: [set(12, 5), set(9, 5), set(8, 5), set(7, 5)] })).toEqual({ kind: 'load', from: 5, best: 12 });
+    expect(adviceFor(body('dip'), free, { sets: [set(10, 5), set(8, 5), set(7, 5), set(6, 5)] })).toBeNull();
+  });
+
+  test('with a load: heavier once every set is at the top of the range', () => {
+    const press = { mode: 'reps' as const, weighted: true, slug: 'incline-press' };
+    expect(adviceFor(press, range(3, 8, 12), { sets: [set(12, 27), set(12, 27), set(12, 27)] })).toEqual({ kind: 'raise', restartAt: 8 });
+    expect(adviceFor(press, range(3, 8, 12), { sets: [set(12, 27), set(12, 27), set(9, 27)] })).toBeNull();
+    expect(adviceFor(press, free, { sets: [set(30, 5), set(30, 5), set(30, 5), set(30, 5)] })).toBeNull();
+  });
+
+  test('timed: one step over the shortest hold once the range is held everywhere', () => {
+    const plank = { mode: 'time' as const, weighted: false, slug: 'long-plank' };
+    expect(adviceFor(plank, range(3, 30, 45), { sets: [held(45), held(45), held(45)] })).toEqual({ kind: 'longer', seconds: 50 });
+    expect(adviceFor(plank, range(3, 30, 45), { sets: [held(50), held(50), held(47)] })).toEqual({ kind: 'longer', seconds: 50 });
+    expect(adviceFor(plank, range(3, 30, 45), { sets: [held(45), held(45), held(40)] })).toBeNull();
+  });
+
+  test('the timer starts from that longer hold, on every set', () => {
+    const last = { sets: [held(45), held(45), held(45)] };
+    expect(startValue({ setIndex: 0, setCount: 3, targetMin: 30, targetMax: 45 }, 'time', last)).toBe(50);
+    expect(startValue({ setIndex: 2, setCount: 3, targetMin: 30, targetMax: 45 }, 'time', last)).toBe(50);
+    expect(startValue({ setIndex: 0, setCount: 3, targetMin: 30, targetMax: 45 }, 'time', { sets: [held(45), held(40), held(40)] })).toBe(45);
   });
 });

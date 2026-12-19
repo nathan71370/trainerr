@@ -5,7 +5,7 @@ import { fmtClock, fmtDuration, fmtTarget, fmtWeight } from '../format';
 import { finalBeep, primeAudio, tick } from '../sound';
 import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
 import { SwapSheet } from '../components/SwapSheet';
-import { earnedXp, prepFor, setMarks, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
+import { adviceFor, canLoad, earnedXp, prepFor, setMarks, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
 
 export function Run() {
   const boot = useStore((s) => s.boot)!;
@@ -147,6 +147,8 @@ export function Run() {
           mode={exercise.mode}
           unilateral={exercise.unilateral}
           weighted={exercise.weighted}
+          loadable={canLoad(exercise)}
+          suggestLoad={adviceFor(exercise, step, boot.lastPerformance[String(exercise.id)])?.kind === 'load'}
           lastSets={boot.lastPerformance[String(exercise.id)]}
           previousInRun={run.log.filter((l) => l.exerciseId === exercise.id)}
           media={<Media exercise={exercise} showNotes />}
@@ -256,14 +258,34 @@ function QuitButton({ onQuit, onFinishEarly }: { onQuit: () => void; onFinishEar
 /** During the break before a new exercise: the weight to set up and what was done last time. */
 function PrepCard({ prep }: { prep: Prep | null }) {
   if (!prep) return null;
+  const a = prep.advice;
+  const head = !a
+    ? null
+    : a.kind === 'raise'
+      ? 'Monte la charge'
+      : a.kind === 'load'
+        ? a.from > 0 ? 'Monte le lest' : 'Ajoute du lest'
+        : a.kind === 'beyond'
+          ? 'Une rép de plus'
+          : `Tiens ${a.seconds} s`;
+  const why = !a
+    ? null
+    : a.kind === 'raise'
+      ? `Haut de la fourchette sur toutes les séries.${a.restartAt !== null ? ` Repars vers ${a.restartAt} répétitions.` : ''}`
+      : a.kind === 'load'
+        ? a.from > 0 ? `Objectif atteint avec ${fmtWeight(a.from)}.` : `${a.best} répétitions au poids du corps : quelques kilos en plus, moins de répétitions.`
+        : a.kind === 'beyond'
+          ? 'Haut de la fourchette sur toutes les séries.'
+          : 'Objectif tenu sur toutes les séries.';
   return (
-    <div className={`prep${prep.raise ? ' raise' : ''}`}>
-      {prep.raise ? (
-        <p className="prep-head">Monte la charge</p>
+    <div className={`prep${a ? ' raise' : ''}`}>
+      {head ? (
+        <p className="prep-head">{head}</p>
       ) : (
         prep.weight !== null && (
           <p className="prep-head num">
-            Prépare <b>{fmtWeight(prep.weight)}</b>
+            {prep.added ? 'Lest : ' : 'Prépare '}
+            <b>{fmtWeight(prep.weight)}</b>
           </p>
         )
       )}
@@ -272,7 +294,7 @@ function PrepCard({ prep }: { prep: Prep | null }) {
           Dernière fois : <b>{prep.lastLine}</b>
         </p>
       )}
-      {prep.raise && <p className="prep-why">Haut de la fourchette sur toutes les séries.</p>}
+      {why && <p className="prep-why">{why}</p>}
     </div>
   );
 }
@@ -308,6 +330,10 @@ interface WorkProps {
   mode: 'reps' | 'time';
   unilateral: boolean;
   weighted: boolean;
+  /** bodyweight repetitions: a load can be added */
+  loadable: boolean;
+  /** last time earned an added load: its field is shown without being asked */
+  suggestLoad: boolean;
   lastSets?: { date: string; sets: { reps: number | null; seconds: number | null; weight: number | null }[] };
   previousInRun: { reps: number | null; seconds: number | null; weight: number | null }[];
   media: React.ReactNode;
@@ -320,13 +346,17 @@ interface WorkProps {
   hasNext: boolean;
 }
 
-function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, insteadOf, hasNext }: WorkProps) {
+function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, insteadOf, hasNext }: WorkProps) {
   const lastSame = lastSets?.sets[step.setIndex];
   const [value, setValue] = useState(() => startValue(step, mode, lastSets));
   const [weight, setWeight] = useState<number>(
     // the weight follows what was really lifted: the previous set, otherwise the last session, otherwise the program
     previousInRun.at(-1)?.weight ?? lastSame?.weight ?? lastSets?.sets.at(-1)?.weight ?? step.weight ?? 0,
   );
+  // added load on a bodyweight exercise: the one of the previous set, otherwise of the same set last time; 0 = none
+  const [lest, setLest] = useState<number>(previousInRun.length > 0 ? previousInRun.at(-1)!.weight ?? 0 : lastSame?.weight ?? 0);
+  const [lestOpen, setLestOpen] = useState(lest > 0 || suggestLoad);
+  const kgText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','));
 
   // timer for timed exercises
   const [timerStart, setTimerStart] = useState<number | null>(null);
@@ -398,7 +428,8 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, pr
           ) : (
             <Stepper label="Faites" value={value} step={1} min={0} onChange={setValue} />
           )}
-          {weighted && <Stepper label="Charge" value={weight} step={1} min={0} unit="kg" format={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','))} onChange={setWeight} />}
+          {weighted && <Stepper label="Charge" value={weight} step={1} min={0} unit="kg" format={kgText} onChange={setWeight} />}
+          {loadable && lestOpen && <Stepper label="Lest" value={lest} step={1} min={0} unit="kg" format={kgText} onChange={setLest} />}
         </div>
 
         <div className="run-actions">
@@ -408,7 +439,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, pr
               onDone({
                 reps: mode === 'reps' ? value : null,
                 seconds: mode === 'time' ? Math.round(timerStart === null ? value : elapsedT) : null,
-                weight: weighted ? weight : null,
+                weight: weighted ? weight : loadable && lestOpen && lest > 0 ? lest : null,
               })
             }
           >
@@ -419,9 +450,14 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, lastSets, pr
           <button className="linkish" onClick={onSwap}>
             Remplacer
           </button>
-          <button className="linkish" onClick={onSkipExercise}>
-            Passer cet exercice
+          <button className="linkish" onClick={onSkipExercise} aria-label="Passer cet exercice">
+            {loadable && !lestOpen ? 'Passer' : 'Passer cet exercice'}
           </button>
+          {loadable && !lestOpen && (
+            <button className="linkish" onClick={() => setLestOpen(true)}>
+              Ajouter du lest
+            </button>
+          )}
         </div>
       </div>
       {media}

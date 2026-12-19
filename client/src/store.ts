@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { api, ApiError, localDate, type ExerciseInput, type ItemInput } from './api';
 import { currentPage, loginHref, SignedOutError } from './account';
-import { buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, swapExercise, warmupLines, type RunState, type Step } from './runner';
+import { adviceFor, buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, swapExercise, warmupLines, type RunState, type Step } from './runner';
 import type { Report } from './ai';
+import { fmtWeight } from './format';
 import type { Bootstrap, EquipmentProfile, Exercise, NotificationPrefs, PerformedSet, Profile, Workout } from './types';
 
 export type AiRun = { waiting: boolean; report: Report | null; problem: { text: string; code?: string } | null };
@@ -375,18 +376,19 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
-/** Progression tips: every set of an exercise at the top of the range → increase the weight. */
+/** Progression tips at the end of a session: what the sets just done earn for next time. */
 export function progressionHints(workout: Workout, exercises: Exercise[], run: RunState): string[] {
   const hints: string[] = [];
   for (const item of workout.items) {
     const ex = exercises.find((e) => e.id === item.exerciseId);
-    if (!ex || !ex.weighted || item.targetMax === null) continue;
+    if (!ex) continue;
     const sets = run.log.filter((s) => s.exerciseId === item.exerciseId);
-    if (sets.length < item.sets) continue;
-    const value = (s: PerformedSet) => (ex.mode === 'time' ? s.seconds : s.reps) ?? 0;
-    if (sets.every((s) => value(s) >= item.targetMax!)) {
-      hints.push(`${ex.name} : haut de la fourchette sur toutes les séries, augmente la charge au prochain palier.`);
-    }
+    const advice = adviceFor(ex, { setCount: item.sets, targetMin: item.targetMin, targetMax: item.targetMax }, { sets });
+    if (!advice) continue;
+    if (advice.kind === 'raise') hints.push(`${ex.name} : haut de la fourchette sur toutes les séries, augmente la charge au prochain palier.`);
+    else if (advice.kind === 'load') hints.push(advice.from > 0 ? `${ex.name} : objectif atteint avec ${fmtWeight(advice.from)}, monte le lest la prochaine fois.` : `${ex.name} : ${advice.best} répétitions au poids du corps, ajoute du lest la prochaine fois.`);
+    else if (advice.kind === 'beyond') hints.push(`${ex.name} : haut de la fourchette sur toutes les séries, tente une répétition de plus la prochaine fois.`);
+    else hints.push(`${ex.name} : objectif tenu sur toutes les séries, vise ${advice.seconds} s la prochaine fois.`);
   }
   return hints;
 }
