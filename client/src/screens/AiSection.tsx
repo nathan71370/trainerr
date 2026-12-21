@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useStore } from '../store';
 import { AI_DEFAULT_MODEL, addressChanged, ADDRESS_NEEDS_KEY, switchProvider, formFromSaved, formProblem, keyPlaceholder, requestBody, type AiForm, type AiProvider, type AiSettings } from '../ai';
 import { Confirm } from '../components/ui';
+import { AiReviewSettings } from '../components/AiReviewSettings';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 
@@ -173,6 +174,8 @@ export function AiSection() {
           {saved && <Confirm label="Supprimer la clé" confirmLabel="Oui, supprimer" className="btn btn-quiet danger" onConfirm={() => void onDelete()} />}
         </div>
       </form>
+
+      {saved && <AiReviewSettings />}
     </section>
   );
 }
