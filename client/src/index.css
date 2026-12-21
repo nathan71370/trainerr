@@ -2904,7 +2904,7 @@ button.split-row[aria-pressed='true'] {
 
 /* ---------- run: note of the exercise, discs to load ---------- */
 .run-note {
-  margin-top: 6px;
+  margin: 6px 0 10px;
   font-size: 16px;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -2936,7 +2936,7 @@ button.split-row[aria-pressed='true'] {
 
 /* ---------- settings: bars and discs ---------- */
 .gear {
-  margin-top: 20px;
+  margin-top: 22px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
   display: grid;
@@ -2944,7 +2944,7 @@ button.split-row[aria-pressed='true'] {
   justify-items: start;
 }
 .gear h4 {
-  font: 700 15px var(--display);
+  font: 700 17px/1.25 var(--display);
 }
 .gear-intro {
   font-size: 14px;
@@ -3067,14 +3067,11 @@ button.split-row[aria-pressed='true'] {
   border-top: 1px solid var(--line);
 }
 .bw-source {
-  margin-left: 6px;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
+  display: block;
+  margin-top: 2px;
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
-  white-space: nowrap;
 }
 .bw-row-actions {
   display: flex;
