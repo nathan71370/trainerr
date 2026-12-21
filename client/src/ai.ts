@@ -193,7 +193,7 @@ export interface Finding {
 /** What the server returns for each suggestion: `label` and `reason` are the sentences to show, the rest is for the server. */
 export interface Suggestion {
   id: number;
-  kind: 'weight' | 'sets' | 'range' | 'swap' | 'add' | 'remove' | 'schedule';
+  kind: 'weight' | 'sets' | 'range' | 'rest' | 'note' | 'swap' | 'add' | 'remove' | 'schedule';
   /** the workout changed; for `schedule`, the workout put on the day (null = rest) */
   workoutId: number | null;
   reason: string;

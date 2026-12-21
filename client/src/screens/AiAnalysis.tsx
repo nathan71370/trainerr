@@ -178,7 +178,7 @@ export function AiAnalysis() {
             <p className="blank" role="alert">{problem!.text}</p>
           ) : (
             <p>
-              L’IA lit tes 8 dernières semaines : ton programme (séances et exercices), ton matériel, tes séries et leurs charges, sans ton nom ni aucune information sur les autres. Elle te dit ce qu’elle voit et te propose des changements, que tu appliques ou ignores un par un. Rien ne change sans ton accord.
+              L’IA lit tes 8 dernières semaines : ton programme (séances, exercices, repos et consignes), ton matériel avec tes barres et tes disques, ton dernier poids de corps si tu l’as noté, tes séries et leurs charges, sans ton nom ni aucune information sur les autres. Elle te dit ce qu’elle voit et te propose des changements, que tu appliques ou ignores un par un. Rien ne change sans ton accord.
             </p>
           )}
           {run('Lancer l’analyse', true)}
