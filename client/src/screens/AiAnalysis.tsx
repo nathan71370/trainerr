@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api';
 import { useStore } from '../store';
-import { analysisDate, FINDING_TAGS, KEY_CODES, orderedSuggestions, type Report, type Suggestion } from '../ai';
-import { Top } from '../components/ui';
+import { allDoneText, FINDING_TAGS, KEY_CODES, orderedSuggestions, pendingOf, reportTitle, type Report, type Suggestion } from '../ai';
+import { Confirm, Top } from '../components/ui';
 
 type Problem = { text: string; code?: string };
 const problemOf = (e: unknown): Problem => ({ text: e instanceof Error ? e.message : 'erreur', code: e instanceof ApiError ? e.code : undefined });
@@ -18,7 +18,8 @@ export function AiAnalysis() {
   // undefined: still loading the stored report; null: none yet
   const [report, setReport] = useState<Report | null | undefined>(undefined);
   const waiting = run0.waiting;
-  const [busy, setBusy] = useState<number | null>(null);
+  // the suggestion being decided, or 'all' for « Tout appliquer » / « Tout ignorer »
+  const [busy, setBusy] = useState<number | 'all' | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
 
   // a fresh visit forgets the result of an earlier run; one still waiting is kept
@@ -76,11 +77,37 @@ export function AiAnalysis() {
         } catch {
           notify('Suggestion appliquée, mais la liste n’a pas pu être rechargée : recharge l’application.', true);
         }
+      } else {
+        // the home card counts what is still pending
+        void refreshBoot().catch(() => {});
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : 'erreur', true);
       // a newer report replaced this one, or the card was handled elsewhere: show the report as it is now
       if (e instanceof ApiError && (e.code === 'outdated' || e.code === 'not_pending')) void reload();
+    } finally {
+      if (alive.current) setBusy(null);
+    }
+  };
+
+  /** « Tout appliquer » / « Tout ignorer »: every pending suggestion, each one through the same check as a single tap. */
+  const decideAll = async (action: 'apply' | 'ignore') => {
+    if (!report || busy !== null) return;
+    const count = pendingOf(report).length;
+    setBusy('all');
+    try {
+      const res = await api.aiSuggestionsAll(action, report.createdAt);
+      if (alive.current) setReport(res.report);
+      const said = allDoneText(action, count, res.outdated.length);
+      try {
+        await refreshBoot();
+        notify(said.text, said.error);
+      } catch {
+        notify(`${said.text} La liste n’a pas pu être rechargée : recharge l’application.`, true);
+      }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'erreur', true);
+      if (e instanceof ApiError && e.code === 'outdated') void reload();
     } finally {
       if (alive.current) setBusy(null);
     }
@@ -162,7 +189,7 @@ export function AiAnalysis() {
 
   return (
     <>
-      <Top title="Analyse IA" sub={analysisDate(report.createdAt)}>{back}</Top>
+      <Top title="Analyse IA" sub={reportTitle(report)}>{back}</Top>
       <div className="ai-prog">
         <p className="ai-explanation">{report.summary}</p>
 
@@ -182,6 +209,20 @@ export function AiAnalysis() {
 
         <section className="ai-suggestions" aria-label="Suggestions">
           <h2>Suggestions</h2>
+          {pendingOf(report).length > 1 && (
+            <div className="ai-sug-all">
+              {busy === 'all' ? (
+                <button type="button" className="btn" disabled>
+                  …
+                </button>
+              ) : (
+                <Confirm label="Tout appliquer" confirmLabel={`Oui, appliquer les ${pendingOf(report).length}`} className="btn" onConfirm={() => void decideAll('apply')} />
+              )}
+              <button type="button" className="btn btn-quiet" disabled={busy !== null || waiting} onClick={() => void decideAll('ignore')}>
+                Tout ignorer
+              </button>
+            </div>
+          )}
           {report.suggestions.length === 0 ? (
             <p className="muted">Rien à changer pour l’instant.</p>
           ) : (

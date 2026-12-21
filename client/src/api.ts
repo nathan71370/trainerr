@@ -1,5 +1,5 @@
 import { currentPage, loginHref, SignedOutError } from './account';
-import type { AiSettings, AiSettingsBody, ApplyBody, Report, ProgrammeBody, ProgrammeProposal } from './ai';
+import type { AiSettings, AiSettingsBody, ApplyBody, Report, ProgrammeBody, ProgrammeProposal, ReviewSettings, ReviewState } from './ai';
 import type { Bootstrap, EquipmentProfile, NotificationPrefs, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
@@ -101,6 +101,11 @@ export const api = {
   /** Applies or ignores one suggestion: the report as it is now. */
   /** `createdAt`: the date of the report the card belongs to; the server refuses it when a newer report is stored. */
   aiSuggestion: (id: number, action: 'apply' | 'ignore', createdAt: number) => call<{ report: Report }>(`/api/ai/analysis/suggestions/${id}`, { method: 'POST', body: json({ action, createdAt }) }),
+  /** Applies or ignores every pending suggestion of that report; `outdated`: the ones that no longer fit the programme (still pending). */
+  aiSuggestionsAll: (action: 'apply' | 'ignore', createdAt: number) => call<{ report: Report; outdated: number[] }>('/api/ai/analysis/suggestions', { method: 'POST', body: json({ action, createdAt }) }),
+  /** The weekly review that comes by itself: when, the notes for the coach, and why the last one failed if it did. */
+  aiReview: () => call<ReviewState>('/api/ai/review'),
+  saveAiReview: (b: ReviewSettings) => call<ReviewState>('/api/ai/review', { method: 'PUT', body: json(b) }),
 
   mcpTokens: () => call<McpToken[]>('/api/mcp-tokens'),
   createMcpToken: (label: string) => call<{ id: number; token: string }>('/api/mcp-tokens', { method: 'POST', body: json({ label }) }),

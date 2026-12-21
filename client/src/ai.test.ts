@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { addressChanged, ADDRESS_NEEDS_KEY, switchProvider, AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
+import { allDoneText, changesLabel, pendingOf, reportTitle, reviewBody, reviewChanged, reviewErrorLine, REVIEW_HOURS, REVIEW_MODES, type ReviewSettings, addressChanged, ADDRESS_NEEDS_KEY, switchProvider, AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
 
 const KEY = 'sk-test-0123456789abcdefghij';
 const saved: AiSettings = { provider: 'anthropic', keyLast4: '1234', baseUrl: null, model: null };
@@ -179,5 +179,51 @@ describe('the address of the service', () => {
     expect(switchProvider(typed, 'anthropic', null)).toEqual(form({ key: KEY }));
     expect(switchProvider(form({ model: 'claude-x' }), 'openai', saved)).toEqual(form({ provider: 'openai' }));
     expect(switchProvider(form({ model: 'claude-x' }), 'anthropic', { ...saved, model: 'claude-y' }).model).toBe('claude-y');
+  });
+});
+
+describe('the weekly review that comes by itself', () => {
+  const now = new Date(2026, 11, 20);
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 12).getTime();
+  test('the title says the report came by itself and for which week; a manual one keeps its date', () => {
+    expect(reportTitle({ createdAt: at(2026, 12, 20), trigger: 'auto', week: '2026-12-14' }, now)).toBe('Bilan automatique de la semaine du 14 décembre');
+    expect(reportTitle({ createdAt: at(2026, 6, 7), trigger: 'auto', week: '2026-06-01' }, now)).toBe('Bilan automatique de la semaine du 1er juin');
+    expect(reportTitle({ createdAt: at(2026, 1, 3), trigger: 'auto', week: '2025-12-29' }, now)).toBe('Bilan automatique de la semaine du 29 décembre 2025');
+    expect(reportTitle({ createdAt: at(2026, 12, 14), trigger: 'manual', week: null }, now)).toBe('Analyse du 14 décembre');
+    expect(reportTitle({ createdAt: at(2026, 12, 14), trigger: 'auto', week: null }, now)).toBe('Analyse du 14 décembre');
+  });
+  test('the pending suggestions and their count in words', () => {
+    const s = (id: number, status: Suggestion['status']): Suggestion => ({ id, status, kind: 'schedule', workoutId: null, day: 5, reason: 'r', label: 'Samedi : repos' });
+    expect(pendingOf({ suggestions: [s(1, 'applied'), s(2, 'pending'), s(3, 'ignored'), s(4, 'pending')] }).map((x) => x.id)).toEqual([2, 4]);
+    expect(changesLabel(1)).toBe('1 changement proposé');
+    expect(changesLabel(3)).toBe('3 changements proposés');
+  });
+  test('what is said after « Tout appliquer » and « Tout ignorer »', () => {
+    expect(allDoneText('apply', 3, 0)).toEqual({ text: '3 suggestions appliquées.', error: false });
+    expect(allDoneText('apply', 1, 0)).toEqual({ text: '1 suggestion appliquée.', error: false });
+    expect(allDoneText('apply', 3, 1)).toEqual({ text: '2 suggestions appliquées. 1 ne correspond plus à ton programme : ignore-la ou relance une analyse.', error: true });
+    expect(allDoneText('apply', 2, 2)).toEqual({ text: 'Rien n’a été appliqué. 2 ne correspondent plus à ton programme : ignore-les ou relance une analyse.', error: true });
+    expect(allDoneText('ignore', 2, 0)).toEqual({ text: '2 suggestions ignorées.', error: false });
+    expect(allDoneText('ignore', 1, 0)).toEqual({ text: '1 suggestion ignorée.', error: false });
+  });
+  const saved: ReviewSettings = { mode: 'fixed', weekday: 6, hour: 9, timeZone: 'Europe/Paris', notes: 'Épaule fragile' };
+  test('the body carries the zone of the device that saves, and trimmed notes', () => {
+    expect(reviewBody({ ...saved, notes: '  Épaule fragile \n' }, 'America/New_York')).toEqual({ ...saved, timeZone: 'America/New_York' });
+  });
+  test('only what the member changed counts as a change', () => {
+    expect(reviewChanged(saved, saved)).toBe(false);
+    expect(reviewChanged({ ...saved, timeZone: 'UTC', notes: ' Épaule fragile ' }, saved)).toBe(false);
+    expect(reviewChanged({ ...saved, hour: 10 }, saved)).toBe(true);
+    expect(reviewChanged({ ...saved, weekday: 0 }, saved)).toBe(true);
+    expect(reviewChanged({ ...saved, mode: 'after_last' }, saved)).toBe(true);
+    expect(reviewChanged({ ...saved, notes: '' }, saved)).toBe(true);
+    // the day and hour of another mode are not shown: they do not count
+    expect(reviewChanged({ ...saved, mode: 'off', hour: 3 }, { ...saved, mode: 'off' })).toBe(false);
+  });
+  test('three moments, 24 hours, and the line of a failed review', () => {
+    expect(REVIEW_MODES.map((m) => m.id)).toEqual(['off', 'after_last', 'fixed']);
+    expect(REVIEW_MODES.map((m) => m.label).slice(1)).toEqual(['Après la dernière séance', 'Un jour fixe']);
+    expect([REVIEW_HOURS.length, REVIEW_HOURS[0], REVIEW_HOURS[23]]).toEqual([24, { value: '0', label: '0 h' }, { value: '23', label: '23 h' }]);
+    expect(reviewErrorLine({ at: at(2026, 12, 20), message: 'Ton service d’IA refuse cette clé.' })).toBe('Le bilan du 20 décembre n’a pas pu être fait : Ton service d’IA refuse cette clé.');
   });
 });

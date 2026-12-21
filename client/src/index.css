@@ -2856,3 +2856,105 @@ button.split-row[aria-pressed='true'] {
   border-top: 0;
   background: none;
 }
+
+/* ---------- the weekly review that comes by itself (AI) ---------- */
+/* settings: under the key form of the IA block */
+.ai-review {
+  /* a long choice in a list never widens the column */
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.ai-review h4 {
+  font: 700 17px/1.25 var(--display);
+  margin-bottom: 4px;
+}
+.ai-review label {
+  display: grid;
+  gap: 6px;
+}
+.ai-review label > span:first-child {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ai-review .textarea {
+  width: 100%;
+}
+.ai-review .group {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ai-review .select-field {
+  min-width: 0;
+  max-width: 100%;
+}
+.ai-review .group .ai-hint {
+  margin-top: 2px;
+}
+.ai-review-slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px 12px;
+}
+.ai-review-slot .ai-hint {
+  grid-column: 1 / -1;
+}
+.ai-review-error {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+/* today: the review waiting for an answer, one tap to the analysis screen */
+.review-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  min-height: var(--tap);
+  margin-bottom: 24px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface, transparent);
+  text-align: left;
+}
+.review-card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.review-card-text b {
+  font: 700 17px/1.25 var(--display);
+}
+.review-card-text .muted {
+  font-size: 15px;
+}
+.review-card-go {
+  font-size: 24px;
+  line-height: 1;
+  color: var(--muted);
+}
+@media (hover: hover) {
+  .review-card:hover {
+    border-color: var(--ink);
+  }
+}
+/* analysis: every pending suggestion at once, above the cards */
+.ai-sug-all {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 0 12px;
+}
+@media (min-width: 761px) {
+  .ai-sug-all {
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
+}
+.ai-review-notes {
+  display: grid;
+  gap: 6px;
+}
