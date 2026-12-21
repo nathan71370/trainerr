@@ -44,7 +44,7 @@ test('AUTH_MODE=oidc: the API answers 401 without a session, the public paths st
   assert.equal(api.status, 401);
   assert.deepEqual(await api.json(), { error: 'signed_out', loginUrl: '/auth/login' });
   assert.equal((await app.request('/api/health')).status, 200);
-  for (const path of ['/mcp', '/manifest.webmanifest', '/sw.js', '/offline.html', '/icons/icon-192.png']) {
+  for (const path of ['/mcp', '/manifest.webmanifest', '/sw.js', '/offline.html', '/about.html', '/privacy.html', '/terms.html', '/icons/icon-192.png']) {
     const res = await app.request(path);
     assert.equal(res.status, 200, path);
     assert.deepEqual(await res.json(), { through: true, who: null }, path);
