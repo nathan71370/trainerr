@@ -12,6 +12,7 @@ import { createSafeFetch } from './ai/safeFetch.ts';
 import { serverKeyBox } from './ai/keyBox.ts';
 import type { AiOptions } from './ai/types.ts';
 import { parsePushHosts, type PushSender } from './push.ts';
+import { REVIEW_TICK_MS } from './ai/review.ts';
 
 const port = Number(process.env.PORT ?? 3000);
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -68,7 +69,11 @@ if (aiBox) {
 } else {
   console.log('Coach IA désactivé : SECRET_KEY (16 caractères au moins) n’est pas défini.');
 }
-const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push, ai });
+// The automatic weekly reviews are looked at every 5 minutes; the timer never keeps the process alive.
+const onReviewTick = (tick: (nowMs: number) => Promise<void>) => {
+  setInterval(() => void tick(Date.now()), REVIEW_TICK_MS).unref();
+};
+const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push, ai, onReviewTick });
 
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin(LOCAL_USER_ID).status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);

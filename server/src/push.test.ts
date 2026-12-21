@@ -85,8 +85,8 @@ test('preferences: a member who follows only Bob is not notified for Ada', async
   const w = await world();
   const r = await w.cleo('/api/settings', put({ notifications: { sessions: [w.ids.bob, 999], likes: true } }));
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.notifications, { sessions: [w.ids.bob], likes: true });
-  assert.deepEqual((await w.cleo('/api/bootstrap')).body.settings.notifications, { sessions: [w.ids.bob], likes: true });
+  assert.deepEqual(r.body.notifications, { sessions: [w.ids.bob], likes: true, review: true });
+  assert.deepEqual((await w.cleo('/api/bootstrap')).body.settings.notifications, { sessions: [w.ids.bob], likes: true, review: true });
   await w.save(w.ada);
   await w.settle();
   assert.deepEqual(w.sent(), [endpoint('bob')]);
@@ -102,13 +102,13 @@ test('invalid preferences are refused before anything is written', async () => {
   }
   const boot = (await w.bob('/api/bootstrap')).body;
   assert.notEqual(boot.settings.restSeconds, 120);
-  assert.deepEqual(boot.settings.notifications, { sessions: 'all', likes: true });
+  assert.deepEqual(boot.settings.notifications, { sessions: 'all', likes: true, review: true });
   w.cleanup();
 });
 
 test('parsePrefs', () => {
-  assert.deepEqual(parsePrefs({ sessions: 'all', likes: false }), { sessions: 'all', likes: false });
-  assert.deepEqual(parsePrefs({ sessions: [3, 2, 3], likes: true }), { sessions: [3, 2], likes: true });
+  assert.deepEqual(parsePrefs({ sessions: 'all', likes: false }), { sessions: 'all', likes: false, review: true });
+  assert.deepEqual(parsePrefs({ sessions: [3, 2, 3], likes: true }), { sessions: [3, 2], likes: true, review: true });
   assert.equal(parsePrefs({ sessions: [-1], likes: true }), undefined);
   assert.equal(parsePrefs([]), undefined);
   assert.equal(parsePrefs(undefined), undefined);
@@ -252,7 +252,7 @@ test('bootstrap: public key and preferences, never an endpoint or a key', async 
   const w = await world();
   const boot = (await w.bob('/api/bootstrap')).body as Body;
   assert.deepEqual(boot.push, { publicKey: 'test-public-key' });
-  assert.deepEqual(boot.settings.notifications, { sessions: 'all', likes: true });
+  assert.deepEqual(boot.settings.notifications, { sessions: 'all', likes: true, review: true });
   const text = JSON.stringify(boot);
   assert.ok(!text.includes('fcm.googleapis.com'));
   assert.ok(!text.includes(KEYS.p256dh) && !text.includes(KEYS.auth));

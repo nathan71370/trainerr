@@ -18,7 +18,9 @@ import { aiSettingsRoutes } from './ai/settings.ts';
 import { rateLimit } from './ai/rateLimit.ts';
 import { createAsk } from './ai/ask.ts';
 import { aiProgrammeRoutes } from './ai/programme.ts';
-import { aiAnalysisRoutes } from './ai/analysis.ts';
+import { aiAnalysisRoutes, reportCard } from './ai/analysis.ts';
+import { aiReviewRoutes } from './ai/reviewSettings.ts';
+import { createReviewer, type Reviewer } from './ai/review.ts';
 import type { AiOptions } from './ai/types.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
@@ -46,6 +48,8 @@ export interface AppOptions {
   ai?: AiOptions | null;
   /** tests: receives each notification job started after a response, to wait for it */
   onNotify?: (job: Promise<unknown>) => void;
+  /** receives, once, the beat of the automatic weekly review (AI coach on): the caller decides when it runs (a timer in `index.ts`, by hand in tests) */
+  onReviewTick?: (tick: (nowMs: number) => Promise<void>) => void;
 }
 
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
@@ -111,7 +115,7 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, onNotify }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, onNotify, onReviewTick }: AppOptions): Hono {
   const app = new Hono();
   const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
   const garmin: GarminFor =
@@ -185,6 +189,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   const social = () => auth.mode !== 'none';
   /** the push sender when notifications are on */
   const pusher = (): PushSender | undefined => (social() ? push : undefined);
+  /** set further down with the AI routes; null without the AI coach */
+  let reviewer: Reviewer | null = null;
   /** starts a notification job on the next turn of the event loop, after the response; jobs never reject (they catch and log themselves) */
   const background = (start: () => Promise<unknown>) => {
     const job = new Promise((resolve) => setImmediate(() => resolve(start())));
@@ -257,6 +263,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid), notifications: readPrefs(db, uid) },
       push: pusher() ? { publicKey: pusher()!.publicKey } : null,
       ai: ai ? { configured: !!db.prepare('SELECT 1 FROM ai_settings WHERE user_id = ?').get(uid) } : null,
+      // the stored analysis in three facts, for the card of an automatic weekly review on the home screen
+      aiReview: ai ? reportCard(db, uid) : null,
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
       workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
@@ -528,6 +536,11 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       const at = now();
       background(() => notifySessionFinished(db, sender, id, at));
     }
+    // weekly review "after the last session of the week": in the background too, and never on the replay above
+    if (reviewer && sentEnd <= latest) {
+      const r = reviewer;
+      background(() => r.sessionSaved(uid, { date, finishedAt }));
+    }
     return c.json({ id, xp, profile: profileJson(uid) }, 201);
   });
 
@@ -655,6 +668,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   if (ask) {
     aiProgrammeRoutes(app, { db, ask, me, now });
     aiAnalysisRoutes(app, { db, ask, me, now });
+    aiReviewRoutes(app, { db, me });
+    // the weekly review that comes by itself: same `ask` (the member's key, the hourly limit)
+    reviewer = createReviewer({ db, ask, now, push: pusher });
+    onReviewTick?.(reviewer.tick);
   }
 
   // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----

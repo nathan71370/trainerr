@@ -57,18 +57,19 @@ export function testAi(providers?: Partial<Record<AiProvider, Provider>>): AiOpt
 export function setup({ push, ai, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
-  const app = createApp({ db, mediaDir, now, push, ai });
+  let tick: (nowMs: number) => Promise<void> = async () => {};
+  const app = createApp({ db, mediaDir, now, push, ai, onReviewTick: (t) => { tick = t; } });
   const req = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
   const json = async (path: string, init: RequestInit = {}) => {
     const res = await req(path, init);
     return { status: res.status, body: await bodyOf(res) };
   };
-  return { db, app, req, json, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+  return { db, app, req, json, mediaDir, tick: (nowMs: number) => tick(nowMs), cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 
 /** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-export function setupMembers({ push, ai, accountHref }: { push?: PushSender; ai?: AiOptions | null; accountHref?: () => string | null } = {}) {
+export function setupMembers({ push, ai, accountHref, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; accountHref?: () => string | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const auth: AuthLayer = {
@@ -80,7 +81,8 @@ export function setupMembers({ push, ai, accountHref }: { push?: PushSender; ai?
     },
   };
   const { onNotify, settle } = notifications();
-  const app = createApp({ db, mediaDir, now: () => TEST_NOW, auth, push, ai, onNotify });
+  let tick: (nowMs: number) => Promise<void> = async () => {};
+  const app = createApp({ db, mediaDir, now, auth, push, ai, onNotify, onReviewTick: (t) => { tick = t; } });
   /** a `json` function for that person; null = signed out */
   const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
     async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {
@@ -88,7 +90,8 @@ export function setupMembers({ push, ai, accountHref }: { push?: PushSender; ai?
       const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...who, ...(init.headers ?? {}) } });
       return { status: res.status, body: await bodyOf(res) };
     };
-  return { db, app, as, settle, mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
+  /** `tick`: the beat of the automatic weekly review, called by hand (no timer in tests) */
+  return { db, app, as, settle, tick: (nowMs: number) => tick(nowMs), mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 
 export const post = (body: unknown): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
