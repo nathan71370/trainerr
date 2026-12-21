@@ -3,7 +3,6 @@ import { api } from '../api';
 import { useStore } from '../store';
 import { AI_DEFAULT_MODEL, addressChanged, ADDRESS_NEEDS_KEY, switchProvider, formFromSaved, formProblem, keyPlaceholder, requestBody, type AiForm, type AiProvider, type AiSettings } from '../ai';
 import { Confirm } from '../components/ui';
-import { AiReviewSettings } from '../components/AiReviewSettings';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 
@@ -12,8 +11,11 @@ const PROVIDERS: { id: AiProvider; label: string }[] = [
   { id: 'openai', label: 'Autre service (compatible OpenAI)' },
 ];
 
-/** Settings: the member's own AI service key (coach). Nothing but an explanation when the server has no SECRET_KEY. */
-export function AiSection() {
+/**
+ * Settings → « Service d’IA »: the member's own AI service key (coach). Nothing but an explanation when the server has
+ * no SECRET_KEY. `onSaved`: the key as saved (null: none), each time it is read or changes, for the menu.
+ */
+export function AiSection({ onSaved }: { onSaved?: (saved: AiSettings | null) => void }) {
   const enabled = useStore((s) => s.boot!.ai !== null);
   const { setAiConfigured, notify } = useStore();
   // undefined: loading
@@ -42,10 +44,13 @@ export function AiSection() {
     };
   }, [enabled, attempt]);
 
+  useEffect(() => {
+    if (saved !== undefined) onSaved?.(saved);
+  }, [saved]);
+
   if (!enabled) {
     return (
       <section className="surface-block ai">
-        <h3>IA</h3>
         <p className="muted">Le coach IA est désactivé sur ce serveur (il faut définir SECRET_KEY).</p>
       </section>
     );
@@ -54,7 +59,6 @@ export function AiSection() {
     if (!loadError) return null;
     return (
       <section className="surface-block ai">
-        <h3>IA</h3>
         <p className="garmin-problem" role="alert">Impossible de charger les réglages de l’IA : {loadError}</p>
         <div className="welcome-actions">
           <button type="button" className="btn" onClick={() => setAttempt((n) => n + 1)}>
@@ -109,11 +113,6 @@ export function AiSection() {
 
   return (
     <section className="surface-block ai">
-      <h3>IA</h3>
-      <p className="muted">
-        Ta clé est chiffrée. On n’envoie que tes données d’entraînement : ni ton nom, ni rien sur les autres membres.
-      </p>
-
       <form className="garmin-form ai-form" onSubmit={(e) => void onSave(e)}>
         <div className="group">
           <span id="ai-provider">Service</span>
@@ -174,8 +173,6 @@ export function AiSection() {
           {saved && <Confirm label="Supprimer la clé" confirmLabel="Oui, supprimer" className="btn btn-quiet danger" onConfirm={() => void onDelete()} />}
         </div>
       </form>
-
-      {saved && <AiReviewSettings />}
     </section>
   );
 }

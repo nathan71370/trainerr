@@ -14,8 +14,11 @@ type Device = 'checking' | 'on' | 'off';
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 const blocked = () => typeof Notification !== 'undefined' && Notification.permission === 'denied';
 
-/** Settings, signed in and when the server can send: this device's switch, then what notifies (all devices). */
-export function NotificationSettings({ publicKey }: { publicKey: string }) {
+/**
+ * Settings → « Notifications », signed in and when the server can send: this device's switch, then what notifies (all
+ * devices). `onDevice`: whether this device receives them, once known and at each change, for the menu.
+ */
+export function NotificationSettings({ publicKey, onDevice: tellDevice }: { publicKey: string; onDevice?: (on: boolean) => void }) {
   const boot = useStore((s) => s.boot)!;
   const { setNotifications, notify } = useStore();
   const support = pushSupport();
@@ -41,6 +44,10 @@ export function NotificationSettings({ publicKey }: { publicKey: string }) {
       alive = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (device !== 'checking') tellDevice?.(device === 'on');
+  }, [device]);
 
   const save = (next: NotificationPrefs) => {
     setPrefs(next);
@@ -94,8 +101,6 @@ export function NotificationSettings({ publicKey }: { publicKey: string }) {
 
   return (
     <section className="surface-block notif">
-      <h3>Notifications</h3>
-
       {support === 'ok' ? (
         <div className="notif-device">
           <Toggle label="Sur cet appareil" value={device === 'on'} onChange={(v) => void onDevice(v)} />

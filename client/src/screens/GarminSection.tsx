@@ -5,8 +5,8 @@ import type { GarminStatus } from '../types';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 
-/** Settings: Garmin Connect account, upload of the history and state of the uploads. */
-export function GarminSection() {
+/** Settings → « Garmin Connect »: the account, upload of the history and state of the uploads. `onStatus`: for the menu. */
+export function GarminSection({ onStatus }: { onStatus?: (status: GarminStatus) => void }) {
   const [status, setStatus] = useState<GarminStatus | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,6 +21,12 @@ export function GarminSection() {
       alive = false;
     };
   }, []);
+
+  const available = status?.available;
+  const connected = status?.connected;
+  useEffect(() => {
+    if (status) onStatus?.(status);
+  }, [available, connected]);
 
   // during an upload, the progress is read again every two seconds
   const running = status?.running ?? false;
@@ -63,7 +69,6 @@ export function GarminSection() {
 
   return (
     <section className="surface-block garmin">
-      <h3>Garmin Connect</h3>
       {!status.available ? (
         <p className="muted">L’envoi vers Garmin n’est pas installé sur ce serveur.</p>
       ) : status.connected ? (
@@ -85,11 +90,11 @@ export function GarminSection() {
               Déconnecter
             </button>
           </div>
-          <p className="muted garmin-note">Une séance déjà envoyée ne repart jamais : chacune garde le lien vers son activité Garmin.</p>
+          <p className="muted garmin-note">Une séance déjà envoyée ne repart jamais.</p>
         </>
       ) : status.needsMfa ? (
         <form className="garmin-form" onSubmit={(e) => void onCode(e)}>
-          <p className="muted">Garmin t’a envoyé un code de vérification. Saisis-le pour terminer la connexion.</p>
+          <p className="muted">Garmin t’a envoyé un code de vérification.</p>
           <label>
             <span>Code de vérification</span>
             <input className="field" type="text" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -103,7 +108,6 @@ export function GarminSection() {
         </form>
       ) : (
         <form className="garmin-form" onSubmit={(e) => void onLogin(e)}>
-          <p className="muted">Connecte ton compte pour retrouver chaque séance dans Garmin Connect, série par série. Ton mot de passe sert une seule fois et n’est pas gardé.</p>
           <label>
             <span>E-mail du compte Garmin</span>
             <input className="field" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -112,6 +116,7 @@ export function GarminSection() {
             <span>Mot de passe Garmin</span>
             <input className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
+          <p className="muted garmin-note">Ton mot de passe sert une seule fois et n’est pas gardé.</p>
           {problem && <p className="garmin-problem">{problem}</p>}
           <div className="garmin-actions">
             <button type="submit" className="btn" disabled={busy || email.trim() === '' || password === ''}>

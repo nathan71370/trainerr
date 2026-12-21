@@ -9,8 +9,11 @@ const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 const MODE_OPTIONS = REVIEW_MODES.map((m) => ({ value: m.id, label: m.label }));
 const DAY_OPTIONS = WEEKDAYS.map((label, i) => ({ value: String(i), label }));
 
-/** Settings → IA, once a key is saved: the weekly review that comes by itself (when, and what the coach has to know). */
-export function AiReviewSettings() {
+/**
+ * Settings → « Bilan de la semaine », once a key is saved: the weekly review that comes by itself (when, and what the
+ * coach has to know). `onSettings`: what is saved, each time it is read or changes, for the menu.
+ */
+export function AiReviewSettings({ onSettings }: { onSettings?: (settings: ReviewSettings) => void }) {
   const notify = useStore((s) => s.notify);
   // undefined: loading
   const [state, setState] = useState<ReviewState | undefined>(undefined);
@@ -33,12 +36,16 @@ export function AiReviewSettings() {
     };
   }, []);
 
+  const saved = state?.settings;
+  useEffect(() => {
+    if (saved) onSettings?.(saved);
+  }, [saved]);
+
   if (!state || !form) {
     return failure ? (
-      <div className="ai-review">
-        <h4>Bilan automatique de la semaine</h4>
+      <section className="surface-block ai">
         <p className="garmin-problem" role="alert">{failure}</p>
-      </div>
+      </section>
     ) : null;
   }
 
@@ -66,14 +73,8 @@ export function AiReviewSettings() {
   };
 
   return (
+    <section className="surface-block ai">
     <form className="garmin-form ai-review" onSubmit={(e) => void onSave(e)}>
-      <div>
-        <h4>Bilan automatique de la semaine</h4>
-        <p className="muted">
-          Chaque semaine, ton service d’IA relit ta semaine comme le ferait un coach et te propose des changements, que tu acceptes ou refuses un par un. Rien ne change sans ton accord.
-        </p>
-      </div>
-
       <div className="group">
         <span id="ai-review-mode">Quand</span>
         <Select aria-labelledby="ai-review-mode" value={form.mode} options={MODE_OPTIONS} onChange={(v) => set({ mode: v as ReviewMode })} />
@@ -106,7 +107,7 @@ export function AiReviewSettings() {
           onChange={(e) => set({ notes: e.target.value })}
         />
         </label>
-        <p className="muted ai-hint">Tes objectifs, tes contraintes. C’est lu à chaque analyse, celles que tu lances aussi.</p>
+        <p className="muted ai-hint">Tes objectifs, tes contraintes : lu à chaque analyse, celles que tu lances aussi.</p>
       </div>
 
       {failure && (
@@ -122,5 +123,6 @@ export function AiReviewSettings() {
 
       {state.lastError && state.settings.mode !== 'off' && <p className="muted ai-review-error">{reviewErrorLine(state.lastError)}</p>}
     </form>
+    </section>
   );
 }

@@ -119,7 +119,7 @@ export function Home() {
               const w = workouts.find((x) => x.id === wid);
               const isToday = date === today.date;
               return (
-                <button key={date} className={`day${isToday ? ' today' : ''}`} onClick={() => go({ name: 'settings' })} aria-label={`${WEEKDAYS_SHORT[i]} : ${w ? w.name : 'repos'}`}>
+                <button key={date} className={`day${isToday ? ' today' : ''}`} onClick={() => go({ name: 'settings', page: 'schedule' })} aria-label={`${WEEKDAYS_SHORT[i]} : ${w ? w.name : 'repos'}`}>
                   <span className="d">{WEEKDAYS_SHORT[i]}</span>
                   <span className={`w${w ? '' : ' off'}`}>{w ? initials(w.name) : 'repos'}</span>
                   <span className={`dot${doneDates.has(date) ? ' on' : ''}`} />

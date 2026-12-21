@@ -110,7 +110,7 @@ export function AiProgram() {
     </button>
   );
   const toSettings = (
-    <button type="button" className="btn" onClick={() => go({ name: 'settings' })}>
+    <button type="button" className="btn" onClick={() => go({ name: 'settings', page: 'ai' })}>
       Ouvrir les réglages
     </button>
   );

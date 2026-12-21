@@ -3,6 +3,7 @@ import { api, ApiError, localDate, type ExerciseInput, type ItemInput } from './
 import { currentPage, loginHref, SignedOutError } from './account';
 import { adviceFor, buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, swapExercise, warmupLines, type RunState, type Step } from './runner';
 import type { Report } from './ai';
+import type { SettingsPage } from './settingsMenu';
 import { fmtWeight } from './format';
 import type { Bootstrap, EquipmentProfile, Exercise, Gear, NotificationPrefs, PerformedSet, Profile, Workout } from './types';
 
@@ -25,7 +26,8 @@ export type Screen =
   | { name: 'aiAnalysis' }
   | { name: 'exercises' }
   | { name: 'exercise'; id: number | null }
-  | { name: 'settings' };
+  /** `page`: one page of the settings; without it, their menu (on a wide screen, the menu with its first page) */
+  | { name: 'settings'; page?: SettingsPage };
 
 export interface Summary {
   workoutName: string;

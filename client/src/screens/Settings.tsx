@@ -1,114 +1,278 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Select } from '@azrodorza/inkrr/react';
-import { api, localDate } from '../api';
+import { api } from '../api';
 import { useStore } from '../store';
-import { fmtShortDate } from '../format';
-import { WEEKDAYS, type McpToken } from '../types';
+import type { AiSettings, ReviewSettings } from '../ai';
+import { WEEKDAYS, type GarminStatus, type GoogleHealthStatus } from '../types';
+import { menuPages, restSummary, settingsMenu, type MenuRow, type SettingsPage } from '../settingsMenu';
 import { GarminSection } from './GarminSection';
 import { GoogleHealthSection } from './GoogleHealthSection';
-import { Confirm, Top } from '../components/ui';
+import { McpSection } from './McpSection';
+import { AiSection } from './AiSection';
+import { Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { GearEditor } from '../components/GearEditor';
+import { AiReviewSettings } from '../components/AiReviewSettings';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { AccountLink } from '../components/AccountLink';
-import { AiSection } from './AiSection';
-import { detachPush } from '../push';
+import { detachPush, isPushOn, pushSupport } from '../push';
 
 const REST_CHOICES = [60, 90, 120, 150, 180];
 
-export function Settings() {
-  const boot = useStore((s) => s.boot)!;
-  const { setRest, setSchedule, notify } = useStore();
-  const { settings, schedule, workouts } = boot;
+/** From this width the menu and the page it opens sit side by side (same value as in index.css). */
+const WIDE = '(min-width: 900px)';
 
-  const onDay = (i: number, value: string) => {
-    const days = [...schedule];
-    days[i] = value === '' ? null : Number(value);
-    void setSchedule(days).catch((e) => notify(e instanceof Error ? e.message : 'erreur', true));
-  };
+/** Title of each page and, where one is needed, its single line of help. */
+const PAGES: Record<SettingsPage, { title: string; help?: string }> = {
+  schedule: { title: 'Programme de la semaine' },
+  rest: { title: 'Repos entre les séries', help: 'Quand l’exercice n’a pas son propre repos, réglé dans sa séance.' },
+  equipment: { title: 'Matériel', help: 'Les listes d’exercices montrent d’abord ce que tu peux faire avec. Tes séances ne changent pas.' },
+  gear: { title: 'Barres et disques', help: 'Le poids de tes barres à vide et tes disques : pendant le repos, tu sauras lesquels mettre de chaque côté.' },
+  ai: { title: 'Service d’IA', help: 'Ta clé est chiffrée. Seules tes données d’entraînement partent : ni ton nom, ni rien sur les autres membres.' },
+  review: { title: 'Bilan de la semaine', help: 'Le coach relit ta semaine et propose des changements. Rien ne change sans ton accord.' },
+  'google-health': { title: 'Google Health', help: 'Ton poids arrive tout seul depuis ton compte Google. Trainerr ne lit que tes pesées, et toi seul les vois.' },
+  garmin: { title: 'Garmin Connect', help: 'Chaque séance arrive dans Garmin Connect, série par série.' },
+  mcp: { title: 'Assistants (MCP)', help: 'Un jeton permet à un assistant de lire tes séances et ton programme.' },
+  name: { title: 'Nom affiché', help: 'Tel que les autres membres le voient.' },
+  notifications: { title: 'Notifications' },
+};
+
+/** What the menu shows and that is only known once asked: see `MenuInput` for undefined and null. */
+interface Remote {
+  aiSaved?: AiSettings | null;
+  review?: ReviewSettings;
+  googleHealth?: GoogleHealthStatus | null;
+  garmin?: GarminStatus | null;
+  mcpTokens?: number | null;
+  pushOn?: boolean;
+}
+
+function useWide(): boolean {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const query = window.matchMedia(WIDE);
+    const onChange = () => setWide(query.matches);
+    onChange();
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+  return wide;
+}
+
+/**
+ * Settings: a short menu, one page per subject. On a phone the menu and its pages follow each other
+ * (« ‹ Réglages » to come back); on a wide screen they sit side by side, the first page open.
+ */
+export function Settings({ page }: { page?: SettingsPage }) {
+  const boot = useStore((s) => s.boot)!;
+  const go = useStore((s) => s.go);
+  const wide = useWide();
+  const [remote, setRemote] = useState<Remote>({});
+  const tell = useCallback((patch: Partial<Remote>) => setRemote((r) => ({ ...r, ...patch })), []);
+
+  const aiEnabled = boot.ai !== null;
+  const hasKey = remote.aiSaved !== undefined ? remote.aiSaved !== null : boot.ai?.configured === true;
+  const canPush = boot.authMode === 'oidc' && boot.push !== null;
+
+  // the state of each row that the app does not already hold; the pages keep it up to date afterwards
+  useEffect(() => {
+    let alive = true;
+    const put = (patch: Partial<Remote>) => alive && tell(patch);
+    api.googleHealth().then((googleHealth) => put({ googleHealth })).catch(() => put({ googleHealth: null }));
+    api.garmin().then((garmin) => put({ garmin })).catch(() => put({ garmin: null }));
+    api.mcpTokens().then((t) => put({ mcpTokens: t.length })).catch(() => put({ mcpTokens: null }));
+    if (aiEnabled) api.aiSettings().then((aiSaved) => put({ aiSaved })).catch(() => {});
+    if (canPush) {
+      if (pushSupport() === 'ok') void isPushOn().then((pushOn) => put({ pushOn }));
+      else put({ pushOn: false });
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!hasKey) return;
+    let alive = true;
+    api.aiReview().then((s) => alive && tell({ review: s.settings })).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [hasKey]);
+
+  const groups = settingsMenu({
+    authMode: boot.authMode,
+    name: boot.me.name,
+    accountHref: boot.accountHref,
+    schedule: boot.schedule,
+    restSeconds: boot.settings.restSeconds,
+    equipment: boot.settings.equipment,
+    gear: boot.settings.gear,
+    ai: boot.ai,
+    aiSaved: remote.aiSaved,
+    review: remote.review,
+    googleHealth: remote.googleHealth,
+    garmin: remote.garmin,
+    mcpTokens: remote.mcpTokens,
+    push: canPush,
+    pushOn: remote.pushOn,
+  });
+  const pages = menuPages(groups);
+  // a page that does not exist in this mode (or not any more) gives the menu back
+  const current = page && pages.includes(page) ? page : wide ? pages[0] : undefined;
+  const showMenu = wide || !current;
 
   return (
     <>
-      <Top title="Réglages" />
-      <div className="form settings">
-        {boot.authMode === 'oidc' && <AccountSection />}
-
-        <section className="surface-block">
-          <h3>Repos entre chaque série, quand rien n’est précisé sur l’exercice</h3>
-          <div className="rest-choices">
-            {REST_CHOICES.map((s) => (
-              <button key={s} type="button" aria-pressed={settings.restSeconds === s} onClick={() => void setRest(s)}>
-                {s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}
-              </button>
+      {!wide && current && (
+        <button type="button" className="back-link" onClick={() => go({ name: 'settings' })}>
+          ‹ Réglages
+        </button>
+      )}
+      {/* member-top: a long page title wraps instead of pushing the theme button to its own row */}
+      <Top className={!wide && current ? 'member-top' : undefined} title={!wide && current ? PAGES[current].title : 'Réglages'} />
+      <div className={`settings-layout${wide ? ' settings-wide' : ''}`}>
+        {showMenu && (
+          <nav className="settings-menu" aria-label="Réglages">
+            {groups.map((g) => (
+              <section key={g.title}>
+                <h2 className="settings-group">{g.title}</h2>
+                <ul className="settings-rows">
+                  {g.rows.map((row) =>
+                    row.kind === 'page' ? (
+                      <li key={row.page}>
+                        <Row row={row} current={wide ? current : undefined} />
+                      </li>
+                    ) : null,
+                  )}
+                  {/* the account page and the way out share one row: the menu stays short on a phone */}
+                  {g.rows.some((row) => row.kind !== 'page') && (
+                    <li className="settings-split">
+                      {g.rows.map((row) => (row.kind === 'page' ? null : <Row key={row.kind} row={row} current={undefined} />))}
+                    </li>
+                  )}
+                </ul>
+              </section>
             ))}
+          </nav>
+        )}
+        {current && (
+          <div className="settings-page" key={current}>
+            {wide && <h2 className="settings-title">{PAGES[current].title}</h2>}
+            {PAGES[current].help && <p className="muted settings-help">{PAGES[current].help}</p>}
+            <Page page={current} tell={tell} />
           </div>
-          <p className="muted hint">
-            1:30 est un bon défaut pour les mouvements avec charge ; tu peux prolonger de 30 s pendant la séance. Un exercice peut avoir son propre repos, réglé dans sa séance.
-          </p>
-        </section>
-
-        <section className="surface-block">
-          <h3>Programme de la semaine</h3>
-          <div className="sched">
-            {WEEKDAYS.map((d, i) => (
-              <label key={d} className="day">
-                <span>{d}</span>
-                <Select
-                  value={String(schedule[i] ?? '')}
-                  onChange={(v) => onDay(i, v)}
-                  options={[{ value: '', label: 'Repos' }, ...workouts.map((w) => ({ value: String(w.id), label: w.subtitle ? `${w.name} — ${w.subtitle}` : w.name }))]}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <section className="surface-block">
-          <h3>Matériel</h3>
-          <EquipmentChoice />
-          <p className="muted hint">Les listes d’exercices montrent d’abord ce que tu peux faire avec. Tes séances ne changent pas.</p>
-          <GearEditor />
-        </section>
-
-        {boot.authMode === 'oidc' && boot.push && <NotificationSettings publicKey={boot.push.publicKey} />}
-
-        <AiSection />
-
-        <GarminSection />
-
-        <GoogleHealthSection />
-
-        <McpSection />
+        )}
       </div>
     </>
   );
 }
 
+const RowText = ({ label, state }: { label: string; state?: string }) => (
+  <span className="settings-row-text">
+    <b>{label}</b>
+    {state !== undefined && <small>{state || ' '}</small>}
+  </span>
+);
+const Chevron = () => (
+  <i className="settings-row-go" aria-hidden="true">
+    ›
+  </i>
+);
+
+function Row({ row, current }: { row: MenuRow; current: SettingsPage | undefined }) {
+  const go = useStore((s) => s.go);
+  if (row.kind === 'logout') return <LogoutRow label={row.label} />;
+  if (row.kind === 'account') {
+    return (
+      <AccountLink href={row.href} className="settings-row">
+        <RowText label={row.label} />
+        <Chevron />
+      </AccountLink>
+    );
+  }
+  return (
+    <button type="button" className="settings-row" disabled={row.disabled} aria-current={current === row.page ? 'page' : undefined} onClick={() => go({ name: 'settings', page: row.page })}>
+      <RowText label={row.label} state={row.state} />
+      {!row.disabled && <Chevron />}
+    </button>
+  );
+}
+
+function Page({ page, tell }: { page: SettingsPage; tell: (patch: Partial<Remote>) => void }) {
+  const push = useStore((s) => s.boot!.push);
+  const block = (children: ReactNode) => <section className="surface-block">{children}</section>;
+  switch (page) {
+    case 'schedule':
+      return block(<ScheduleEditor />);
+    case 'rest':
+      return block(<RestChoice />);
+    case 'equipment':
+      return block(<EquipmentChoice />);
+    case 'gear':
+      return block(<GearEditor />);
+    case 'ai':
+      return <AiSection onSaved={(aiSaved) => tell({ aiSaved })} />;
+    case 'review':
+      return <AiReviewSettings onSettings={(review) => tell({ review })} />;
+    case 'google-health':
+      return <GoogleHealthSection onStatus={(googleHealth) => tell({ googleHealth })} />;
+    case 'garmin':
+      return <GarminSection onStatus={(garmin) => tell({ garmin })} />;
+    case 'mcp':
+      return <McpSection onCount={(mcpTokens) => tell({ mcpTokens })} />;
+    case 'name':
+      return block(<NameForm />);
+    case 'notifications':
+      return push ? <NotificationSettings publicKey={push.publicKey} onDevice={(pushOn) => tell({ pushOn })} /> : null;
+  }
+}
+
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 
-/** Settings, with sign-in only: the name the others see, and signing out. */
-function AccountSection() {
+function ScheduleEditor() {
+  const { schedule, workouts } = useStore((s) => s.boot)!;
+  const { setSchedule, notify } = useStore();
+  const onDay = (i: number, value: string) => {
+    const days = [...schedule];
+    days[i] = value === '' ? null : Number(value);
+    void setSchedule(days).catch((e) => notify(message(e), true));
+  };
+  return (
+    <div className="sched">
+      {WEEKDAYS.map((d, i) => (
+        <label key={d} className="day">
+          <span>{d}</span>
+          <Select
+            value={String(schedule[i] ?? '')}
+            onChange={(v) => onDay(i, v)}
+            options={[{ value: '', label: 'Repos' }, ...workouts.map((w) => ({ value: String(w.id), label: w.subtitle ? `${w.name} — ${w.subtitle}` : w.name }))]}
+          />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function RestChoice() {
+  const restSeconds = useStore((s) => s.boot!.settings.restSeconds);
+  const setRest = useStore((s) => s.setRest);
+  return (
+    <div className="rest-choices">
+      {REST_CHOICES.map((s) => (
+        <button key={s} type="button" aria-pressed={restSeconds === s} aria-label={restSummary(s)} onClick={() => void setRest(s)}>
+          {s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Signed in: the name the others see. */
+function NameForm() {
   const me = useStore((s) => s.boot!.me);
-  const accountHref = useStore((s) => s.boot!.accountHref);
   const { saveName, notify } = useStore();
   const [name, setName] = useState(me.name);
   const [busy, setBusy] = useState(false);
-  const leaving = useRef(false);
-  // back from the sign-out page through the history cache: the button works again
-  useEffect(() => {
-    const reset = () => { leaving.current = false; };
-    window.addEventListener('pageshow', reset);
-    return () => window.removeEventListener('pageshow', reset);
-  }, []);
-
-  /** This device stops receiving the member's notifications (2 s at most), then the form is sent for real, once. */
-  const onLogout = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (leaving.current) return;
-    leaving.current = true;
-    const form = e.currentTarget;
-    void detachPush().then(() => form.submit());
-  };
 
   const onSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -125,144 +289,46 @@ function AccountSection() {
 
   const changed = name.trim() !== '' && name.trim() !== me.name;
   return (
-    <section className="surface-block account">
-      <h3>Compte</h3>
-      <form className="garmin-form" onSubmit={(e) => void onSave(e)}>
-        <label>
-          <span>Ton nom, tel que les autres membres le voient</span>
-          <input className="field" type="text" maxLength={40} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        <div className="garmin-actions">
-          <button type="submit" className="btn" disabled={busy || !changed}>
-            {busy ? 'Enregistrement…' : 'Enregistrer'}
-          </button>
-        </div>
-      </form>
-      <form method="post" action="/auth/logout" className="account-logout" onSubmit={onLogout}>
-        <AccountLink href={accountHref} />
-        <button type="submit" className="btn btn-quiet btn-sm">
-          Se déconnecter
+    <form className="garmin-form" onSubmit={(e) => void onSave(e)}>
+      <label>
+        <span>Ton nom</span>
+        <input className="field" type="text" maxLength={40} autoComplete="nickname" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="garmin-actions">
+        <button type="submit" className="btn" disabled={busy || !changed}>
+          {busy ? 'Enregistrement…' : 'Enregistrer'}
         </button>
-      </form>
-    </section>
+      </div>
+    </form>
   );
 }
 
-const fmtStamp = (ms: number) => {
-  const d = fmtShortDate(localDate(new Date(ms)));
-  return `${d.day} ${d.month}`;
-};
-
-/** Settings: personal tokens for an assistant (MCP); the secret is shown once, right after its creation. */
-function McpSection() {
-  const [tokens, setTokens] = useState<McpToken[] | null>(null);
-  const [label, setLabel] = useState('');
-  const [created, setCreated] = useState<{ id: number; token: string } | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
-  const secret = useRef<HTMLTextAreaElement>(null);
-
-  const refresh = () => api.mcpTokens().then(setTokens);
+/** Signed in: signing out, as the last row of the menu. */
+function LogoutRow({ label }: { label: string }) {
+  const leaving = useRef(false);
+  // back from the sign-out page through the history cache: the button works again
   useEffect(() => {
-    let alive = true;
-    api.mcpTokens().then((t) => alive && setTokens(t)).catch(() => {});
-    return () => {
-      alive = false;
+    const reset = () => {
+      leaving.current = false;
     };
+    window.addEventListener('pageshow', reset);
+    return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  const onCreate = async (e: FormEvent) => {
+  /** This device stops receiving the member's notifications (2 s at most), then the form is sent for real, once. */
+  const onLogout = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setBusy(true);
-    setFailure(null);
-    try {
-      setCreated(await api.createMcpToken(label.trim()));
-      setCopied(false);
-      setLabel('');
-      await refresh();
-    } catch (err) {
-      setFailure(message(err));
-    } finally {
-      setBusy(false);
-    }
+    if (leaving.current) return;
+    leaving.current = true;
+    const form = e.currentTarget;
+    void detachPush().then(() => form.submit());
   };
-
-  const onDelete = async (id: number) => {
-    setFailure(null);
-    try {
-      await api.deleteMcpToken(id);
-      if (created?.id === id) setCreated(null);
-      await refresh();
-    } catch (err) {
-      setFailure(message(err));
-    }
-  };
-
-  const onCopy = async () => {
-    if (!created) return;
-    try {
-      await navigator.clipboard.writeText(created.token);
-      setCopied(true);
-    } catch {
-      // no clipboard API (plain http, old browser): select the text and copy it the old way
-      const input = secret.current;
-      if (!input) return;
-      input.focus();
-      input.select();
-      setCopied(document.execCommand('copy'));
-    }
-  };
-
-  if (!tokens) return null;
 
   return (
-    <section className="surface-block mcp">
-      <h3>MCP</h3>
-      <p className="muted">Un jeton permet à un assistant de lire tes séances et ton programme.</p>
-      <p className="muted mcp-url">
-        Adresse du serveur : <span className="num">{`${location.origin}/mcp`}</span>
-      </p>
-
-      {created && (
-        <div className="mcp-secret" role="status">
-          <textarea ref={secret} className="textarea num mcp-token" rows={2} readOnly value={created.token} onFocus={(e) => e.target.select()} aria-label="Nouveau jeton" />
-          <button type="button" className="btn" onClick={() => void onCopy()}>
-            {copied ? 'Copié' : 'Copier'}
-          </button>
-          <p className="mcp-once">Ce jeton ne sera plus affiché.</p>
-        </div>
-      )}
-
-      {tokens.length > 0 && (
-        <ul className="mcp-tokens">
-          {tokens.map((t) => (
-            <li key={t.id}>
-              <span>
-                <b>{t.label}</b>
-                <br />
-                <span className="muted small num">
-                  Créé le {fmtStamp(t.createdAt)} · {t.lastUsedAt ? `utilisé le ${fmtStamp(t.lastUsedAt)}` : 'jamais utilisé'}
-                </span>
-              </span>
-              <Confirm label="Supprimer" confirmLabel="Oui, supprimer" className="btn btn-quiet btn-sm danger" onConfirm={() => void onDelete(t.id)} />
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <form className="garmin-form mcp-form" onSubmit={(e) => void onCreate(e)}>
-        <label>
-          <span>Nom du jeton</span>
-          <input className="field" type="text" maxLength={40} placeholder="Par exemple : assistant" value={label} onChange={(e) => setLabel(e.target.value)} />
-        </label>
-        {failure && <p className="garmin-problem">{failure}</p>}
-        <div className="garmin-actions">
-          <button type="submit" className="btn" disabled={busy || label.trim() === ''}>
-            {busy ? 'Création…' : 'Créer un jeton'}
-          </button>
-        </div>
-      </form>
-    </section>
+    <form method="post" action="/auth/logout" onSubmit={onLogout}>
+      <button type="submit" className="settings-row">
+        <RowText label={label} />
+      </button>
+    </form>
   );
 }

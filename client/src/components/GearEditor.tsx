@@ -9,7 +9,7 @@ const BARS: { key: 'barbell' | 'ezBar' | 'dumbbell'; label: string }[] = [
 ];
 
 /**
- * Settings, « Barres et disques »: the weight of each bar and the discs owned, declared once.
+ * Settings → « Barres et disques »: the weight of each bar and the discs owned, declared once.
  * With them the break before a new exercise tells which discs to put on each side.
  */
 export function GearEditor() {
@@ -45,8 +45,6 @@ export function GearEditor() {
 
   return (
     <form className="gear" onSubmit={(e) => void onSave(e)}>
-      <h4>Barres et disques</h4>
-      <p className="muted gear-intro">Le poids de tes barres à vide et tous tes disques. Pendant le repos, tu sauras lesquels mettre de chaque côté. Laisse vide ce que tu n’as pas.</p>
       <div className="gear-bars">
         {BARS.map((b) => (
           <label key={b.key} className="gear-bar">
@@ -58,7 +56,7 @@ export function GearEditor() {
           </label>
         ))}
       </div>
-      <p className="gear-sub">Disques</p>
+      <p className="gear-sub">Disques, tous ceux d’un même poids</p>
       {form.plates.length > 0 && (
         <ul className="gear-plates">
           {form.plates.map((p, i) => (
@@ -86,7 +84,6 @@ export function GearEditor() {
           + Ajouter un disque
         </button>
       )}
-      <p className="muted hint">Compte tous les disques d’un même poids. Il en faut deux pour une barre ou un haltère, quatre pour une paire d’haltères.</p>
       {problem && <p className="garmin-problem">{problem}</p>}
       <div className="garmin-actions">
         <button type="submit" className="btn" disabled={busy || !changed}>

@@ -51,15 +51,13 @@ function openLink(search: string): void {
   // `?review=1`: the automatic weekly review is ready
   else if (reviewFromLocation(search) && !run) go({ name: 'aiAnalysis' });
 }
-/** Back from Google's consent screen: the Settings screen, with what happened. Works with or without sign-in. */
+/** Back from Google's consent screen: the Google Health page of the settings, with what happened. Works with or without sign-in. */
 function openGoogleHealthReturn(search: string): void {
   const said = googleHealthReturn(search);
   if (!said) return;
   const { run, go, notify } = useStore.getState();
-  if (!run) go({ name: 'settings' });
+  if (!run) go({ name: 'settings', page: 'google-health' });
   notify(said.text, said.error);
-  // once the screen is drawn and its status loaded
-  window.setTimeout(() => document.getElementById('google-health')?.scrollIntoView({ block: 'start' }), 600);
 }
 function cleanAddress(): void {
   const params = new URLSearchParams(location.search);
@@ -201,7 +199,7 @@ export default function App() {
           {screen.name === 'aiAnalysis' && <AiAnalysis />}
           {screen.name === 'exercise' && <ExerciseEdit id={screen.id} />}
           {screen.name === 'exercises' && <Exercises />}
-          {screen.name === 'settings' && <Settings />}
+          {screen.name === 'settings' && <Settings page={screen.page} />}
         </div>
       </main>
       {toast && (

@@ -6,8 +6,8 @@ import type { GoogleHealthStatus } from '../types';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 
-/** Settings: the Google account the body weight is read from, the state of the import, and the way out. */
-export function GoogleHealthSection() {
+/** Settings → « Google Health »: the Google account the body weight is read from, the state of the import, and the way out. `onStatus`: for the menu. */
+export function GoogleHealthSection({ onStatus }: { onStatus?: (status: GoogleHealthStatus) => void }) {
   const { refreshBoot, notify } = useStore();
   const [status, setStatus] = useState<GoogleHealthStatus | null>(null);
   const [busy, setBusy] = useState<'sync' | 'leave' | null>(null);
@@ -20,6 +20,12 @@ export function GoogleHealthSection() {
       alive = false;
     };
   }, []);
+
+  const available = status?.available;
+  const connected = status?.connected;
+  useEffect(() => {
+    if (status) onStatus?.(status);
+  }, [available, connected]);
 
   const run = async (what: 'sync' | 'leave', call: () => Promise<GoogleHealthStatus>) => {
     setBusy(what);
@@ -44,14 +50,12 @@ export function GoogleHealthSection() {
   const problem = failure ?? status.lastError;
 
   return (
-    <section className="surface-block garmin" id="google-health">
-      <h3>Google Health</h3>
+    <section className="surface-block garmin">
       {!status.available ? (
         <p className="muted">L’import du poids depuis Google Health n’est pas installé sur ce serveur.</p>
       ) : status.connected ? (
         <>
-          <p>Ton poids arrive tout seul depuis Google Health.</p>
-          <p className="muted" role="status">
+          <p role="status">
             {googleHealthLine(status)}
           </p>
           {problem && <p className="garmin-problem">{problem}</p>}
@@ -63,11 +67,10 @@ export function GoogleHealthSection() {
               Déconnecter
             </button>
           </div>
-          <p className="muted garmin-note">Une pesée par jour, la dernière. Un poids que tu notes toi-même n’est jamais remplacé, et toi seul vois ton poids.</p>
+          <p className="muted garmin-note">Une pesée par jour, la dernière. Un poids que tu notes toi-même n’est jamais remplacé.</p>
         </>
       ) : (
         <>
-          <p className="muted">Connecte ton compte Google pour que ton poids arrive tout seul, sans le noter. Trainerr ne lit que tes pesées, et toi seul les vois.</p>
           {problem && <p className="garmin-problem">{problem}</p>}
           <div className="garmin-actions">
             <a className="btn" href="/api/google-health/connect">
