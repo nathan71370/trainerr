@@ -48,6 +48,9 @@ export function sessionFromLocation(search: string): number | null {
   return Number(v);
 }
 
+/** `?review=1` of the notification of an automatic weekly review. */
+export const reviewFromLocation = (search: string): boolean => new URLSearchParams(search).get('review') === '1';
+
 /** The service worker, or null when it is not there within a few seconds (dev server, blocked worker). */
 async function registration(): Promise<ServiceWorkerRegistration | null> {
   const sw = env().navigator?.serviceWorker;

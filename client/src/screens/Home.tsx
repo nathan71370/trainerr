@@ -4,6 +4,7 @@ import { WEEKDAYS_SHORT } from '../types';
 import { otherWorkouts } from '../home';
 import { LevelBadge, Top } from '../components/ui';
 import { Welcome } from './Welcome';
+import { ReviewCard } from '../components/ReviewCard';
 
 export function Home() {
   const boot = useStore((s) => s.boot)!;
@@ -26,6 +27,7 @@ export function Home() {
     <>
     <Top eyebrow title={fmtLongDate(today.date)} />
     <LevelBadge profile={boot.profile} className="narrow-only" />
+    <ReviewCard />
     <div className="home">
       <section>
         {workout ? (
