@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { bodyKgText, parseBodyKg } from '../bodyWeight';
+import { GOOGLE_HEALTH_SOURCE } from '../googleHealth';
 import { fmtDay } from '../stats';
 import { Confirm } from './ui';
 import type { BodyWeight } from '../types';
@@ -23,6 +24,8 @@ function fmtWhen(date: string, today: string): string {
  */
 export function BodyWeightBlock() {
   const latest = useStore((s) => s.boot!.bodyWeight);
+  /** the weight arrives by itself from Google Health */
+  const linked = useStore((s) => s.boot!.googleHealth?.connected === true);
   const { refreshBoot, notify } = useStore();
   const today = localDate();
   const [entries, setEntries] = useState<BodyWeight[] | null>(null);
@@ -95,7 +98,7 @@ export function BodyWeightBlock() {
               <b>{bodyKgText(latest.kg)}</b> kg <span className="muted">{fmtWhen(latest.date, today)}</span>
             </p>
           ) : (
-            <p className="muted">Pas encore noté. Toi seul le vois.</p>
+            <p className="muted">{linked ? 'Pas encore de pesée. Ton poids arrive tout seul depuis Google Health.' : 'Pas encore noté. Toi seul le vois.'}</p>
           )}
         </div>
         {!form && (
@@ -137,7 +140,7 @@ export function BodyWeightBlock() {
                 <li key={w.date}>
                   <span className="num">
                     <b>{bodyKgText(w.kg)} kg</b> <span className="muted">{fmtWhen(w.date, today)}</span>
-                    {w.source !== 'manual' && <span className="muted"> · import</span>}
+                    {w.source === GOOGLE_HEALTH_SOURCE ? <span className="bw-source">Google Health</span> : w.source !== 'manual' && <span className="bw-source">Import</span>}
                   </span>
                   <span className="bw-row-actions">
                     <button type="button" className="linkish" onClick={() => open(w.date, w.kg)}>
@@ -149,7 +152,11 @@ export function BodyWeightBlock() {
               ))}
             </ul>
           )}
-          {listOpen && <p className="muted hint">Toi seul vois ton poids. La courbe est dans les Stats.</p>}
+          {listOpen && (
+            <p className="muted hint">
+              {linked ? 'Ton poids arrive tout seul depuis Google Health ; un poids que tu notes toi-même passe devant. ' : ''}Toi seul vois ton poids. La courbe est dans les Stats.
+            </p>
+          )}
         </>
       )}
     </section>

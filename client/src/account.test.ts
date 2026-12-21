@@ -63,6 +63,7 @@ const boot: Bootstrap = {
   push: null,
   ai: null,
   aiReview: null,
+  googleHealth: null,
   exercises: [{ id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [] }],
   workouts: [workout],
   schedule: [null, null, null, null, null, null, null],

@@ -21,6 +21,12 @@ services:
       SECRET_KEY: ${SECRET_KEY:-}
       # Private hosts members may use as their AI service (host or host:port, comma-separated).
       AI_ALLOWED_HOSTS: ${AI_ALLOWED_HOSTS:-}
+      # Body weight read from Google Health: the OAuth client of your Google Cloud project (see the README).
+      # Needs SECRET_KEY and APP_URL; the redirect URI is <APP_URL>/api/google-health/callback. Unset = feature off.
+      GOOGLE_HEALTH_CLIENT_ID: ${GOOGLE_HEALTH_CLIENT_ID:-}
+      GOOGLE_HEALTH_CLIENT_SECRET: ${GOOGLE_HEALTH_CLIENT_SECRET:-}
+      # The origin Trainerr is served at, e.g. https://trainerr.example.com (required by compose.oidc.yaml and by Google Health).
+      APP_URL: ${APP_URL:-}
     volumes:
       # database (trainerr.db), uploaded photos (media/) and the Garmin token (garmin/)
       - trainerr-data:/data

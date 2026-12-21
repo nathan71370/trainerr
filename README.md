@@ -29,6 +29,7 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 - **Your own program**: workouts, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. A built-in catalogue of 150 exercises, read-only, sorted by muscle group and tagged with the equipment each one needs (more than twenty have an animated SVG figure); your own exercises can show a figure, an uploaded photo or gif, or a gif from a URL.
 - **Alone or with friends**: without any setup the app serves one person. Behind an OpenID Connect provider, everyone signs in and gets their own program, history, XP, Garmin link and MCP tokens, and a newcomer can start by copying a member's program.
 - **Notifications**: when a member finishes a session, the others get a push notification on the devices where they turned them on, and a like notifies the session's owner. Each member chooses whose sessions notify them and whether likes do. Needs sign-in (`AUTH_MODE=oidc`) and HTTPS; sessions saved more than 12 hours after they ended stay silent.
+- **Body weight**: note it yourself or let it arrive from Google Health; it stays private, draws a curve in the Stats and gives the real load on pull-ups and dips.
 - **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its sets, and the whole history can be sent in one click, without duplicates.
 - **MCP server**: a read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets an assistant read your program, sessions and weekly review.
 - **Installable**: a PWA with light and dark themes, made for a phone in the hand or a tablet across the room.
@@ -89,11 +90,12 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `MCP_TOKEN` | Bearer token of the MCP server for the first member; members can also create their own in Settings | unset |
 | `AUTH_MODE` | `none`, or `oidc` for sign-in (set by `compose.oidc.yaml`) | `none` |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the OpenID Connect provider and this app's client | required with `oidc` |
-| `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` |
+| `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` and for Google Health |
 | `VAPID_SUBJECT` | contact given to the push services with notifications, an `https:` URL or a `mailto:` address; the VAPID keys are created in the database on first start | `APP_URL` |
 | `PUSH_HOSTS` | extra push-service hosts allowed as notification endpoints, comma-separated suffixes (the push services of Chrome, Firefox, Safari and Edge are always allowed) | unset |
-| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings; without it the AI coach is off. Keep it: changing it makes stored keys unreadable | unset |
+| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings and their Google Health link; without it the AI coach and Google Health are off. Keep it: changing it makes stored keys unreadable | unset |
 | `AI_ALLOWED_HOSTS` | hosts on a private network that members may use as their AI service, comma-separated (`host` or `host:port`); public hosts need nothing | unset |
+| `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET` | OAuth client used to read the members' body weight from Google Health (see [Google Health](#google-health)); needs `SECRET_KEY` and `APP_URL` | unset |
 | `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |
 | `TRAINERR_TZ` | time zone used for the local start time of Garmin activities | `Europe/Paris` |
 | `TRAINERR_PORT` | port published by `compose.yaml` | `3000` |
@@ -141,6 +143,23 @@ The image ships the bridge and its Python environment. In development the bridge
 cd server/garmin && uv venv --python 3.13 .venv && uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
+## Google Health
+
+Members can connect their Google account in Settings so that their body weight arrives by itself, read through the [Google Health API](https://developers.google.com/health). Trainerr asks for one read-only scope and reads nothing but the weighings. The feature only exists when `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET`, `SECRET_KEY` and `APP_URL` are set.
+
+In the [Google Cloud console](https://console.cloud.google.com):
+
+1. Create a project and enable the **Google Health API**.
+2. Configure the OAuth consent screen: user type **External**, then publish it (**In production**). It can stay unverified and without a logo, Google then shows a warning screen on connection. Left in **Testing**, the link breaks after 7 days because refresh tokens expire.
+3. Add the scope `https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly`.
+4. Create an OAuth client of type **Web application** with the redirect URI `<APP_URL>/api/google-health/callback`, and give its id and secret to Trainerr.
+
+- **Import**: the last 365 days on connection, then about every 6 hours and on demand. One value per day, the latest weighing of that day in the member's time zone.
+- **Typed values win**: a weight a member notes or corrects by hand is never replaced by an import.
+- **Token**: only the refresh token is kept, sealed like the AI keys (`SECRET_KEY`, bound to the account). It is never returned or logged. Disconnecting revokes it at Google and forgets it; the imported weights stay.
+- **Private**: like the body weight itself, nothing of this is visible to other members.
+- **Access lost**: when Google no longer accepts the token (access removed in the Google account, consent screen left in Testing), the link is dropped and Settings says to connect again.
+
 ## Development
 
 Node 26 and npm workspaces. One container in production: a **Hono** server on `node:sqlite` serves the API under `/api`, the media under `/media` and the **Vite + React 19** build (Zustand, [Inkrr](https://github.com/nathan71370/inkrr) design system).
@@ -181,6 +200,10 @@ In development `window.__store.getState()` exposes the client state. Contributio
 | GET / DELETE | `/api/sessions/:id` | detail / deletion |
 | GET | `/api/stats?from=&to=&date=` | stats over a period (YYYY-MM-DD, both days included) compared with the period before; without `from`, everything since the first session; `date` is today on the device |
 | GET | `/api/stats/weekly?date=YYYY-MM-DD` | review of the week that contains the date (Monday to Sunday) and differences with the one before |
+| GET / PUT / DELETE | `/api/body-weights[/:date]` | your body weight, one value per day (`{ kg }`, 20 to 400); `from` and `to` bound the list |
+| GET / DELETE | `/api/google-health` | state of the Google Health link / disconnection (the imported weights stay) |
+| GET | `/api/google-health/connect`, `/api/google-health/callback` | to Google's consent screen, and back from it |
+| POST | `/api/google-health/sync` | imports the body weight now |
 | GET / DELETE | `/api/garmin` | state of the Garmin Connect upload / logout |
 | POST | `/api/garmin/login`, `/api/garmin/mfa` | Garmin login, then the two-factor code |
 | POST | `/api/garmin/sync` | sends the sessions that are not in Garmin yet |

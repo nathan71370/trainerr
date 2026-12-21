@@ -3066,6 +3066,16 @@ button.split-row[aria-pressed='true'] {
   padding: 8px 0;
   border-top: 1px solid var(--line);
 }
+.bw-source {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
 .bw-row-actions {
   display: flex;
   gap: 16px;

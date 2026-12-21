@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
+import { googleHealthReturn } from './googleHealth';
 import { useStore } from './store';
 import { Home } from './screens/Home';
 import { Run, Summary } from './screens/Run';
@@ -50,11 +51,20 @@ function openLink(search: string): void {
   // `?review=1`: the automatic weekly review is ready
   else if (reviewFromLocation(search) && !run) go({ name: 'aiAnalysis' });
 }
+/** Back from Google's consent screen: the Settings screen, with what happened. Works with or without sign-in. */
+function openGoogleHealthReturn(search: string): void {
+  const said = googleHealthReturn(search);
+  if (!said) return;
+  const { run, go, notify } = useStore.getState();
+  if (!run) go({ name: 'settings' });
+  notify(said.text, said.error);
+  // once the screen is drawn and its status loaded
+  window.setTimeout(() => document.getElementById('google-health')?.scrollIntoView({ block: 'start' }), 600);
+}
 function cleanAddress(): void {
   const params = new URLSearchParams(location.search);
-  if (!params.has('session') && !params.has('review')) return;
-  params.delete('session');
-  params.delete('review');
+  if (!['session', 'review', 'settings', 'gh'].some((k) => params.has(k))) return;
+  for (const k of ['session', 'review', 'settings', 'gh']) params.delete(k);
   const rest = params.toString();
   history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
 }
@@ -77,7 +87,11 @@ export default function App() {
   useEffect(() => {
     if (!boot || linked.current) return;
     linked.current = true;
-    if (boot.authMode !== 'oidc') return;
+    openGoogleHealthReturn(location.search);
+    if (boot.authMode !== 'oidc') {
+      cleanAddress();
+      return;
+    }
     openLink(location.search);
     cleanAddress();
     if (boot.push) void resyncPush(boot.push.publicKey);

@@ -183,6 +183,16 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       created_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, local_date)
     );
+    -- Google Health link of a member: the refresh token sealed like the AI keys (NULL = access lost, the reason is in last_error)
+    CREATE TABLE IF NOT EXISTS google_health (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      token_cipher BLOB,
+      connected_at INTEGER NOT NULL,
+      last_sync_at INTEGER,
+      last_try_at INTEGER,
+      last_sample_at INTEGER,
+      last_error TEXT
+    );
   `);
   migrate(db);
   // the built-in exercises come from the catalogue in code: slugs for the existing rows once, then the sync

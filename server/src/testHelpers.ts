@@ -7,6 +7,7 @@ import { createApp } from './app.ts';
 import type { AuthLayer } from './auth.ts';
 import { keyBoxFromSecret } from './ai/keyBox.ts';
 import type { AiOptions, AiProvider, Provider } from './ai/types.ts';
+import type { GoogleHealthConfig } from './googleHealth.ts';
 import type { PushMessage, PushSender, PushTarget } from './push.ts';
 
 export const TEST_NOW = Date.parse('2026-11-06T18:00:00Z');
@@ -54,11 +55,11 @@ export function testAi(providers?: Partial<Record<AiProvider, Provider>>): AiOpt
 }
 
 /** App without sign-in (AUTH_MODE=none): everything is the local member's. */
-export function setup({ push, ai, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; now?: () => number } = {}) {
+export function setup({ push, ai, googleHealth, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; googleHealth?: GoogleHealthConfig | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   let tick: (nowMs: number) => Promise<void> = async () => {};
-  const app = createApp({ db, mediaDir, now, push, ai, onReviewTick: (t) => { tick = t; } });
+  const app = createApp({ db, mediaDir, now, push, ai, googleHealth, onTick: (t) => { tick = t; } });
   const req = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
   const json = async (path: string, init: RequestInit = {}) => {
@@ -69,7 +70,7 @@ export function setup({ push, ai, now = () => TEST_NOW }: { push?: PushSender; a
 }
 
 /** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-export function setupMembers({ push, ai, accountHref, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; accountHref?: () => string | null; now?: () => number } = {}) {
+export function setupMembers({ push, ai, googleHealth, accountHref, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; googleHealth?: GoogleHealthConfig | null; accountHref?: () => string | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const auth: AuthLayer = {
@@ -82,7 +83,7 @@ export function setupMembers({ push, ai, accountHref, now = () => TEST_NOW }: { 
   };
   const { onNotify, settle } = notifications();
   let tick: (nowMs: number) => Promise<void> = async () => {};
-  const app = createApp({ db, mediaDir, now, auth, push, ai, onNotify, onReviewTick: (t) => { tick = t; } });
+  const app = createApp({ db, mediaDir, now, auth, push, ai, onNotify, googleHealth, onTick: (t) => { tick = t; } });
   /** a `json` function for that person; null = signed out */
   const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
     async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {
@@ -90,7 +91,7 @@ export function setupMembers({ push, ai, accountHref, now = () => TEST_NOW }: { 
       const res = await app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...who, ...(init.headers ?? {}) } });
       return { status: res.status, body: await bodyOf(res) };
     };
-  /** `tick`: the beat of the automatic weekly review, called by hand (no timer in tests) */
+  /** `tick`: the background beat (weekly reviews, Google Health imports), called by hand (no timer in tests) */
   return { db, app, as, settle, tick: (nowMs: number) => tick(nowMs), mediaDir, cleanup: () => rmSync(mediaDir, { recursive: true, force: true }) };
 }
 

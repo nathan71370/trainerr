@@ -1,6 +1,6 @@
 import { currentPage, loginHref, SignedOutError } from './account';
 import type { AiSettings, AiSettingsBody, ApplyBody, Report, ProgrammeBody, ProgrammeProposal, ReviewSettings, ReviewState } from './ai';
-import type { BodyWeight, Bootstrap, EquipmentProfile, Gear, NotificationPrefs, Exercise, FeedPage, GarminStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import type { BodyWeight, Bootstrap, EquipmentProfile, Gear, NotificationPrefs, Exercise, FeedPage, GarminStatus, GoogleHealthStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   /** `code`: the machine code of an AI error (`no_key`, `limit`…); the message is the sentence to show */
@@ -129,4 +129,7 @@ export const api = {
   garminMfa: (code: string) => call<GarminStatus>('/api/garmin/mfa', { method: 'POST', body: json({ code }) }),
   garminSync: () => call<GarminStatus>('/api/garmin/sync', { method: 'POST' }),
   garminLogout: () => call<GarminStatus>('/api/garmin', { method: 'DELETE' }),
+  googleHealth: () => call<GoogleHealthStatus>('/api/google-health'),
+  googleHealthSync: () => call<GoogleHealthStatus>('/api/google-health/sync', { method: 'POST' }),
+  googleHealthLeave: () => call<GoogleHealthStatus>('/api/google-health', { method: 'DELETE' }),
 };

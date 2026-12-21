@@ -223,6 +223,8 @@ export interface Bootstrap {
   ai: { configured: boolean } | null;
   /** the stored AI analysis in three facts (null: none, or no AI coach); `auto` = the weekly review that came by itself */
   aiReview: { createdAt: number; pending: number; trigger: 'manual' | 'auto' } | null;
+  /** body weight read from Google Health: null when the server is not set up for it */
+  googleHealth: { connected: boolean } | null;
   exercises: Exercise[];
   workouts: Workout[];
   /** Monday = index 0; workout id or null (rest) */
@@ -363,6 +365,18 @@ export interface GarminStatus {
   running: boolean;
   progress: { done: number; total: number } | null;
   error: string | null;
+}
+
+/** Body weight imported from Google Health (GET /api/google-health). */
+export interface GoogleHealthStatus {
+  /** the server is set up for it */
+  available: boolean;
+  connected: boolean;
+  /** last import that worked (ms) */
+  lastSyncAt: number | null;
+  lastError: string | null;
+  /** body weights that came from Google Health */
+  imported: number;
 }
 
 export const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];

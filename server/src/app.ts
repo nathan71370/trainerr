@@ -7,6 +7,7 @@ import { extname, join } from 'node:path';
 import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
 import { parseProfile, readProfile } from './equipment.ts';
 import { isImplement, parseGear, readGear } from './gear.ts';
+import { createGoogleHealth, googleHealthRoutes, type GoogleHealthConfig } from './googleHealth.ts';
 import { cleanBodyKg, deleteBodyWeight, latestBodyWeights, listBodyWeights, MANUAL, recordBodyWeight } from './bodyWeight.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
@@ -50,8 +51,13 @@ export interface AppOptions {
   ai?: AiOptions | null;
   /** tests: receives each notification job started after a response, to wait for it */
   onNotify?: (job: Promise<unknown>) => void;
-  /** receives, once, the beat of the automatic weekly review (AI coach on): the caller decides when it runs (a timer in `index.ts`, by hand in tests) */
-  onReviewTick?: (tick: (nowMs: number) => Promise<void>) => void;
+  /** body weight read from Google Health; absent or null = the server is not set up for it */
+  googleHealth?: GoogleHealthConfig | null;
+  /**
+   * receives, once, the background beat (the automatic weekly reviews, the Google Health imports) when there is anything
+   * to run: the caller decides when it beats (a timer in `index.ts`, by hand in tests)
+   */
+  onTick?: (tick: (nowMs: number) => Promise<void>) => void;
 }
 
 const MAX_MEDIA_BYTES = 8 * 1024 * 1024;
@@ -120,7 +126,7 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, onNotify, onReviewTick }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, googleHealth = null, onNotify, onTick }: AppOptions): Hono {
   const app = new Hono();
   const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
   const garmin: GarminFor =
@@ -278,6 +284,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       ai: ai ? { configured: !!db.prepare('SELECT 1 FROM ai_settings WHERE user_id = ?').get(uid) } : null,
       // the stored analysis in three facts, for the card of an automatic weekly review on the home screen
       aiReview: ai ? reportCard(db, uid) : null,
+      // body weight from Google Health: null when the server is not set up for it
+      googleHealth: googleHealth ? { connected: !!db.prepare('SELECT 1 FROM google_health WHERE user_id = ? AND token_cipher IS NOT NULL').get(uid) } : null,
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
       workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
@@ -711,8 +719,15 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     aiReviewRoutes(app, { db, me });
     // the weekly review that comes by itself: same `ask` (the member's key, the hourly limit)
     reviewer = createReviewer({ db, ask, now, push: pusher });
-    onReviewTick?.(reviewer.tick);
   }
+
+  // ---- Google Health: the member's body weight, imported by itself ----
+  const health = googleHealth ? createGoogleHealth({ db, config: googleHealth, now }) : null;
+  googleHealthRoutes(app, { service: health, me });
+
+  // ---- the background beat: each job looks at what is due and never rejects; they do not wait for each other ----
+  const beats = [reviewer?.tick, health?.tick].filter((b) => b !== undefined);
+  if (beats.length) onTick?.(async (nowMs) => { await Promise.all(beats.map((beat) => beat(nowMs))); });
 
   // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----
   // 5 test notifications a minute per member

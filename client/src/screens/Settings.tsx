@@ -5,6 +5,7 @@ import { useStore } from '../store';
 import { fmtShortDate } from '../format';
 import { WEEKDAYS, type McpToken } from '../types';
 import { GarminSection } from './GarminSection';
+import { GoogleHealthSection } from './GoogleHealthSection';
 import { Confirm, Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { GearEditor } from '../components/GearEditor';
@@ -74,6 +75,8 @@ export function Settings() {
         <AiSection />
 
         <GarminSection />
+
+        <GoogleHealthSection />
 
         <McpSection />
       </div>
