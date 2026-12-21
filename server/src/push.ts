@@ -14,10 +14,10 @@ export interface PushSender {
   extraHosts?: readonly string[];
   send(to: PushTarget, msg: PushMessage): Promise<'ok' | 'gone' | 'failed'>;
 }
-/** `sessions`: 'all', or the ids of the members whose finished sessions notify me */
-export interface NotificationPrefs { sessions: 'all' | number[]; likes: boolean }
+/** `sessions`: 'all', or the ids of the members whose finished sessions notify me; `review`: my automatic weekly review is ready */
+export interface NotificationPrefs { sessions: 'all' | number[]; likes: boolean; review: boolean }
 
-export const DEFAULT_PREFS: NotificationPrefs = { sessions: 'all', likes: true };
+export const DEFAULT_PREFS: NotificationPrefs = { sessions: 'all', likes: true, review: true };
 const PREFS_KEY = 'notifications';
 const MAX_SUBSCRIPTIONS = 10;
 const MAX_ENDPOINT = 2000;
@@ -34,11 +34,12 @@ const isId = (v: unknown): v is number => typeof v === 'number' && Number.isInte
 /** A full preferences object, or undefined when invalid; member ids are deduplicated. */
 export function parsePrefs(v: unknown): NotificationPrefs | undefined {
   if (v === null || typeof v !== 'object' || Array.isArray(v)) return undefined;
-  const { sessions, likes } = v as Record<string, unknown>;
-  if (typeof likes !== 'boolean') return undefined;
-  if (sessions === 'all') return { sessions, likes };
+  const { sessions, likes, review = DEFAULT_PREFS.review } = v as Record<string, unknown>;
+  // `review` came later: preferences saved (or sent by a page loaded) before it keep its default
+  if (typeof likes !== 'boolean' || typeof review !== 'boolean') return undefined;
+  if (sessions === 'all') return { sessions, likes, review };
   if (!Array.isArray(sessions) || sessions.length > 1000 || !sessions.every(isId)) return undefined;
-  return { sessions: [...new Set(sessions)], likes };
+  return { sessions: [...new Set(sessions)], likes, review };
 }
 
 export function readPrefs(db: DatabaseSync, userId: number): NotificationPrefs {
@@ -222,4 +223,16 @@ export function notifySessionLiked(db: DatabaseSync, push: PushSender, sessionId
 export function notifyTest(db: DatabaseSync, push: PushSender, userId: number, now: number): Promise<number> {
   return safely('test notification', () =>
     deliver(db, push, subscriptionsOf(db, [userId]), { title: TITLE, body: 'Les notifications marchent.', url: '/', tag: 'test' }, now), 0);
+}
+
+/**
+ * The member's automatic weekly review is stored: their own devices are told, unless they turned it off.
+ * `pending`: how many changes it proposes. Never rejects.
+ */
+export function notifyReviewReady(db: DatabaseSync, push: PushSender, userId: number, pending: number, now: number): Promise<void> {
+  return safely('review notification', async () => {
+    if (!readPrefs(db, userId).review) return;
+    const body = pending === 0 ? 'Rien à changer cette semaine' : `${pending} ${pending === 1 ? 'changement proposé' : 'changements proposés'} pour ton programme`;
+    await deliver(db, push, subscriptionsOf(db, [userId]), { title: 'Ton bilan de la semaine est prêt', body, url: '/?review=1', tag: 'review' }, now);
+  }, undefined);
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { detachPush, disablePush, enablePush, isPushOn, keyToBytes, pushSupport, resyncPush, sessionFromLocation } from './push';
+import { detachPush, disablePush, enablePush, isPushOn, keyToBytes, pushSupport, resyncPush, reviewFromLocation, sessionFromLocation } from './push';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -45,6 +45,14 @@ describe('sessionFromLocation', () => {
   test('no query, no session', () => {
     expect(sessionFromLocation('')).toBeNull();
     expect(sessionFromLocation('?other=3')).toBeNull();
+  });
+});
+
+describe('reviewFromLocation', () => {
+  test('the link of the weekly review notification, and nothing else', () => {
+    expect(reviewFromLocation('?review=1')).toBe(true);
+    expect(reviewFromLocation('?a=2&review=1')).toBe(true);
+    for (const s of ['', '?review=', '?review=0', '?review=yes', '?session=1']) expect(reviewFromLocation(s), s).toBe(false);
   });
 });
 

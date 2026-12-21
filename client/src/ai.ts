@@ -193,8 +193,9 @@ export interface Finding {
 /** What the server returns for each suggestion: `label` and `reason` are the sentences to show, the rest is for the server. */
 export interface Suggestion {
   id: number;
-  kind: 'weight' | 'sets' | 'range' | 'swap' | 'add' | 'remove';
-  workoutId: number;
+  kind: 'weight' | 'sets' | 'range' | 'swap' | 'add' | 'remove' | 'schedule';
+  /** the workout changed; for `schedule`, the workout put on the day (null = rest) */
+  workoutId: number | null;
   reason: string;
   label: string;
   status: 'pending' | 'applied' | 'ignored';
@@ -202,6 +203,9 @@ export interface Suggestion {
 }
 export interface Report {
   createdAt: number;
+  /** `auto`: the weekly review that came by itself; `week`: the Monday of the week it looked at */
+  trigger: 'manual' | 'auto';
+  week: string | null;
   summary: string;
   findings: Finding[];
   suggestions: Suggestion[];
@@ -233,3 +237,73 @@ export const orderedSuggestions = (list: Suggestion[]): Suggestion[] =>
 
 /** Error codes that mean the key has to be pasted again in the settings. */
 export const KEY_CODES = ['no_key', 'unreadable_key', 'bad_key'];
+
+// ---------- the weekly review that comes by itself ----------
+
+/** « Bilan automatique de la semaine du 14 décembre » for a review that came by itself, « Analyse du … » otherwise. */
+export function reportTitle(r: Pick<Report, 'createdAt' | 'trigger' | 'week'>, now: Date = new Date()): string {
+  const m = r.trigger === 'auto' && r.week ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(r.week) : null;
+  if (!m) return analysisDate(r.createdAt, now);
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  return `Bilan automatique de la semaine du ${day === 1 ? '1er' : day} ${MONTH_NAMES[month - 1]}${year === now.getFullYear() ? '' : ` ${year}`}`;
+}
+
+export const pendingOf = (r: Pick<Report, 'suggestions'>): Suggestion[] => r.suggestions.filter((s) => s.status === 'pending');
+
+/** « 3 changements proposés » */
+export const changesLabel = (n: number): string => `${n} ${n === 1 ? 'changement proposé' : 'changements proposés'}`;
+
+/** What to say after « Tout appliquer » or « Tout ignorer »: `count` suggestions were pending, `outdated` of them no longer fit. */
+export function allDoneText(action: 'apply' | 'ignore', count: number, outdated: number): { text: string; error: boolean } {
+  const s = (n: number) => (n === 1 ? '' : 's');
+  if (action === 'ignore') return { text: `${count} suggestion${s(count)} ignorée${s(count)}.`, error: false };
+  const done = count - outdated;
+  const left = outdated === 0 ? '' : ` ${outdated} ne ${outdated === 1 ? 'correspond' : 'correspondent'} plus à ton programme : ignore-${outdated === 1 ? 'la' : 'les'} ou relance une analyse.`;
+  if (done === 0) return { text: `Rien n’a été appliqué.${left}`, error: true };
+  return { text: `${done} suggestion${s(done)} appliquée${s(done)}.${left}`, error: outdated > 0 };
+}
+
+export type ReviewMode = 'off' | 'after_last' | 'fixed';
+/** `weekday`: Monday = 0; `timeZone`: the IANA zone of the device that saved the setting. */
+export interface ReviewSettings {
+  mode: ReviewMode;
+  weekday: number;
+  hour: number;
+  timeZone: string;
+  notes: string;
+}
+/** `GET|PUT /api/ai/review`; `lastError`: why the last automatic review was not made (`message` is the sentence to show). */
+export interface ReviewState {
+  settings: ReviewSettings;
+  lastError: { code: string; message: string; at: number; week: string } | null;
+}
+
+export const REVIEW_MODES: { id: ReviewMode; label: string; hint: string }[] = [
+  { id: 'off', label: 'Jamais', hint: 'Tu lances l’analyse toi-même, depuis les Stats.' },
+  { id: 'after_last', label: 'Après la dernière séance', hint: 'Dès que tu termines la dernière séance prévue de ta semaine. Si tu la sautes, le bilan arrive dimanche à 18 h.' },
+  { id: 'fixed', label: 'Un jour fixe', hint: 'Du lundi au mercredi, le bilan porte sur la semaine qui vient de finir.' },
+];
+export const REVIEW_HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${h} h` }));
+export const REVIEW_NOTES_MAX = 500;
+
+/** The zone of this device, as the server wants it (the fixed hour is the member's, not the server's). */
+export const deviceTimeZone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+};
+
+/** Body of `PUT /api/ai/review`: the form as typed, with the zone of the device that saves it. */
+export const reviewBody = (form: ReviewSettings, timeZone: string): ReviewSettings => ({ ...form, notes: form.notes.trim(), timeZone });
+
+/** The form differs from what is saved (the zone alone is not a change the member made). */
+export const reviewChanged = (form: ReviewSettings, saved: ReviewSettings): boolean =>
+  form.mode !== saved.mode || form.notes.trim() !== saved.notes || (form.mode === 'fixed' && (form.weekday !== saved.weekday || form.hour !== saved.hour));
+
+/** « Le bilan du 20 décembre n’a pas pu être fait : … » */
+export function reviewErrorLine(e: { at: number; message: string }): string {
+  const d = new Date(e.at);
+  return `Le bilan du ${d.getDate() === 1 ? '1er' : d.getDate()} ${MONTH_NAMES[d.getMonth()]} n’a pas pu être fait : ${e.message}`;
+}

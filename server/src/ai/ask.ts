@@ -25,7 +25,10 @@ export class AiLimit extends Error {
   }
 }
 
-const MESSAGES: Record<AiError | 'limit', string> = {
+/** Every reason a request can fail for: the service's, or the hourly limit. */
+export type AiCode = AiError | 'limit';
+
+const MESSAGES: Record<AiCode, string> = {
   no_key: 'Ajoute la clé de ton service d’IA dans Réglages → IA pour utiliser le coach.',
   unreadable_key: 'Ta clé enregistrée ne peut plus être lue (le secret du serveur a changé) : colle-la à nouveau dans Réglages → IA.',
   bad_key: 'Ton service d’IA refuse cette clé : vérifie-la, ou colles-en une nouvelle dans Réglages → IA.',
@@ -37,13 +40,17 @@ const MESSAGES: Record<AiError | 'limit', string> = {
   invalid_answer: 'Le modèle a répondu dans un format inattendu : réessaie, ou choisis un autre modèle.',
   limit: 'Tu as atteint la limite de 30 demandes par heure : réessaie plus tard.',
 };
-const STATUS: Record<AiError | 'limit', 409 | 429 | 502> = {
+/** The French sentence of a failure code (a code this version does not know reads as a service that did not answer). */
+export const aiMessage = (code: string): string => (Object.prototype.hasOwnProperty.call(MESSAGES, code) ? MESSAGES[code as AiCode] : MESSAGES.unreachable);
+/** The code of an `AiFailure` or `AiLimit`, null for anything else. */
+export const aiCode = (err: unknown): AiCode | null => (err instanceof AiLimit ? 'limit' : err instanceof AiFailure ? err.code : null);
+const STATUS: Record<AiCode, 409 | 429 | 502> = {
   no_key: 409, unreadable_key: 409, bad_key: 502, bad_model: 502, quota: 502, refused: 502, unreachable: 502, blocked: 502, invalid_answer: 502, limit: 429,
 };
 
 /** The JSON answer for an `AiFailure` or `AiLimit`; anything else is thrown again. */
 export function aiError(c: Context, err: unknown): Response {
-  const code = err instanceof AiLimit ? 'limit' : err instanceof AiFailure ? err.code : null;
+  const code = aiCode(err);
   if (!code) throw err;
   return c.json({ error: code, message: MESSAGES[code] }, STATUS[code]);
 }

@@ -135,6 +135,7 @@ export function NotificationSettings({ publicKey }: { publicKey: string }) {
       </div>
 
       <Toggle label="Quelqu’un aime ma séance" value={prefs.likes} onChange={(likes) => save({ ...prefs, likes })} />
+      {boot.ai !== null && <Toggle label="Mon bilan de la semaine est prêt" value={prefs.review} onChange={(review) => save({ ...prefs, review })} />}
 
       <p className="muted hint">Ces choix valent pour tous tes appareils.</p>
     </section>

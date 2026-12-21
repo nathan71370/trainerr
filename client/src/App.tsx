@@ -13,7 +13,7 @@ import { Settings } from './screens/Settings';
 import { Feed } from './screens/Feed';
 import { MemberPage } from './screens/Member';
 import { LevelBadge } from './components/ui';
-import { resyncPush, sessionFromLocation } from './push';
+import { resyncPush, reviewFromLocation, sessionFromLocation } from './push';
 
 const TABS = [
   { key: 'home', label: 'Aujourd’hui' },
@@ -47,11 +47,14 @@ function openLink(search: string): void {
   if (!boot || boot.authMode !== 'oidc') return;
   const id = sessionFromLocation(search);
   if (id !== null && !run) go({ name: 'feed', session: id });
+  // `?review=1`: the automatic weekly review is ready
+  else if (reviewFromLocation(search) && !run) go({ name: 'aiAnalysis' });
 }
 function cleanAddress(): void {
   const params = new URLSearchParams(location.search);
-  if (!params.has('session')) return;
+  if (!params.has('session') && !params.has('review')) return;
   params.delete('session');
+  params.delete('review');
   const rest = params.toString();
   history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
 }

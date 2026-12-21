@@ -203,6 +203,8 @@ export interface McpToken {
 export interface NotificationPrefs {
   sessions: 'all' | number[];
   likes: boolean;
+  /** my automatic weekly review is ready */
+  review: boolean;
 }
 
 export interface Bootstrap {
@@ -219,6 +221,8 @@ export interface Bootstrap {
   push: { publicKey: string } | null;
   /** AI coach: null when the server has it switched off (no SECRET_KEY) */
   ai: { configured: boolean } | null;
+  /** the stored AI analysis in three facts (null: none, or no AI coach); `auto` = the weekly review that came by itself */
+  aiReview: { createdAt: number; pending: number; trigger: 'manual' | 'auto' } | null;
   exercises: Exercise[];
   workouts: Workout[];
   /** Monday = index 0; workout id or null (rest) */
