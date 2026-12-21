@@ -1,6 +1,13 @@
 /** Stats over any period: totals, comparison with the period before, time buckets, splits and per-exercise progression. Read only. */
 import type { DatabaseSync } from 'node:sqlite';
 import { addDays, bestOf, delta, isValidDate, keyOf, round, weekBounds, type BestSet, type Delta, type ExerciseKind } from './weekly.ts';
+import { bodyWeightAt, listBodyWeights } from './bodyWeight.ts';
+
+/**
+ * Catalogue exercises where (nearly) the whole body is lifted: their real load is the body weight plus the added load.
+ * Kept short on purpose: push-ups, rows or calf raises move only a part of the body.
+ */
+export const BODY_LIFTED_SLUGS: ReadonlySet<string> = new Set(['pullup', 'chinup', 'negative-pullup', 'dip']);
 
 export type Granularity = 'week' | 'month';
 
@@ -45,6 +52,8 @@ export interface StatsPoint {
   volumeKg: number;
   /** best set of that session (weight first, then reps, then seconds) */
   best: BestSet | null;
+  /** own stats, exercise with `bodyLoad` only: the member's body weight (kg) at the date of that session */
+  bodyKg?: number;
 }
 
 export interface StatsExercise {
@@ -61,6 +70,8 @@ export interface StatsExercise {
   /** best set of the previous period; null when not done then (or no previous period) */
   previousBest: BestSet | null;
   points: StatsPoint[];
+  /** own stats only: the body is lifted on this exercise and the member has noted a body weight, so each point has its `bodyKg` */
+  bodyLoad?: true;
 }
 
 export interface StatsRegularity {
@@ -165,8 +176,10 @@ const TOTAL_KEYS: (keyof StatsTotals)[] = ['sessions', 'sets', 'reps', 'seconds'
  * Stats of the period [from, to] (local dates, both included). Without `from` the period starts at the first
  * recorded session ("everything") and there is no previous period. `date` is today on the user's device:
  * the server runs in UTC and only uses it for the current streak.
+ * `own`: the member reads their own stats, so the private body weight may be used (real load of the exercises
+ * where the body is lifted). Never set it for another member's page. Totals, volume and bests are the same either way.
  */
-export function statsSummary(db: DatabaseSync, userId: number, opts: { from?: string | null; to: string; date?: string }): StatsSummary {
+export function statsSummary(db: DatabaseSync, userId: number, opts: { from?: string | null; to: string; date?: string; own?: boolean }): StatsSummary {
   const { to } = opts;
   const date = opts.date ?? to;
   if (!isValidDate(to) || !isValidDate(date)) throw new RangeError('invalid date (YYYY-MM-DD expected)');
@@ -260,7 +273,10 @@ export function statsSummary(db: DatabaseSync, userId: number, opts: { from?: st
   const workouts = [...byWorkout.values()].sort((a, b) => a.order - b.order || a.name.localeCompare(b.name)).map(({ order: _order, ...w }) => w);
 
   // ---- per exercise ----
-  const names = new Map((db.prepare('SELECT id, name FROM exercises').all() as { id: number; name: string }[]).map((e) => [e.id, e.name]));
+  const exerciseRows = db.prepare('SELECT id, name, slug, mode, weighted FROM exercises').all() as { id: number; name: string; slug: string | null; mode: string; weighted: number }[];
+  const names = new Map(exerciseRows.map((e) => [e.id, e.name]));
+  const bodyWeights = opts.own ? listBodyWeights(db, userId) : [];
+  const bodyLifted = new Set(bodyWeights.length === 0 ? [] : exerciseRows.filter((e) => e.slug !== null && BODY_LIFTED_SLUGS.has(e.slug) && e.mode === 'reps' && e.weighted === 0).map((e) => e.id));
   const prevByExercise = new Map<string, SetRow[]>();
   for (const s of prevSets) {
     const list = prevByExercise.get(keyOf(s));
@@ -295,7 +311,12 @@ export function statsSummary(db: DatabaseSync, userId: number, opts: { from?: st
     // the sets come ordered by date, so do the sessions
     for (const [sessionId, list] of bySession) points.push({ date: list[0].local_date, sessionId, ...sum(list) });
     const kind: ExerciseKind = g.sets.some((s) => (s.weight ?? 0) > 0) ? 'charge' : g.sets.some((s) => s.reps !== null) ? 'reps' : 'temps';
-    return { exerciseId: g.exerciseId, name: g.name, kind, sessions: points.length, ...sum(g.sets), previousBest: bestOf(prevByExercise.get(k) ?? []), points };
+    const exercise: StatsExercise = { exerciseId: g.exerciseId, name: g.name, kind, sessions: points.length, ...sum(g.sets), previousBest: bestOf(prevByExercise.get(k) ?? []), points };
+    if (g.exerciseId !== null && bodyLifted.has(g.exerciseId)) {
+      exercise.bodyLoad = true;
+      for (const p of points) p.bodyKg = bodyWeightAt(bodyWeights, p.date) ?? undefined;
+    }
+    return exercise;
   });
   // most worked first; the sort is stable, so ties stay in the order the exercises were done
   exercises.sort((a, b) => b.sets - a.sets);

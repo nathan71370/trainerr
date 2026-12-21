@@ -39,6 +39,12 @@ export interface WorkoutItemRow {
   target_min: number | null;
   target_max: number | null;
   weight: number | null;
+  /** rest after each set of this exercise; NULL = the member's general rest */
+  rest_seconds: number | null;
+  /** a free instruction for this exercise in this workout */
+  note: string;
+  /** what the exercise is loaded on (see gear.ts); NULL = from the exercise's equipment tags */
+  implement: string | null;
 }
 
 export interface WorkoutRow {
@@ -103,7 +109,10 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       sets INTEGER NOT NULL,
       target_min INTEGER,
       target_max INTEGER,
-      weight REAL
+      weight REAL,
+      rest_seconds INTEGER,
+      note TEXT NOT NULL DEFAULT '',
+      implement TEXT
     );
     CREATE INDEX IF NOT EXISTS workout_items_by_workout ON workout_items (workout_id, position);
     CREATE TABLE IF NOT EXISTS schedule (
@@ -166,6 +175,14 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       weight REAL
     );
     CREATE INDEX IF NOT EXISTS session_sets_by_exercise ON session_sets (exercise_id, session_id);
+    CREATE TABLE IF NOT EXISTS body_weights (
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      local_date TEXT NOT NULL,
+      kg REAL NOT NULL,
+      source TEXT NOT NULL DEFAULT 'manual',
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, local_date)
+    );
   `);
   migrate(db);
   // the built-in exercises come from the catalogue in code: slugs for the existing rows once, then the sync
@@ -264,6 +281,11 @@ function migrateSchema(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS push_subscriptions_by_user ON push_subscriptions (user_id, created_at);
   `);
+  // Per exercise of a workout: its own rest time, a free note, and what it is loaded on (bar, dumbbells…).
+  const itemCols = (db.prepare('PRAGMA table_info(workout_items)').all() as { name: string }[]).map((c) => c.name);
+  if (!itemCols.includes('rest_seconds')) db.exec('ALTER TABLE workout_items ADD COLUMN rest_seconds INTEGER');
+  if (!itemCols.includes('note')) db.exec("ALTER TABLE workout_items ADD COLUMN note TEXT NOT NULL DEFAULT ''");
+  if (!itemCols.includes('implement')) db.exec('ALTER TABLE workout_items ADD COLUMN implement TEXT');
   // The rest time and the Garmin link are personal.
   db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key IN ('restSeconds', 'garmin:name')").run(LOCAL_USER_ID);
   db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");

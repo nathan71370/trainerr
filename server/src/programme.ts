@@ -1,11 +1,25 @@
 /** What the editor routes, the "copy a programme" route and the AI routes share: the item check, inserting workouts, the schedule. */
 import type { DatabaseSync } from 'node:sqlite';
+import { isImplement, type Implement } from './gear.ts';
 
 type Json = Record<string, unknown>;
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-export type ItemInput = { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; weight: number | null };
+export type ItemInput = {
+  exerciseId: number;
+  sets: number;
+  targetMin: number | null;
+  targetMax: number | null;
+  weight: number | null;
+  /** null = the member's general rest */
+  restSeconds: number | null;
+  note: string;
+  /** null = automatic, from the exercise's equipment tags */
+  implement: Implement | null;
+};
+
+export const MAX_NOTE_LENGTH = 200;
 
 /** The items of a workout as the editor sends them: a message in French when something is wrong. */
 export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemInput[] | string {
@@ -22,15 +36,20 @@ export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemIn
     if (tMin !== null && tMax !== null && tMin > tMax) return 'objectif min > max';
     const weight = it.weight == null ? null : isNum(it.weight) && it.weight >= 0 ? it.weight : NaN;
     if (Number.isNaN(weight)) return 'charge invalide';
-    out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight });
+    if (it.restSeconds != null && (!isInt(it.restSeconds) || it.restSeconds < 10 || it.restSeconds > 600)) return 'repos entre 10 et 600 s';
+    if (it.note != null && typeof it.note !== 'string') return 'consigne invalide';
+    const note = (it.note ?? '').trim();
+    if (note.length > MAX_NOTE_LENGTH) return `consigne trop longue (${MAX_NOTE_LENGTH} caractères au plus)`;
+    if (it.implement != null && !isImplement(it.implement)) return 'matériel de l’exercice inconnu';
+    out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight, restSeconds: it.restSeconds ?? null, note, implement: it.implement ?? null });
   }
   return out;
 }
 
 export function replaceItems(db: DatabaseSync, workoutId: number, items: ItemInput[]): void {
   db.prepare('DELETE FROM workout_items WHERE workout_id = ?').run(workoutId);
-  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight));
+  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight, it.restSeconds, it.note, it.implement));
 }
 
 export const nextWorkoutPosition = (db: DatabaseSync, userId: number): number =>
@@ -65,15 +84,20 @@ export function insertWorkout(db: DatabaseSync, w: WorkoutRow): number {
   return id;
 }
 
-export type NewWorkout = { name: string; subtitle: string; warmup: string; items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null }[] };
+export type NewWorkout = {
+  name: string;
+  subtitle: string;
+  warmup: string;
+  items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; restSeconds?: number | null; note?: string; implement?: Implement | null }[];
+};
 
-/** Appends workouts after the member's existing ones (weights NULL); returns their ids in order. Call inside a transaction. */
+/** Appends workouts after the member's existing ones (weights NULL; rest, note and implement kept when given); returns their ids in order. Call inside a transaction. */
 export function appendWorkouts(db: DatabaseSync, userId: number, createdAt: number, workouts: NewWorkout[]): number[] {
   let pos = nextWorkoutPosition(db, userId);
-  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (?, ?, ?, ?, ?, ?, NULL)');
+  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)');
   return workouts.map((w) => {
     const id = insertWorkout(db, { name: w.name, subtitle: w.subtitle, warmup: w.warmup, position: pos++, createdAt, userId });
-    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax));
+    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.restSeconds ?? null, it.note ?? '', it.implement ?? null));
     return id;
   });
 }

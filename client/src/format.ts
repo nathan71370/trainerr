@@ -19,6 +19,11 @@ export function fmtWeight(w: number | null): string {
   return `${Number.isInteger(w) ? w : w.toFixed(1).replace('.', ',')} kg`;
 }
 
+/** A rest time: « 45 s », « 1:30 ». */
+export function fmtRest(seconds: number): string {
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 export function fmtClock(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds));
   const m = Math.floor(s / 60);

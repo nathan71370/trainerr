@@ -88,7 +88,8 @@ test('a database from before the catalogue keeps ids, history and items', () => 
   SEED_EXERCISES.forEach((e, i) => {
     assert.deepEqual(one(db, 'SELECT id, name, slug, builtin, user_id FROM exercises WHERE id = ?', seedId(i)), { id: seedId(i), name: e.name, slug: e.anim, builtin: 1, user_id: null });
   });
-  assert.deepEqual(all(db, 'SELECT * FROM workout_items ORDER BY id'), itemsBefore);
+  // the columns added since (rest, note, implement) come with their defaults
+  assert.deepEqual(all(db, 'SELECT * FROM workout_items ORDER BY id'), itemsBefore.map((r) => ({ ...r, rest_seconds: null, note: '', implement: null })));
   assert.deepEqual(all(db, 'SELECT * FROM session_sets ORDER BY id'), setsBefore);
   assert.equal(one(db, 'SELECT COUNT(*) AS n FROM (SELECT name FROM exercises WHERE builtin = 1 GROUP BY name HAVING COUNT(*) > 1)').n, 0);
   // the catalogue fields are filled in

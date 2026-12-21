@@ -3,7 +3,8 @@
  * state (current step, phase, end of the rest, log of the sets done).
  * Everything is pure: the state is serialisable and survives a reload.
  */
-import type { Exercise, Mode, PerformedSet, Workout } from './types';
+import type { Exercise, Implement, Mode, PerformedSet, Workout } from './types';
+import { autoImplement, implementOf } from './plates';
 
 export interface Step {
   itemIndex: number;
@@ -14,6 +15,12 @@ export interface Step {
   targetMin: number | null;
   targetMax: number | null;
   weight: number | null;
+  /** rest after this set, in seconds; null = the member's general rest */
+  restSeconds: number | null;
+  /** the instruction written for this exercise in the workout; empty when none (or when the exercise is replaced) */
+  note: string;
+  /** what the set is loaded on (bar, dumbbells…): decides the discs to prepare */
+  implement: Implement;
   /** the exercise of the program when this set is done on another one (replaced for this session) */
   plannedExerciseId?: number;
 }
@@ -77,6 +84,10 @@ export function buildSteps(workout: Workout, exercises: Exercise[], swaps: Swap[
           targetMin: sameMode ? item.targetMin : null,
           targetMax: sameMode ? item.targetMax : null,
           weight: null,
+          // the rest is the one planned here; the note and the implement were about the exercise of the program
+          restSeconds: item.restSeconds ?? null,
+          note: '',
+          implement: autoImplement(other.equipment),
           plannedExerciseId: planned.id,
         });
         continue;
@@ -90,6 +101,9 @@ export function buildSteps(workout: Workout, exercises: Exercise[], swaps: Swap[
         targetMin: item.targetMin,
         targetMax: item.targetMax,
         weight: item.weight,
+        restSeconds: item.restSeconds ?? null,
+        note: item.note ?? '',
+        implement: implementOf(item, planned),
       });
     }
   });
@@ -130,9 +144,14 @@ export function endWarmup(state: RunState): RunState {
   return { ...state, phase: 'work' };
 }
 
-export function completeSet(state: RunState, steps: Step[], result: PerformedSet, now: number, restSeconds: number): RunState {
+/**
+ * `generalRest`: the member's rest in seconds, used when the exercise just done has none of its own.
+ * The rest is the one of the exercise just done, also before the first set of the next exercise.
+ */
+export function completeSet(state: RunState, steps: Step[], result: PerformedSet, now: number, generalRest: number): RunState {
   const step = steps[state.stepIndex];
   if (!step || state.phase !== 'work') return state;
+  const restSeconds = step.restSeconds ?? generalRest;
   const log = [...state.log, { exerciseId: step.exerciseId, setIndex: step.setIndex, ...result, doneAt: now }];
   const next = state.stepIndex + 1;
   if (next >= steps.length) return { ...state, log, phase: 'done', restEndsAt: null };
@@ -276,6 +295,10 @@ export interface Prep {
   lastLine: string | null;
   /** the next step, when last time earned one */
   advice: Advice | null;
+  /** the instruction written for this exercise in the workout; empty when none */
+  note: string;
+  /** what `weight` is loaded on: with the member's bars and discs, gives the discs to put on */
+  implement: Implement;
 }
 
 /**
@@ -307,6 +330,7 @@ export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercis
   const weight = exercise.weighted ? lastWeight ?? step.weight : lastWeight;
   const advice = adviceFor(exercise, step, last);
 
-  if (weight === null && lastLine === null) return null;
-  return { weight, added: !exercise.weighted, lastLine, advice };
+  if (weight === null && lastLine === null && !step.note) return null;
+  // an added load (belt, vest) is not made of the discs of a bar
+  return { weight, added: !exercise.weighted, lastLine, advice, note: step.note, implement: exercise.weighted ? step.implement : 'none' };
 }

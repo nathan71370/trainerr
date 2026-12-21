@@ -242,3 +242,42 @@ test('stats only count the member\'s own sessions', () => {
   assert.equal(two.regularity.plannedPerWeek, 0);
   assert.equal(statsSummary(db, 2, { to: '2026-12-13' }).totals.sessions, 1);
 });
+
+test('own stats: the exercises where the body is lifted carry the body weight of each session', () => {
+  const db = openDb(':memory:');
+  addSession(db, 'Séance A', '2026-11-16', [{ ex: 'Tractions', reps: 5 }, { ex: 'Curl haltères debout', reps: 10, weight: 8 }]);
+  addSession(db, 'Séance A', '2026-11-24', [{ ex: 'Tractions', reps: 5, weight: 5 }, { ex: 'Pompes', reps: 12 }]);
+  addSession(db, 'Séance A', '2026-12-08', [{ ex: 'Tractions', reps: 6, weight: 5 }, { ex: 'Dips', reps: 8 }]);
+  const range = { from: '2026-11-16', to: '2026-12-13', date: '2026-12-13' };
+  const before = statsSummary(db, 1, range);
+
+  // no body weight noted: nothing changes, even on one's own stats
+  assert.deepEqual(statsSummary(db, 1, { ...range, own: true }), before);
+
+  const ins = db.prepare("INSERT INTO body_weights (user_id, local_date, kg, source, created_at) VALUES (1, ?, ?, 'manual', 0)");
+  ins.run('2026-11-20', 73);
+  ins.run('2026-12-08', 72.4);
+  const own = statsSummary(db, 1, { ...range, own: true });
+  const pull = own.exercises.find((e) => e.name === 'Tractions')!;
+  assert.equal(pull.bodyLoad, true);
+  // 16 November is before the first value: the earliest after; then the latest on or before the day
+  assert.deepEqual(pull.points.map((p) => [p.date, p.bodyKg, p.best]), [
+    ['2026-11-16', 73, { weight: null, reps: 5, seconds: null }],
+    ['2026-11-24', 73, { weight: 5, reps: 5, seconds: null }],
+    ['2026-12-08', 72.4, { weight: 5, reps: 6, seconds: null }],
+  ]);
+  assert.equal(own.exercises.find((e) => e.name === 'Dips')!.bodyLoad, true);
+  // push-ups and weighted exercises are left alone
+  for (const name of ['Pompes', 'Curl haltères debout']) {
+    const e = own.exercises.find((x) => x.name === name)!;
+    assert.equal(e.bodyLoad, undefined, name);
+    assert.equal(e.points.every((p) => p.bodyKg === undefined), true, name);
+  }
+  // totals, volume and bests are untouched
+  const strip = (s: typeof own) => ({ ...s, exercises: s.exercises.map(({ bodyLoad: _b, ...e }) => ({ ...e, points: e.points.map(({ bodyKg: _k, ...p }) => p) })) });
+  assert.deepEqual(strip(own), strip(before));
+  // someone else's page (no `own`): no trace of the body weight
+  const other = statsSummary(db, 1, range);
+  assert.deepEqual(other, before);
+  assert.equal(JSON.stringify(other).includes('bodyKg'), false);
+});

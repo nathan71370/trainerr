@@ -4,10 +4,11 @@ import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { plural } from '../format';
 import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange } from '../weekly';
-import { betterSet, bucketLabel, bucketTitle, exerciseKey, fmtDay, fmtHours, fmtInt, loadPeriod, metricsFor, PERIODS, periodRange, savePeriod, type Period } from '../stats';
-import { BarChart, LineChart, SplitBars, type Datum } from '../components/charts';
+import { betterSet, bucketLabel, bucketTitle, exerciseKey, fmtDay, fmtHours, fmtInt, fmtRealLoad, loadPeriod, metricsFor, PERIODS, periodRange, savePeriod, type Period } from '../stats';
+import { BarChart, ChartCard, LineChart, SplitBars, type Datum } from '../components/charts';
 import { Top } from '../components/ui';
-import type { Delta, StatsExercise, StatsSummary } from '../types';
+import { bodyKgText } from '../bodyWeight';
+import type { BodyWeight, Delta, StatsExercise, StatsSummary } from '../types';
 
 /** Exercises listed before « Voir les N exercices ». */
 const SHORT_LIST = 8;
@@ -30,6 +31,25 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
   const [data, setData] = useState<{ period: Period; stats: StatsSummary } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // one's own stats only: the body weights noted over the period (never asked for another member)
+  const [body, setBody] = useState<{ period: Period; entries: BodyWeight[] } | null>(null);
+
+  useEffect(() => {
+    if (memberId !== undefined) return;
+    let stale = false;
+    const { from, to } = periodRange(period, today);
+    api.bodyWeights(from, to)
+      .then((entries) => {
+        if (!stale) setBody({ period, entries });
+      })
+      .catch(() => {
+        // the curve is a bonus: without it the stats still show
+        if (!stale) setBody(null);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [period, today, attempt, memberId]);
 
   useEffect(() => {
     let stale = false;
@@ -92,6 +112,7 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
       ) : (
         <div className="weekly" style={loading ? { opacity: 0.5 } : undefined} aria-busy={loading}>
           <Report s={s} />
+          {memberId === undefined && body && body.period === data?.period && <BodyWeightChart entries={body.entries} from={s.from} to={s.to} />}
         </div>
       )}
     </>
@@ -182,6 +203,47 @@ function Report({ s }: { s: StatsSummary }) {
   );
 }
 
+/** The body weight noted over the period: a curve, or the value alone when there is a single entry; nothing without any. */
+function BodyWeightChart({ entries, from, to }: { entries: BodyWeight[]; from: string; to: string }) {
+  if (entries.length === 0) return null;
+  const first = entries[0];
+  const last = entries[entries.length - 1];
+  if (entries.length === 1) {
+    return (
+      <section className="week-section stats-body">
+        <ChartCard title="Poids du corps" read={`le ${fmtDay(first.date)}`}>
+          <p className="chart-single num">
+            {bodyKgText(first.kg)}
+            <small>kg</small>
+          </p>
+          <p className="muted chart-single-note">Une seule pesée sur cette période : la courbe se dessine à partir de la deuxième.</p>
+        </ChartCard>
+      </section>
+    );
+  }
+  // with « Tout » the period starts at the first session: weights noted before it widen the axis
+  const start = first.date < from ? first.date : from;
+  const change = Math.round((last.kg - first.kg) * 10) / 10;
+  return (
+    <section className="week-section stats-body">
+      <LineChart
+        title="Poids du corps"
+        summary={
+          <>
+            {bodyKgText(first.kg)} → <b>{bodyKgText(last.kg)} kg</b>
+            {change !== 0 && ` (${change > 0 ? '+' : '−'}${bodyKgText(Math.abs(change))})`}
+          </>
+        }
+        points={entries.map((w) => ({ key: w.date, t: dayNumber(w.date), title: fmtDay(w.date), value: w.kg, display: `${bodyKgText(w.kg)} kg` }))}
+        domain={[dayNumber(start), dayNumber(to)]}
+        startLabel={fmtDay(start)}
+        endLabel={fmtDay(to)}
+        empty="Aucune pesée sur cette période."
+      />
+    </section>
+  );
+}
+
 function Tile({ label, value, unit, sub, delta, before, deltaUnit, abs, xp }: { label: string; value: string; unit?: string; sub?: string; delta?: Delta; before?: string | null; deltaUnit?: string; abs?: boolean; xp?: boolean }) {
   return (
     <div className="week-stat">
@@ -213,7 +275,10 @@ function Exercises({ s }: { s: StatsSummary }) {
 
   // the exercise picked stays picked when the period changes, as long as it was done in the new one
   const ex: StatsExercise = s.exercises.find((e) => exerciseKey(e) === picked) ?? s.exercises[0];
-  const metrics = metricsFor(ex.kind);
+  const metrics = metricsFor(ex.kind, ex.bodyLoad === true);
+  // the session of the best set of the period, for its real load (the latest one when several match)
+  const bestPoint = ex.bodyLoad ? [...ex.points].reverse().find((p) => p.best !== null && ex.best !== null && !betterSet(ex.best, p.best)) : undefined;
+  const bestText = (bestPoint && fmtRealLoad(ex.best, bestPoint.bodyKg)) || fmtBest(ex.best);
   const metric = metrics.find((m) => m.key === metricKey) ?? metrics[0];
   const fmtValue = (v: number) => `${metric.unit === 'kg' ? fmtNum(v) : fmtInt(v)} ${metric.unit}`;
   const points = ex.points
@@ -224,12 +289,14 @@ function Exercises({ s }: { s: StatsSummary }) {
       t: dayNumber(p.date),
       title: fmtDay(p.date),
       value: v,
-      // the top weight is read with the reps done at that weight
-      display: metric.key === 'weight' ? fmtBest(p.best) : fmtValue(v),
+      // the top weight is read with the reps done at that weight; the real load with what it is made of
+      display: metric.key === 'real' ? fmtRealLoad(p.best, p.bodyKg) ?? fmtValue(v) : metric.key === 'weight' ? fmtBest(p.best) : fmtValue(v),
     }));
   const first = points[0];
   const last = points[points.length - 1];
   const change = first && last && points.length > 1 ? last.value - first.value : null;
+  // the real load is long to write out: the header keeps to the figure, the detail shows under the finger
+  const short = (x: { value: number; display: string }) => (metric.key === 'real' ? fmtValue(x.value) : x.display);
 
   return (
     <section className="week-section">
@@ -243,7 +310,7 @@ function Exercises({ s }: { s: StatsSummary }) {
                 plural(ex.sessions, 'séance')
               ) : (
                 <>
-                  {first.display} → <b>{last.display}</b>
+                  {short(first)} → <b>{short(last)}</b>
                 </>
               )
             }
@@ -272,8 +339,8 @@ function Exercises({ s }: { s: StatsSummary }) {
           />
           <ul className="stats-facts num">
             <li>
-              <span className="muted">Meilleure série</span>
-              <b>{fmtBest(ex.best)}</b>
+              <span className="muted">Meilleure série{bestText !== fmtBest(ex.best) ? ', charge réelle' : ''}</span>
+              <b>{bestText}</b>
             </li>
             {s.previous && (
               <li>

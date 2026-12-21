@@ -1,5 +1,5 @@
 /** Stats screen: periods, labels and scales (the figures themselves come from the server). */
-import { fmtWeekRange, shiftDate } from './weekly';
+import { fmtNum, fmtWeekRange, shiftDate } from './weekly';
 import type { BestSet, StatsBucket, StatsExercise, StatsPoint } from './types';
 
 export type Period = '4w' | '3m' | '6m' | '1y' | 'all';
@@ -130,11 +130,33 @@ export interface Metric {
   value: (p: StatsPoint) => number | null;
 }
 
-/** What can be followed over time for an exercise: the weight when there is one, otherwise reps or seconds. */
-export function metricsFor(kind: StatsExercise['kind']): Metric[] {
+/** Real load of a set on an exercise where the body is lifted: body weight + added load; null without a body weight. */
+export function realLoadKg(best: BestSet | null, bodyKg: number | undefined): number | null {
+  if (!best || bodyKg === undefined || best.reps === null || best.reps <= 0) return null;
+  return Math.round((bodyKg + (best.weight ?? 0)) * 10) / 10;
+}
+
+/** « 5 reps · 78 kg (corps 73 + 5) », « 8 reps · 73 kg (corps 73) »; null when the real load is not known. */
+export function fmtRealLoad(best: BestSet | null, bodyKg: number | undefined): string | null {
+  const total = realLoadKg(best, bodyKg);
+  if (total === null || !best || bodyKg === undefined) return null;
+  const added = best.weight ?? 0;
+  return `${best.reps} reps · ${fmtNum(total)} kg (corps ${fmtNum(bodyKg)}${added > 0 ? ` + ${fmtNum(added)}` : ''})`;
+}
+
+/** The metric « Charge réelle » of the exercises where the body is lifted (own stats only). */
+const REAL_LOAD: Metric = { key: 'real', label: 'Charge réelle', unit: 'kg', value: (p) => realLoadKg(p.best, p.bodyKg) };
+
+/**
+ * What can be followed over time for an exercise: the weight when there is one, otherwise reps or seconds.
+ * `bodyLoad`: the body is lifted (pull-ups, dips…) and the body weight is known: the real load can be followed too,
+ * first when a load is added (it is the progression that counts), after the best set otherwise.
+ */
+export function metricsFor(kind: StatsExercise['kind'], bodyLoad = false): Metric[] {
   if (kind === 'charge') {
     return [
-      { key: 'weight', label: 'Charge', unit: 'kg', value: (p) => p.best?.weight ?? null },
+      ...(bodyLoad ? [REAL_LOAD] : []),
+      { key: 'weight', label: bodyLoad ? 'Lest' : 'Charge', unit: 'kg', value: (p) => p.best?.weight ?? null },
       { key: 'volume', label: 'Volume', unit: 'kg', value: (p) => p.volumeKg },
       { key: 'reps', label: 'Reps', unit: 'reps', value: (p) => p.reps },
     ];
@@ -147,6 +169,7 @@ export function metricsFor(kind: StatsExercise['kind']): Metric[] {
   }
   return [
     { key: 'best', label: 'Meilleure série', unit: 'reps', value: (p) => p.best?.reps ?? null },
+    ...(bodyLoad ? [REAL_LOAD] : []),
     { key: 'total', label: 'Total', unit: 'reps', value: (p) => p.reps },
   ];
 }

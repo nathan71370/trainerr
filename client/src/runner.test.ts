@@ -153,7 +153,7 @@ describe('prepFor', () => {
   });
 
   test('new exercise: the weight and the sets of last time', () => {
-    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(10, 12)] })).toEqual({ weight: 12, added: false, lastLine: '12 · 10 @ 12 kg', advice: null });
+    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(10, 12)] })).toEqual({ weight: 12, added: false, lastLine: '12 · 10 @ 12 kg', advice: null, note: '', implement: 'none' });
   });
 
   test('top of the range on every set: time to go heavier', () => {
@@ -169,11 +169,11 @@ describe('prepFor', () => {
   });
 
   test('never done: the weight of the program, without a last time', () => {
-    expect(prepFor(steps, 2, incline, undefined)).toEqual({ weight: 12, added: false, lastLine: null, advice: null });
+    expect(prepFor(steps, 2, incline, undefined)).toEqual({ weight: 12, added: false, lastLine: null, advice: null, note: '', implement: 'none' });
   });
 
   test('bodyweight: only the reps, never any advice to go heavier', () => {
-    expect(prepFor(steps, 0, exercises[0], { sets: [set(15, null), set(12, null)] })).toEqual({ weight: null, added: true, lastLine: '15 · 12', advice: null });
+    expect(prepFor(steps, 0, exercises[0], { sets: [set(15, null), set(12, null)] })).toEqual({ weight: null, added: true, lastLine: '15 · 12', advice: null, note: '', implement: 'none' });
     expect(prepFor(steps, 0, exercises[0], undefined)).toBeNull();
   });
 
@@ -328,5 +328,60 @@ describe('adviceFor', () => {
     expect(startValue({ setIndex: 0, setCount: 3, targetMin: 30, targetMax: 45 }, 'time', last)).toBe(50);
     expect(startValue({ setIndex: 2, setCount: 3, targetMin: 30, targetMax: 45 }, 'time', last)).toBe(50);
     expect(startValue({ setIndex: 0, setCount: 3, targetMin: 30, targetMax: 45 }, 'time', { sets: [held(45), held(40), held(40)] })).toBe(45);
+  });
+});
+
+describe('rest, note and implement of each exercise', () => {
+  const bench: Exercise = { ...exercises[1], id: 4, name: 'Développé couché', equipment: ['barbell', 'bench'] };
+  const curl: Exercise = { ...exercises[1], id: 5, name: 'Curl', equipment: ['dumbbells'] };
+  const all = [...exercises, bench, curl];
+  const w: Workout = {
+    ...workout,
+    warmup: '',
+    items: [
+      { id: 20, exerciseId: 4, position: 0, sets: 2, targetMin: 5, targetMax: 8, weight: 60, restSeconds: 180, note: 'pieds au sol' },
+      { id: 21, exerciseId: 5, position: 1, sets: 1, targetMin: 8, targetMax: 12, weight: 12, implement: 'ez-bar' },
+      { id: 22, exerciseId: 1, position: 2, sets: 1, targetMin: null, targetMax: null, weight: null, restSeconds: 45, note: 'avec un sac lesté' },
+    ],
+  };
+  const own = buildSteps(w, all);
+  const done = { reps: 8, seconds: null, weight: 60 };
+
+  test('each step carries the rest, the note and the implement of its exercise', () => {
+    expect(own.map((s) => [s.restSeconds, s.note, s.implement])).toEqual([
+      [180, 'pieds au sol', 'barbell'],
+      [180, 'pieds au sol', 'barbell'],
+      [null, '', 'ez-bar'],
+      [45, 'avec un sac lesté', 'none'],
+    ]);
+    // a workout saved before these settings: the general rest, no note, the automatic implement
+    expect(steps.every((s) => s.restSeconds === null && s.note === '' && s.implement === 'none')).toBe(true);
+  });
+
+  test('the rest after a set is the one of the exercise just done, also before the next exercise', () => {
+    let s = completeSet(startRun(w.id, T0), own, done, T0, 90);
+    expect(s.restEndsAt).toBe(T0 + 180_000);
+    // last set of the bench: its own rest again, not the one of the curl coming up
+    s = completeSet(skipRest(s), own, done, T0, 90);
+    expect([s.stepIndex, s.restEndsAt]).toEqual([2, T0 + 180_000]);
+    // the curl has none: the general rest
+    s = completeSet(skipRest(s), own, done, T0, 90);
+    expect([s.stepIndex, s.restEndsAt]).toEqual([3, T0 + 90_000]);
+    expect(completeSet(skipRest(s), own, done, T0, 90).phase).toBe('done');
+  });
+
+  test('a replaced exercise keeps the rest planned there; the note and the chosen implement do not follow', () => {
+    const state = swapExercise(startRun(w.id, T0), w, own, 5);
+    const swapped = buildSteps(w, all, state.swaps);
+    expect(swapped[0]).toMatchObject({ exerciseId: 5, plannedExerciseId: 4, restSeconds: 180, note: '', implement: 'dumbbells' });
+    expect(completeSet(state, swapped, done, T0, 90).restEndsAt).toBe(T0 + 180_000);
+  });
+
+  test('the preparation card carries the note and what the weight is loaded on', () => {
+    expect(prepFor(own, 0, bench, undefined)).toEqual({ weight: 60, added: false, lastLine: null, advice: null, note: 'pieds au sol', implement: 'barbell' });
+    expect(prepFor(own, 2, curl, undefined)).toMatchObject({ weight: 12, note: '', implement: 'ez-bar' });
+    // a note alone is worth a card; an added load is never made of discs
+    expect(prepFor(own, 3, exercises[0], undefined)).toEqual({ weight: null, added: true, lastLine: null, advice: null, note: 'avec un sac lesté', implement: 'none' });
+    expect(prepFor(own, 3, exercises[0], { sets: [{ reps: 8, seconds: null, weight: 5 }] })).toMatchObject({ weight: 5, added: true, implement: 'none' });
   });
 });

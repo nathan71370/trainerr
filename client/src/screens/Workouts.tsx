@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { Select } from '@azrodorza/inkrr/react';
 import { selectWorkout, useStore } from '../store';
-import { fmtSpec, fmtWeight, plural } from '../format';
+import { fmtRest, fmtSpec, fmtWeight, plural } from '../format';
+import { autoImplement, IMPLEMENT_LABELS } from '../plates';
+import { IMPLEMENTS, type Implement } from '../types';
 import { Confirm, Field, Top } from '../components/ui';
 import type { ItemInput } from '../api';
 import { WEEKDAYS_SHORT } from '../types';
@@ -48,6 +51,10 @@ export function Workouts() {
 
 type Draft = { name: string; subtitle: string; warmup: string; items: (ItemInput & { key: number })[] };
 
+/** Rest times offered per exercise, in seconds; a value set elsewhere is added to the list. */
+const REST_STEPS = [30, 45, 60, 90, 120, 150, 180, 240, 300];
+const MAX_NOTE = 200;
+
 export function WorkoutEdit({ id }: { id: number | null }) {
   const boot = useStore((s) => s.boot)!;
   const workout = useStore((s) => selectWorkout(s, id));
@@ -56,8 +63,19 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     name: workout?.name ?? '',
     subtitle: workout?.subtitle ?? '',
     warmup: workout?.warmup ?? '',
-    items: (workout?.items ?? []).map((it, i) => ({ key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: it.targetMin, targetMax: it.targetMax, weight: it.weight })),
+    items: (workout?.items ?? []).map((it, i) => ({
+      key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: it.targetMin, targetMax: it.targetMax, weight: it.weight,
+      restSeconds: it.restSeconds ?? null, note: it.note ?? '', implement: it.implement ?? null,
+    })),
   }));
+  // the items whose rest, note and implement are unfolded
+  const [more, setMore] = useState<Set<number>>(() => new Set());
+  const toggleMore = (key: number) =>
+    setMore((open) => {
+      const next = new Set(open);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   const [picking, setPicking] = useState(false);
   const profile = boot.settings.equipment;
   // the group and the switch stay between two picks of the same edit (several chest exercises in a row), the search is cleared
@@ -87,7 +105,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     const isTime = ex.mode === 'time';
     setDraft((d) => ({
       ...d,
-      items: [...d.items, { key: Date.now(), exerciseId, sets: 3, targetMin: isTime ? 30 : 8, targetMax: isTime ? 45 : 12, weight: null }],
+      items: [...d.items, { key: Date.now(), exerciseId, sets: 3, targetMin: isTime ? 30 : 8, targetMax: isTime ? 45 : 12, weight: null, restSeconds: null, note: '', implement: null }],
     }));
     setPicking(false);
   };
@@ -103,7 +121,9 @@ export function WorkoutEdit({ id }: { id: number | null }) {
         name: draft.name.trim(),
         subtitle: draft.subtitle.trim(),
         warmup: draft.warmup.trim(),
-        items: draft.items.filter((it) => byId.has(it.exerciseId)).map(({ exerciseId, sets, targetMin, targetMax, weight }) => ({ exerciseId, sets, targetMin, targetMax, weight })),
+        items: draft.items
+          .filter((it) => byId.has(it.exerciseId))
+          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement }) => ({ exerciseId, sets, targetMin, targetMax, weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null })),
       });
       notify('Séance enregistrée.');
       go({ name: 'workouts' });
@@ -145,6 +165,17 @@ export function WorkoutEdit({ id }: { id: number | null }) {
             if (!ex) return null;
             const isTime = ex.mode === 'time';
             const isMax = it.targetMin === null && it.targetMax === null;
+            const rest = it.restSeconds ?? null;
+            const note = it.note ?? '';
+            const open = more.has(it.key);
+            const restOptions = [
+              { value: '', label: `Général (${fmtRest(boot.settings.restSeconds)})` },
+              ...[...new Set(rest === null ? REST_STEPS : [...REST_STEPS, rest])].sort((a, b) => a - b).map((s) => ({ value: String(s), label: fmtRest(s) })),
+            ];
+            const implementOptions = [
+              { value: '', label: `Automatique (${IMPLEMENT_LABELS[autoImplement(ex.equipment)].toLowerCase()})` },
+              ...IMPLEMENTS.map((v) => ({ value: v, label: IMPLEMENT_LABELS[v] })),
+            ];
             return (
               <li key={it.key} className="item">
                 <span>
@@ -154,7 +185,9 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                     {fmtSpec({ ...it, id: 0, position: i }, ex.mode)}
                     {it.weight !== null ? ` · ${fmtWeight(it.weight)}` : ''}
                     {ex.unilateral ? ' · par côté' : ''}
+                    {rest !== null ? ` · repos ${fmtRest(rest)}` : ''}
                   </span>
+                  {note.trim() && !open && <span className="item-note">{note.trim()}</span>}
                 </span>
                 <span className="row" style={{ gap: 6 }}>
                   <button className="iconbtn" aria-label="Monter" disabled={i === 0} onClick={() => move(it.key, -1)}>
@@ -200,7 +233,28 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                       <input className="field" type="number" inputMode="decimal" min={0} step={0.5} value={it.weight ?? ''} placeholder="—" onChange={(e) => update(it.key, { weight: numOrNull(e.target.value) })} />
                     </label>
                   )}
+                  <button type="button" className="linkish item-more-toggle" aria-expanded={open} onClick={() => toggleMore(it.key)}>
+                    {open ? 'Replier' : ex.weighted ? 'Repos, consigne, matériel' : 'Repos, consigne'}
+                  </button>
                 </div>
+                {open && (
+                  <div className="item-more">
+                    <div className="item-more-row">
+                      <span>Repos</span>
+                      <Select aria-label={`Repos après chaque série, ${ex.name}`} value={rest === null ? '' : String(rest)} onChange={(v) => update(it.key, { restSeconds: v === '' ? null : Number(v) })} options={restOptions} />
+                    </div>
+                    {ex.weighted && (
+                      <div className="item-more-row">
+                        <span>Matériel</span>
+                        <Select aria-label={`Matériel chargé, ${ex.name}`} value={it.implement ?? ''} onChange={(v) => update(it.key, { implement: v === '' ? null : (v as Implement) })} options={implementOptions} />
+                      </div>
+                    )}
+                    <label className="item-more-row">
+                      <span>Consigne</span>
+                      <input className="field" type="text" maxLength={MAX_NOTE} value={note} placeholder="Pieds surélevés, avec un sac lesté…" onChange={(e) => update(it.key, { note: e.target.value })} />
+                    </label>
+                  </div>
+                )}
               </li>
             );
           })}

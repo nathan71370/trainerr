@@ -4,6 +4,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { CATALOG, type CatalogEntry } from '../catalog/index.ts';
 import { getUserSetting } from '../db.ts';
 import { available, readProfile, type EquipmentProfile } from '../equipment.ts';
+import { isImplement } from '../gear.ts';
 import { inTransaction, parseItems, replaceItems, type ItemInput } from '../programme.ts';
 import { isValidDate } from '../weekly.ts';
 import { AiFailure, aiError, type Ask, type Task } from './ask.ts';
@@ -206,8 +207,14 @@ const localDate = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 function applySuggestion(db: DatabaseSync, userId: number, s: Suggestion): boolean {
   const workout = programmeView(db, userId, s.workoutId)[0];
   if (!workout) return false;
-  const rows = db.prepare('SELECT exercise_id, sets, target_min, target_max, weight FROM workout_items WHERE workout_id = ? ORDER BY position').all(s.workoutId) as { exercise_id: number; sets: number; target_min: number | null; target_max: number | null; weight: number | null }[];
-  const list: ItemInput[] = rows.map((r) => ({ exerciseId: r.exercise_id, sets: r.sets, targetMin: r.target_min, targetMax: r.target_max, weight: r.weight }));
+  const rows = db.prepare('SELECT exercise_id, sets, target_min, target_max, weight, rest_seconds, note, implement FROM workout_items WHERE workout_id = ? ORDER BY position').all(s.workoutId) as {
+    exercise_id: number; sets: number; target_min: number | null; target_max: number | null; weight: number | null; rest_seconds: number | null; note: string; implement: string | null;
+  }[];
+  // the rest, the note and the implement of each exercise go through untouched
+  const list: ItemInput[] = rows.map((r) => ({
+    exerciseId: r.exercise_id, sets: r.sets, targetMin: r.target_min, targetMax: r.target_max, weight: r.weight,
+    restSeconds: r.rest_seconds, note: r.note, implement: isImplement(r.implement) ? r.implement : null,
+  }));
   const at = s.kind === 'add' ? -1 : workout.items.findIndex((i) => i.ref === s.ref);
   if (s.kind !== 'add' && (at < 0 || at >= list.length)) return false;
   if (s.kind === 'weight') {
@@ -224,8 +231,9 @@ function applySuggestion(db: DatabaseSync, userId: number, s: Suggestion): boole
     if (!entry || !row || !available(entry.equipment, readProfile(getUserSetting(db, userId, 'equipment'))) || workout.items.some((i) => i.ref === s.to)) return false;
     if (s.kind === 'swap') {
       if (entry.mode !== workout.items[at].mode) return false;
-      list[at] = { ...list[at], exerciseId: row.id, weight: null };
-    } else list.push({ exerciseId: row.id, sets: s.sets, targetMin: s.min, targetMax: s.max, weight: null });
+      // another exercise: its rest stays, the note and the implement were about the one it replaces
+      list[at] = { ...list[at], exerciseId: row.id, weight: null, note: '', implement: null };
+    } else list.push({ exerciseId: row.id, sets: s.sets, targetMin: s.min, targetMax: s.max, weight: null, restSeconds: null, note: '', implement: null });
   }
   const checked = parseItems(db, list, userId);
   if (typeof checked === 'string') return false;

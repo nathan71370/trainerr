@@ -7,6 +7,7 @@ import { WEEKDAYS, type McpToken } from '../types';
 import { GarminSection } from './GarminSection';
 import { Confirm, Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
+import { GearEditor } from '../components/GearEditor';
 import { NotificationSettings } from '../components/NotificationSettings';
 import { AccountLink } from '../components/AccountLink';
 import { AiSection } from './AiSection';
@@ -32,7 +33,7 @@ export function Settings() {
         {boot.authMode === 'oidc' && <AccountSection />}
 
         <section className="surface-block">
-          <h3>Repos entre chaque série, pour tous les exercices</h3>
+          <h3>Repos entre chaque série, quand rien n’est précisé sur l’exercice</h3>
           <div className="rest-choices">
             {REST_CHOICES.map((s) => (
               <button key={s} type="button" aria-pressed={settings.restSeconds === s} onClick={() => void setRest(s)}>
@@ -41,7 +42,7 @@ export function Settings() {
             ))}
           </div>
           <p className="muted hint">
-            1:30 est un bon défaut pour les mouvements avec charge ; tu peux prolonger de 30 s pendant la séance.
+            1:30 est un bon défaut pour les mouvements avec charge ; tu peux prolonger de 30 s pendant la séance. Un exercice peut avoir son propre repos, réglé dans sa séance.
           </p>
         </section>
 
@@ -65,6 +66,7 @@ export function Settings() {
           <h3>Matériel</h3>
           <EquipmentChoice />
           <p className="muted hint">Les listes d’exercices montrent d’abord ce que tu peux faire avec. Tes séances ne changent pas.</p>
+          <GearEditor />
         </section>
 
         {boot.authMode === 'oidc' && boot.push && <NotificationSettings publicKey={boot.push.publicKey} />}

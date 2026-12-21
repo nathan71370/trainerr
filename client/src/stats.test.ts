@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { betterSet, bucketLabel, bucketTitle, fmtHours, fmtInt, metricsFor, monthStart, mondayOf, niceRange, niceTicks, periodRange } from './stats';
+import { betterSet, bucketLabel, bucketTitle, fmtHours, fmtInt, fmtRealLoad, metricsFor, realLoadKg, monthStart, mondayOf, niceRange, niceTicks, periodRange } from './stats';
 
 describe('stats: periods', () => {
   it('starts on a whole week or month and ends today', () => {
@@ -73,5 +73,34 @@ describe('stats: exercises', () => {
     expect(betterSet({ weight: 10, reps: 8, seconds: null }, { weight: 8, reps: 12, seconds: null })).toBe(true);
     expect(betterSet({ weight: null, reps: 6, seconds: null }, { weight: null, reps: 6, seconds: null })).toBe(false);
     expect(betterSet({ weight: 10, reps: 8, seconds: null }, null)).toBe(false);
+  });
+});
+
+describe('stats: real load of the exercises where the body is lifted', () => {
+  const set = (reps: number | null, weight: number | null = null) => ({ weight, reps, seconds: null });
+
+  it('adds the body weight to the added load', () => {
+    expect(realLoadKg(set(5, 5), 73)).toBe(78);
+    expect(realLoadKg(set(8), 72.4)).toBe(72.4);
+    expect(fmtRealLoad(set(5, 5), 73)).toBe('5 reps · 78 kg (corps 73 + 5)');
+    expect(fmtRealLoad(set(8), 72.4)).toBe('8 reps · 72,4 kg (corps 72,4)');
+    expect(fmtRealLoad(set(6, 2.5), 72.4)).toBe('6 reps · 74,9 kg (corps 72,4 + 2,5)');
+  });
+
+  it('says nothing without a body weight or a successful set', () => {
+    expect(realLoadKg(set(5, 5), undefined)).toBeNull();
+    expect(realLoadKg(null, 73)).toBeNull();
+    expect(realLoadKg(set(0), 73)).toBeNull();
+    expect(fmtRealLoad(set(5, 5), undefined)).toBeNull();
+  });
+
+  it('is a metric of its own, only where the body is lifted', () => {
+    expect(metricsFor('reps').map((m) => m.key)).toEqual(['best', 'total']);
+    expect(metricsFor('reps', true).map((m) => m.label)).toEqual(['Meilleure série', 'Charge réelle', 'Total']);
+    expect(metricsFor('charge', true).map((m) => m.label)).toEqual(['Charge réelle', 'Lest', 'Volume', 'Reps']);
+    expect(metricsFor('charge').map((m) => m.label)).toEqual(['Charge', 'Volume', 'Reps']);
+    const point = { date: '2026-12-08', sessionId: 1, sets: 1, reps: 6, seconds: 0, volumeKg: 30, best: set(6, 5), bodyKg: 72.4 };
+    expect(metricsFor('charge', true)[0].value(point)).toBe(77.4);
+    expect(metricsFor('charge', true)[0].value({ ...point, bodyKg: undefined })).toBeNull();
   });
 });

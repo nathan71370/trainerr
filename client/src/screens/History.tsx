@@ -5,6 +5,7 @@ import { fmtDuration, fmtLongDate, fmtShortDate, plural } from '../format';
 import { Confirm, Top } from '../components/ui';
 import { SessionSets } from '../components/SessionSets';
 import { SessionEdit } from '../components/SessionEdit';
+import { BodyWeightBlock } from '../components/BodyWeightBlock';
 import type { Bootstrap, SessionDetail } from '../types';
 
 /** « 12 séances · 2 140 XP · 480 min d’effort » */
@@ -47,6 +48,7 @@ export function History({ embedded = false }: { embedded?: boolean }) {
         </span>
         <i aria-hidden="true">›</i>
       </button>
+      <BodyWeightBlock />
       {boot.recentSessions.length === 0 ? (
         <div className="blank">Aucune séance terminée pour l’instant. Lance celle d’aujourd’hui depuis l’accueil.</div>
       ) : (

@@ -6,6 +6,14 @@ import { finalBeep, primeAudio, tick } from '../sound';
 import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
 import { SwapSheet } from '../components/SwapSheet';
 import { adviceFor, canLoad, earnedXp, prepFor, setMarks, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
+import { platesFor, platesLine } from '../plates';
+import type { Gear, Implement } from '../types';
+
+/** « Barre 20 kg · par côté : 10 + 2,5 » for a weight on an implement, or null when there is nothing to say (no bar or no discs declared). */
+function platesText(kg: number, implement: Implement, gear: Gear): string | null {
+  const plates = platesFor(kg, implement, gear);
+  return plates ? platesLine(plates, implement) : null;
+}
 
 export function Run() {
   const boot = useStore((s) => s.boot)!;
@@ -87,7 +95,7 @@ export function Run() {
           <XpLive sets={0} />
           <span className="clock num">{fmtClock(Math.round((now - run.startedAt) / 1000))}</span>
         </div>
-        <WarmupView lines={warmupLines(workout.warmup)} firstExercise={exercise.name} prep={prep} onDone={endWarmup} />
+        <WarmupView lines={warmupLines(workout.warmup)} firstExercise={exercise.name} prep={prep} gear={boot.settings.gear} onDone={endWarmup} />
       </div>
     );
   }
@@ -135,6 +143,7 @@ export function Run() {
           now={now}
           nextLabel={`${exercise.name}, série ${step.setIndex + 1} sur ${step.setCount}`}
           prep={prep}
+          gear={boot.settings.gear}
           onSkip={skipRest}
           onExtend={() => extendRest(30)}
           onSwap={() => setSwapping(true)}
@@ -148,6 +157,7 @@ export function Run() {
           unilateral={exercise.unilateral}
           weighted={exercise.weighted}
           loadable={canLoad(exercise)}
+          platesOf={(kg) => platesText(kg, step.implement, boot.settings.gear)}
           suggestLoad={adviceFor(exercise, step, boot.lastPerformance[String(exercise.id)])?.kind === 'load'}
           lastSets={boot.lastPerformance[String(exercise.id)]}
           previousInRun={run.log.filter((l) => l.exerciseId === exercise.id)}
@@ -255,10 +265,12 @@ function QuitButton({ onQuit, onFinishEarly }: { onQuit: () => void; onFinishEar
   );
 }
 
-/** During the break before a new exercise: the weight to set up and what was done last time. */
-function PrepCard({ prep }: { prep: Prep | null }) {
+/** During the break before a new exercise: the weight to set up (with the discs to put on), what was done last time and the note of the workout. */
+function PrepCard({ prep, gear }: { prep: Prep | null; gear: Gear }) {
   if (!prep) return null;
   const a = prep.advice;
+  // only under « Prépare N kg »: with an advice the weight is about to change, and an added load is not made of discs
+  const plates = !a && !prep.added && prep.weight !== null ? platesText(prep.weight, prep.implement, gear) : null;
   const head = !a
     ? null
     : a.kind === 'raise'
@@ -289,17 +301,19 @@ function PrepCard({ prep }: { prep: Prep | null }) {
           </p>
         )
       )}
+      {plates && <p className="prep-plates num">{plates}</p>}
       {prep.lastLine && (
         <p className="prep-last num">
           Dernière fois : <b>{prep.lastLine}</b>
         </p>
       )}
       {why && <p className="prep-why">{why}</p>}
+      {prep.note && <p className="prep-note">{prep.note}</p>}
     </div>
   );
 }
 
-function WarmupView({ lines, firstExercise, prep, onDone }: { lines: string[]; firstExercise: string; prep: Prep | null; onDone: () => void }) {
+function WarmupView({ lines, firstExercise, prep, gear, onDone }: { lines: string[]; firstExercise: string; prep: Prep | null; gear: Gear; onDone: () => void }) {
   return (
     <div className="run-body" style={{ gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }}>
       <div className="run-main">
@@ -313,7 +327,7 @@ function WarmupView({ lines, firstExercise, prep, onDone }: { lines: string[]; f
         <p className="next-up">
           Ensuite : <b>{firstExercise}</b>
         </p>
-        <PrepCard prep={prep} />
+        <PrepCard prep={prep} gear={gear} />
         <div className="run-actions">
           <button className="big" onClick={onDone}>
             {lines.length > 0 ? 'Je suis chaud, on attaque' : 'Commencer'}
@@ -332,6 +346,8 @@ interface WorkProps {
   weighted: boolean;
   /** bodyweight repetitions: a load can be added */
   loadable: boolean;
+  /** the discs to put on for a weight, already written out; null when there is nothing to say */
+  platesOf: (kg: number) => string | null;
   /** last time earned an added load: its field is shown without being asked */
   suggestLoad: boolean;
   lastSets?: { date: string; sets: { reps: number | null; seconds: number | null; weight: number | null }[] };
@@ -346,7 +362,7 @@ interface WorkProps {
   hasNext: boolean;
 }
 
-function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, insteadOf, hasNext }: WorkProps) {
+function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, platesOf, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, insteadOf, hasNext }: WorkProps) {
   const lastSame = lastSets?.sets[step.setIndex];
   const [value, setValue] = useState(() => startValue(step, mode, lastSets));
   const [weight, setWeight] = useState<number>(
@@ -357,6 +373,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, su
   const [lest, setLest] = useState<number>(previousInRun.length > 0 ? previousInRun.at(-1)!.weight ?? 0 : lastSame?.weight ?? 0);
   const [lestOpen, setLestOpen] = useState(lest > 0 || suggestLoad);
   const kgText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','));
+  const plates = weighted ? platesOf(weight) : null;
 
   // timer for timed exercises
   const [timerStart, setTimerStart] = useState<number | null>(null);
@@ -382,7 +399,8 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, su
   );
 
   return (
-    <div className="run-body">
+    // a note or the discs take a line each: on a phone the figure gives them its height, so the main button stays in view
+    <div className={`run-body${step.note || plates ? ' with-extra' : ''}`}>
       <div className="run-main">
         <h1 className="run-ex">{exerciseName}</h1>
         <p className="run-set num">
@@ -395,6 +413,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, su
             </>
           )}
         </p>
+        {step.note && <p className="run-note">{step.note}</p>}
         {insteadOf && <p className="run-instead">À la place de {insteadOf}, pour cette séance</p>}
 
         <div className="giant-wrap">
@@ -431,6 +450,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, su
           {weighted && <Stepper label="Charge" value={weight} step={1} min={0} unit="kg" format={kgText} onChange={setWeight} />}
           {loadable && lestOpen && <Stepper label="Lest" value={lest} step={1} min={0} unit="kg" format={kgText} onChange={setLest} />}
         </div>
+        {plates && <p className="run-plates num">{plates}</p>}
 
         <div className="run-actions">
           <button
@@ -465,7 +485,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, su
   );
 }
 
-function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend, onSwap }: { endsAt: number; now: number; nextLabel: string; prep: Prep | null; onSkip: () => void; onExtend: () => void; onSwap: () => void }) {
+function RestView({ endsAt, now, nextLabel, prep, gear, onSkip, onExtend, onSwap }: { endsAt: number; now: number; nextLabel: string; prep: Prep | null; gear: Gear; onSkip: () => void; onExtend: () => void; onSwap: () => void }) {
   const total = useRef(Math.max(1, endsAt - now));
   const remainingMs = endsAt - now;
   const remaining = Math.ceil(remainingMs / 1000);
@@ -510,7 +530,7 @@ function RestView({ endsAt, now, nextLabel, prep, onSkip, onExtend, onSwap }: { 
           <p className="next-up">
             Ensuite : <b>{nextLabel}</b>
           </p>
-          <PrepCard prep={prep} />
+          <PrepCard prep={prep} gear={gear} />
         </div>
         <div className="run-actions" style={{ width: '100%' }}>
           <button className="big quiet" onClick={onExtend}>

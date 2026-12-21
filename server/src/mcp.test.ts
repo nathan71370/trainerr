@@ -65,13 +65,13 @@ test('missing or wrong token: 401', async () => {
   cleanup();
 });
 
-test('initialisation then tool list: four tools, all read-only', async () => {
+test('initialisation then tool list: five tools, all read-only', async () => {
   process.env.MCP_TOKEN = TOKEN;
   const { rpc, cleanup } = setup();
   const init = await rpc('initialize', initialize.params);
   assert.equal(init.result.serverInfo.name, 'trainerr');
   const { result } = await rpc('tools/list');
-  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['get_weekly_summary', 'get_recent_sessions', 'get_program', 'get_exercise_history']);
+  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['get_weekly_summary', 'get_recent_sessions', 'get_program', 'get_exercise_history', 'get_body_weight']);
   for (const t of result.tools) {
     assert.equal(t.annotations.readOnlyHint, true, t.name);
     assert.ok(t.description.length > 20, t.name);
@@ -79,6 +79,7 @@ test('initialisation then tool list: four tools, all read-only', async () => {
   assert.deepEqual(Object.keys(result.tools[0].inputSchema.properties), ['date']);
   assert.deepEqual(Object.keys(result.tools[1].inputSchema.properties), ['limit']);
   assert.deepEqual(Object.keys(result.tools[3].inputSchema.properties), ['exerciseId', 'exerciseName', 'limit']);
+  assert.deepEqual(Object.keys(result.tools[4].inputSchema.properties), ['limit']);
   cleanup();
 });
 
@@ -121,7 +122,12 @@ test('the tools read the real data: review, sessions, program, history of an exe
     'lundi:Séance A', 'mardi:Séance B', 'mercredi:Séance C', 'jeudi:Séance A', 'vendredi:Séance B', 'samedi:Séance C', 'dimanche:null',
   ]);
   assert.equal(prog.workouts.length, 3);
-  assert.deepEqual(prog.workouts[0].items[0], { exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null });
+  assert.deepEqual(prog.workouts[0].items[0], {
+    exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null,
+    restSeconds: 90, restIsGeneral: true, note: '', implement: 'none',
+  });
+  // the curl is a dumbbell exercise of the catalogue: a pair, unless the workout says otherwise
+  assert.equal(prog.workouts[0].items[4].implement, 'dumbbells');
   // only what the member uses: the exercises of the workouts and of the history (here the curl is in both)
   const used = new Set<number>(prog.workouts.flatMap((w: { items: { exerciseId: number }[] }) => w.items.map((i) => i.exerciseId)));
   assert.ok(used.has(pull) && used.has(curl));
@@ -224,5 +230,43 @@ test('no variable and no token: 503; a wrong bearer once a token exists: 401', a
   assert.equal((await post(initialize)).status, 503);
   createMcpToken(db, 1, 'x', 0);
   assert.equal((await post(initialize, 'nope')).status, 401);
+  cleanup();
+});
+
+test('get_program reports the rest, the note and the implement set on an exercise of a workout', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { call, json, cleanup } = setup();
+  const a = (await json('/api/bootstrap?date=2026-12-08')).body.workouts[0];
+  const items = a.items.map((it: Record<string, unknown>, i: number) => (i === 4 ? { ...it, restSeconds: 150, note: 'coudes serrés', implement: 'ez-bar' } : it));
+  const saved = await json(`/api/workouts/${a.id}`, { method: 'PUT', body: JSON.stringify({ items }) });
+  assert.equal(saved.status, 200);
+  const prog = (await call('get_program')).data;
+  const item = prog.workouts[0].items[4];
+  assert.deepEqual([item.restSeconds, item.restIsGeneral, item.note, item.implement], [150, false, 'coudes serrés', 'ez-bar']);
+  assert.deepEqual([prog.workouts[0].items[0].restSeconds, prog.workouts[0].items[0].restIsGeneral], [90, true]);
+  cleanup();
+});
+
+test('get_body_weight: the latest values, newest first, of the member of the token only', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, call, json, cleanup } = setup();
+  assert.deepEqual((await call('get_body_weight')).data, { entries: [] });
+  for (const [date, kg] of [['2026-11-20', 73.2], ['2026-12-01', 72.6], ['2026-12-07', 72.1]] as const) {
+    assert.equal((await json(`/api/body-weights/${date}`, { method: 'PUT', body: JSON.stringify({ kg }) })).status, 200);
+  }
+  // another member's value is never read
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 'demo-b', 'Bob', 0, 0)").run();
+  db.prepare("INSERT INTO body_weights (user_id, local_date, kg, source, created_at) VALUES (2, '2026-12-08', 91.4, 'manual', 0)").run();
+  const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+  const written = changes();
+  assert.deepEqual((await call('get_body_weight')).data, {
+    entries: [
+      { date: '2026-12-07', weightKg: 72.1, source: 'manual' },
+      { date: '2026-12-01', weightKg: 72.6, source: 'manual' },
+      { date: '2026-11-20', weightKg: 73.2, source: 'manual' },
+    ],
+  });
+  assert.deepEqual((await call('get_body_weight', { limit: 1 })).data.entries.map((e: { date: string }) => e.date), ['2026-12-07']);
+  assert.equal(changes(), written, 'read-only');
   cleanup();
 });

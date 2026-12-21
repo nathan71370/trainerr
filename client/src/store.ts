@@ -4,7 +4,7 @@ import { currentPage, loginHref, SignedOutError } from './account';
 import { adviceFor, buildSteps, completeSet, endWarmup, extendRest, skipExercise, skipRest, startRun, swapExercise, warmupLines, type RunState, type Step } from './runner';
 import type { Report } from './ai';
 import { fmtWeight } from './format';
-import type { Bootstrap, EquipmentProfile, Exercise, NotificationPrefs, PerformedSet, Profile, Workout } from './types';
+import type { Bootstrap, EquipmentProfile, Exercise, Gear, NotificationPrefs, PerformedSet, Profile, Workout } from './types';
 
 export type AiRun = { waiting: boolean; report: Report | null; problem: { text: string; code?: string } | null };
 const IDLE_AI_RUN: AiRun = { waiting: false, report: null, problem: null };
@@ -75,6 +75,8 @@ interface State {
   setSchedule(days: (number | null)[]): Promise<void>;
   setRest(restSeconds: number): Promise<void>;
   setEquipment(profile: EquipmentProfile): Promise<void>;
+  /** The member's bars and discs; the screen stays as it is (no full reload). */
+  setGear(gear: Gear): Promise<void>;
   /** The member's AI key was saved or deleted: other screens read `boot.ai.configured`. */
   setAiConfigured(configured: boolean): void;
   /** The analysis request of this tab: it outlives the screen, so a reopened screen shows the waiting state and then the new report. */
@@ -336,6 +338,10 @@ export const useStore = create<State>((set, get) => ({
   async setEquipment(equipment) {
     await api.setSettings({ equipment });
     await get().load();
+  },
+  async setGear(gear) {
+    const settings = await api.setSettings({ gear });
+    set((s) => (s.boot ? { boot: { ...s.boot, settings } } : {}));
   },
   async analyseAi() {
     if (get().aiRun.waiting) return;

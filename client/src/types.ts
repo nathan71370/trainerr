@@ -8,6 +8,33 @@ export type Equipment = (typeof EQUIPMENT)[number];
 
 export type EquipmentProfile = { mode: 'gym' } | { mode: 'home'; items: Equipment[] };
 
+/** What a weighted exercise is loaded on (same list as server/src/gear.ts). `dumbbells`: a pair, the logged weight is one dumbbell's; `dumbbell`: a single one. */
+export const IMPLEMENTS = ['barbell', 'ez-bar', 'dumbbells', 'dumbbell', 'none'] as const;
+export type Implement = (typeof IMPLEMENTS)[number];
+
+/** Discs of one weight; `count`: how many the member owns in total. */
+export interface Plate {
+  kg: number;
+  count: number;
+}
+
+/** The member's bars and discs, in kg; null = they do not have that bar. `dumbbell`: one handle with its collars. */
+export interface Gear {
+  barbell: number | null;
+  ezBar: number | null;
+  dumbbell: number | null;
+  plates: Plate[];
+}
+
+/** The body weight noted on a day (private to its member). */
+export interface BodyWeight {
+  /** local YYYY-MM-DD */
+  date: string;
+  kg: number;
+  /** `manual`, or the name of an import */
+  source: string;
+}
+
 export interface Exercise {
   id: number;
   name: string;
@@ -36,6 +63,12 @@ export interface WorkoutItem {
   targetMin: number | null;
   targetMax: number | null;
   weight: number | null;
+  /** rest after each set of this exercise, in seconds; null or absent = the general rest of the settings */
+  restSeconds?: number | null;
+  /** a free instruction for this exercise in this workout (« pieds surélevés ») */
+  note?: string;
+  /** what it is loaded on; null or absent = automatic, from the exercise's equipment */
+  implement?: Implement | null;
 }
 
 export interface Workout {
@@ -179,7 +212,9 @@ export interface Bootstrap {
   accountHref: string | null;
   me: Me;
   /** equipment: null = never chosen */
-  settings: { restSeconds: number; equipment: EquipmentProfile | null; notifications: NotificationPrefs };
+  settings: { restSeconds: number; equipment: EquipmentProfile | null; gear: Gear; notifications: NotificationPrefs };
+  /** the latest body weight noted; null when none */
+  bodyWeight: { date: string; kg: number } | null;
   /** Web Push key; null without sign-in or when the server cannot send notifications */
   push: { publicKey: string } | null;
   /** AI coach: null when the server has it switched off (no SECRET_KEY) */
@@ -273,6 +308,8 @@ export interface StatsPoint {
   seconds: number;
   volumeKg: number;
   best: BestSet | null;
+  /** own stats, on an exercise with `bodyLoad`: the body weight (kg) at the date of that session */
+  bodyKg?: number;
 }
 
 export interface StatsExercise {
@@ -287,6 +324,8 @@ export interface StatsExercise {
   best: BestSet | null;
   previousBest: BestSet | null;
   points: StatsPoint[];
+  /** own stats only: the body is lifted on this exercise (pull-ups, dips…), each point has its `bodyKg` */
+  bodyLoad?: true;
 }
 
 /** Stats over a period (GET /api/stats). */

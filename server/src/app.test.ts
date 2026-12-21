@@ -463,6 +463,52 @@ test('a workout can be created, have its exercises replaced and be deleted', asy
   cleanup();
 });
 
+test('each exercise of a workout keeps its own rest time, note and implement', async () => {
+  const { json, cleanup } = setup();
+  const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
+  const a = boot.workouts[0];
+  // nothing set: the general rest, no note, the automatic implement
+  assert.deepEqual([a.items[0].restSeconds, a.items[0].note, a.items[0].implement], [null, '', null]);
+  const base = { exerciseId: a.items[0].exerciseId, sets: 3, targetMin: 3, targetMax: 5, weight: null };
+  let r = await json(`/api/workouts/${a.id}`, put({ items: [{ ...base, restSeconds: 150, note: '  pieds surélevés  ', implement: 'barbell' }, base, { ...base, restSeconds: null, note: '', implement: null }] }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.items.map((i: Body) => [i.restSeconds, i.note, i.implement]), [[150, 'pieds surélevés', 'barbell'], [null, '', null], [null, '', null]]);
+  const again = (await json('/api/bootstrap?date=2026-11-06')).body.workouts[0];
+  assert.deepEqual(again.items, r.body.items);
+  // a workout created with them
+  r = await json('/api/workouts', post({ name: 'Séance D', items: [{ ...base, restSeconds: 45, note: 'avec un sac lesté', implement: 'dumbbell' }] }));
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.items[0].restSeconds, r.body.items[0].note, r.body.items[0].implement], [45, 'avec un sac lesté', 'dumbbell']);
+  // refused, and nothing changes
+  for (const bad of [{ restSeconds: 5 }, { restSeconds: 601 }, { restSeconds: 90.5 }, { restSeconds: '90' }, { note: 'x'.repeat(201) }, { note: 12 }, { implement: 'kettlebell' }, { implement: 3 }]) {
+    r = await json(`/api/workouts/${a.id}`, put({ items: [{ ...base, ...bad }] }));
+    assert.equal(r.status, 400, JSON.stringify(bad));
+  }
+  assert.equal((await json(`/api/workouts/${a.id}`, put({ items: [{ ...base, note: ` ${'x'.repeat(200)} ` }] }))).status, 200, '200 characters after trimming');
+  cleanup();
+});
+
+test('bars and discs are a personal setting, checked by the server', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('demo-a', { name: 'Ada' });
+  const bob = as('demo-b', { name: 'Bob' });
+  const none = { barbell: null, ezBar: null, dumbbell: null, plates: [] };
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.gear, none);
+  let r = await ada('/api/settings', put({ gear: { barbell: 7, dumbbell: 1.5, plates: [{ kg: 2, count: 4 }, { kg: 10, count: 2 }] } }));
+  assert.equal(r.status, 200);
+  const saved = { barbell: 7, ezBar: null, dumbbell: 1.5, plates: [{ kg: 10, count: 2 }, { kg: 2, count: 4 }] };
+  assert.deepEqual(r.body.gear, saved);
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.gear, saved);
+  assert.deepEqual((await bob('/api/bootstrap?date=2026-11-06')).body.settings.gear, none);
+  r = await ada('/api/settings', put({ gear: { barbell: 7, plates: [{ kg: 100, count: 2 }] } }));
+  assert.equal(r.status, 400);
+  r = await ada('/api/settings', put({ restSeconds: 120, gear: 'none' }));
+  assert.equal(r.status, 400);
+  const after = (await ada('/api/bootstrap?date=2026-11-06')).body.settings;
+  assert.deepEqual([after.gear, after.restSeconds], [saved, 90], 'a refused request changes nothing');
+  cleanup();
+});
+
 test('deleting a workout frees the schedule days that reference it', async () => {
   const { json, cleanup } = setup();
   const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
@@ -930,7 +976,7 @@ test('copying a programme brings workouts, schedule and custom exercises, withou
   const adaBoot = (await ada('/api/bootstrap?date=2026-11-06')).body;
   const custom = (await ada('/api/exercises', post({ name: 'Tirage maison', muscles: 'Dos', weighted: true, notes: 'Lent.' }))).body;
   const a = adaBoot.workouts[0];
-  const items = [...a.items.map((i: Body) => ({ ...i, weight: 20 })), { exerciseId: custom.id, sets: 2, targetMin: 8, targetMax: 10, weight: 30 }];
+  const items = [...a.items.map((i: Body) => ({ ...i, weight: 20 })), { exerciseId: custom.id, sets: 2, targetMin: 8, targetMax: 10, weight: 30, restSeconds: 120, note: 'tirage lent', implement: 'barbell' }];
   await ada(`/api/workouts/${a.id}`, put({ items }));
   const source = (await ada('/api/bootstrap?date=2026-11-06')).body;
 
@@ -963,6 +1009,9 @@ test('copying a programme brings workouts, schedule and custom exercises, withou
   assert.deepEqual({ ...mine[0], id: 0 }, { ...custom, id: 0 });
   assert.equal(copies[0].items.at(-1).exerciseId, mine[0].id);
   assert.deepEqual(copies[0].items.map((i: Body) => [i.sets, i.targetMin, i.targetMax]), source.workouts[0].items.map((i: Body) => [i.sets, i.targetMin, i.targetMax]));
+  // the rest time, the note and the implement of each exercise come along
+  assert.deepEqual([copies[0].items.at(-1).restSeconds, copies[0].items.at(-1).note, copies[0].items.at(-1).implement], [120, 'tirage lent', 'barbell']);
+  assert.deepEqual([copies[0].items[0].restSeconds, copies[0].items[0].note, copies[0].items[0].implement], [null, '', null]);
 
   // the source is untouched
   const after = (await ada('/api/bootstrap?date=2026-11-06')).body;
@@ -1105,7 +1154,7 @@ test('the equipment profile is saved per member, validated, and restSeconds alon
   assert.equal((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, null);
   let r = await ada('/api/settings', put({ equipment: { mode: 'home', items: ['dumbbells', 'bodyweight', 'dumbbells'] } }));
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { restSeconds: 90, equipment: { mode: 'home', items: ['dumbbells'] }, notifications: { sessions: 'all', likes: true } });
+  assert.deepEqual(r.body, { restSeconds: 90, equipment: { mode: 'home', items: ['dumbbells'] }, gear: { barbell: null, ezBar: null, dumbbell: null, plates: [] }, notifications: { sessions: 'all', likes: true } });
   assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'home', items: ['dumbbells'] });
   assert.equal((await bob('/api/bootstrap?date=2026-11-06')).body.settings.equipment, null);
   r = await bob('/api/settings', put({ equipment: { mode: 'gym' } }));
@@ -1115,7 +1164,7 @@ test('the equipment profile is saved per member, validated, and restSeconds alon
   assert.deepEqual(r, { status: 400, body: { error: 'matériel invalide' } });
   assert.equal((await ada('/api/settings', put({}))).status, 400);
   r = await ada('/api/settings', put({ restSeconds: 120 }));
-  assert.deepEqual(r.body, { restSeconds: 120, equipment: { mode: 'home', items: ['dumbbells'] }, notifications: { sessions: 'all', likes: true } });
+  assert.deepEqual(r.body, { restSeconds: 120, equipment: { mode: 'home', items: ['dumbbells'] }, gear: { barbell: null, ezBar: null, dumbbell: null, plates: [] }, notifications: { sessions: 'all', likes: true } });
   r = await ada('/api/settings', put({ restSeconds: 2, equipment: { mode: 'gym' } }));
   assert.equal(r.status, 400);
   assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'home', items: ['dumbbells'] }, 'a refused request changes nothing');

@@ -6,10 +6,12 @@ import { z } from 'zod';
 import { isValidDate, weeklySummary } from './weekly.ts';
 import { LOCAL_USER_ID } from './users.ts';
 import { userForMcpToken } from './mcpTokens.ts';
+import { autoImplementOf, isImplement } from './gear.ts';
+import { latestBodyWeights } from './bodyWeight.ts';
 
 /**
  * Trainerr's MCP server, read-only: an assistant reads the weekly review,
- * the completed sessions and the program from it. No tool writes to the database.
+ * the completed sessions, the program and the member's own body weight from it. No tool writes to the database.
  *
  * No session: each HTTP request gets a fresh server and transport
  * (the "stateless" mode of the Streamable HTTP transport).
@@ -75,8 +77,10 @@ function program(db: DatabaseSync, userId: number) {
     weighted: e.weighted === 1,
     unilateral: e.unilateral === 1,
   }));
+  const rest = db.prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'restSeconds'").get(userId) as { value: string } | undefined;
+  const generalRest = Number(rest?.value ?? 90);
   const items = db.prepare(
-    `SELECT i.exercise_id, e.name, e.mode, i.sets, i.target_min, i.target_max, i.weight
+    `SELECT i.exercise_id, e.name, e.mode, e.equipment, i.sets, i.target_min, i.target_max, i.weight, i.rest_seconds, i.note, i.implement
      FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE i.workout_id = ? ORDER BY i.position, i.id`,
   );
   const workouts = (db.prepare('SELECT id, name, subtitle, warmup FROM workouts WHERE user_id = ? ORDER BY position, id').all(userId) as Row[]).map((w) => ({
@@ -93,6 +97,12 @@ function program(db: DatabaseSync, userId: number) {
       targetMin: i.target_min,
       targetMax: i.target_max,
       weightKg: i.weight,
+      // the rest after each set of this exercise; restIsGeneral: nothing set on the exercise, the general rest applies
+      restSeconds: (i.rest_seconds as number | null) ?? generalRest,
+      restIsGeneral: i.rest_seconds === null,
+      note: i.note,
+      // what it is loaded on: barbell, ez-bar, dumbbells (a pair, weightKg is one dumbbell's), dumbbell (a single one) or none
+      implement: isImplement(i.implement) ? i.implement : autoImplementOf(i.equipment as string | null),
     })),
   }));
   const byDay = new Map((db.prepare('SELECT weekday, workout_id FROM schedule WHERE user_id = ?').all(userId) as { weekday: number; workout_id: number | null }[]).map((r) => [r.weekday, r.workout_id]));
@@ -100,8 +110,7 @@ function program(db: DatabaseSync, userId: number) {
     const id = byDay.get(i) ?? null;
     return { day, workoutId: id, workoutName: workouts.find((w) => w.id === id)?.name ?? null };
   });
-  const rest = db.prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'restSeconds'").get(userId) as { value: string } | undefined;
-  return { restSeconds: Number(rest?.value ?? 90), schedule, workouts, exercises };
+  return { restSeconds: generalRest, schedule, workouts, exercises };
 }
 
 /** At most 10 exercises, so a short word never dumps the whole catalogue. */
@@ -172,7 +181,7 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
 
   server.registerTool('get_program', {
     title: 'Programme d’entraînement',
-    description: 'Le programme : planning de la semaine (quelle séance quel jour, null = repos), séances avec leurs exercices (séries, fourchette visée, charge réglée), liste des exercices et temps de repos.',
+    description: 'Le programme : planning de la semaine (quelle séance quel jour, null = repos), séances avec leurs exercices (séries, fourchette visée, charge réglée, repos après chaque série — restIsGeneral quand c’est le repos général —, consigne libre, matériel chargé : barbell, ez-bar, dumbbells, dumbbell ou none), liste des exercices et temps de repos général.',
     annotations: readOnly,
   }, () => run(() => program(db, userId)));
 
@@ -186,6 +195,13 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
     },
     annotations: readOnly,
   }, ({ exerciseId, exerciseName, limit }) => run(() => exerciseHistory(db, userId, { exerciseId, exerciseName, limit: limit ?? 10 })));
+
+  server.registerTool('get_body_weight', {
+    title: 'Poids du corps',
+    description: 'Les dernières pesées du membre, de la plus récente à la plus ancienne : date, poids en kg et origine (manual = saisie à la main, sinon le nom de l’import). Une valeur par jour au plus.',
+    inputSchema: { limit: z.number().int().min(1).max(365).optional().describe('Nombre de pesées (défaut 10, max 365)') },
+    annotations: readOnly,
+  }, ({ limit }) => run(() => ({ entries: latestBodyWeights(db, userId, limit ?? 10).map((w) => ({ date: w.date, weightKg: w.kg, source: w.source })) })));
 
   return server;
 }

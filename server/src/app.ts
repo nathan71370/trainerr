@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { extname, join } from 'node:path';
 import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
 import { parseProfile, readProfile } from './equipment.ts';
+import { isImplement, parseGear, readGear } from './gear.ts';
+import { cleanBodyKg, deleteBodyWeight, latestBodyWeights, listBodyWeights, MANUAL, recordBodyWeight } from './bodyWeight.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
@@ -98,6 +100,9 @@ function itemJson(r: WorkoutItemRow) {
     targetMin: r.target_min,
     targetMax: r.target_max,
     weight: r.weight,
+    restSeconds: r.rest_seconds,
+    note: r.note,
+    implement: r.implement,
   };
 }
 
@@ -167,6 +172,13 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   const scheduleJson = (userId: number) => scheduleOf(db, userId);
   const restSeconds = (userId: number) => Number(getUserSetting(db, userId, 'restSeconds') ?? 90);
   const equipmentOf = (userId: number) => readProfile(getUserSetting(db, userId, 'equipment'));
+  const gearOf = (userId: number) => readGear(getUserSetting(db, userId, 'gear'));
+  const settingsJson = (userId: number) => ({ restSeconds: restSeconds(userId), equipment: equipmentOf(userId), gear: gearOf(userId), notifications: readPrefs(db, userId) });
+  /** the member's latest body weight; private: only ever read for `me(c)` */
+  const bodyWeightJson = (userId: number) => {
+    const w = latestBodyWeights(db, userId, 1)[0];
+    return w ? { date: w.date, kg: w.kg } : null;
+  };
   const exerciseOf = (id: unknown, userId: number) => (isInt(id) ? (q.exercise.get(id, userId) as unknown as ExerciseRow | undefined) : undefined);
   const workoutOf = (id: unknown, userId: number) => (isInt(id) ? (q.workout.get(id, userId) as unknown as WorkoutRow | undefined) : undefined);
   const programJson = (userId: number) => ({
@@ -254,7 +266,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       authMode: auth.mode,
       accountHref: auth.accountHref?.() ?? null,
       me: meJson(uid),
-      settings: { restSeconds: restSeconds(uid), equipment: equipmentOf(uid), notifications: readPrefs(db, uid) },
+      settings: settingsJson(uid),
+      bodyWeight: bodyWeightJson(uid),
       push: pusher() ? { publicKey: pusher()!.publicKey } : null,
       ai: ai ? { configured: !!db.prepare('SELECT 1 FROM ai_settings WHERE user_id = ?').get(uid) } : null,
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
@@ -455,16 +468,43 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const hasRest = b.restSeconds !== undefined;
     const hasEquipment = b.equipment !== undefined;
     const hasNotifications = b.notifications !== undefined;
-    if (!hasRest && !hasEquipment && !hasNotifications) return c.json({ error: 'réglage manquant' }, 400);
+    const hasGear = b.gear !== undefined;
+    if (!hasRest && !hasEquipment && !hasNotifications && !hasGear) return c.json({ error: 'réglage manquant' }, 400);
     if (hasRest && (!isInt(b.restSeconds) || b.restSeconds < 10 || b.restSeconds > 600)) return c.json({ error: 'repos entre 10 et 600 s' }, 400);
     const profile = hasEquipment ? parseProfile(b.equipment) : undefined;
     if (hasEquipment && !profile) return c.json({ error: 'matériel invalide' }, 400);
     const prefs = hasNotifications ? parsePrefs(b.notifications) : undefined;
     if (hasNotifications && !prefs) return c.json({ error: 'notifications invalides' }, 400);
+    const gear = hasGear ? parseGear(b.gear) : undefined;
+    if (hasGear && !gear) return c.json({ error: 'barres ou disques invalides' }, 400);
     if (hasRest) setUserSetting(db, me(c), 'restSeconds', String(b.restSeconds));
     if (profile) setUserSetting(db, me(c), 'equipment', JSON.stringify(profile));
     if (prefs) savePrefs(db, me(c), prefs);
-    return c.json({ restSeconds: restSeconds(me(c)), equipment: equipmentOf(me(c)), notifications: readPrefs(db, me(c)) });
+    if (gear) setUserSetting(db, me(c), 'gear', JSON.stringify(gear));
+    return c.json(settingsJson(me(c)));
+  });
+
+  // ---- body weight: one value a day, private (the caller's own only, never on a member page or in the feed) ----
+  app.get('/api/body-weights', (c) => {
+    const from = c.req.query('from');
+    const to = c.req.query('to');
+    if ((from !== undefined && !isValidDate(from)) || (to !== undefined && !isValidDate(to))) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
+    if (from !== undefined && to !== undefined && from > to) return c.json({ error: 'la période commence après sa fin' }, 400);
+    return c.json(listBodyWeights(db, me(c), { from, to }));
+  });
+  app.put('/api/body-weights/:date', async (c) => {
+    const date = c.req.param('date');
+    if (!isValidDate(date)) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
+    const b = (await c.req.json().catch(() => ({}))) as Json;
+    const kg = cleanBodyKg(b?.kg);
+    if (kg === undefined) return c.json({ error: 'poids entre 20 et 400 kg' }, 400);
+    recordBodyWeight(db, me(c), date, kg, MANUAL, now());
+    return c.json({ date, kg, source: MANUAL });
+  });
+  app.delete('/api/body-weights/:date', (c) => {
+    const date = c.req.param('date');
+    if (!isValidDate(date) || !deleteBodyWeight(db, me(c), date)) return c.json({ error: 'pesée inconnue' }, 404);
+    return c.json({ ok: true, bodyWeight: bodyWeightJson(me(c)) });
   });
 
   // ---- completed sessions (history) ----
@@ -702,7 +742,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   };
   app.get('/api/stats', (c) => {
     const r = statsQuery(c);
-    return r.error ?? c.json(statsSummary(db, me(c), r.opts));
+    // one's own stats also carry the real load of the bodyweight exercises (body weight + added load)
+    return r.error ?? c.json(statsSummary(db, me(c), { ...r.opts, own: true }));
   });
 
   // ---- the member and the others ----
@@ -752,7 +793,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   });
 
   // Copies another member's workouts and schedule into the caller's: workouts after the existing ones,
-  // only the empty days of the schedule, custom exercises as the caller's own (one of the same name is reused), no weights.
+  // only the empty days of the schedule, custom exercises as the caller's own (one of the same name is reused), no weights;
+  // each exercise keeps its rest time, its note and what it is loaded on.
   app.post('/api/members/:id/program/copy', (c) => {
     const uid = me(c);
     const from = memberParam(c);
@@ -776,7 +818,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       const source = q.workouts.all(from) as unknown as WorkoutRow[];
       const ids = appendWorkouts(db, uid, now(), source.map((w) => ({
         name: w.name, subtitle: w.subtitle, warmup: w.warmup,
-        items: (q.items.all(w.id) as unknown as WorkoutItemRow[]).map((it) => ({ exerciseId: ownExercise(it.exercise_id), sets: it.sets, targetMin: it.target_min, targetMax: it.target_max })),
+        items: (q.items.all(w.id) as unknown as WorkoutItemRow[]).map((it) => ({
+          exerciseId: ownExercise(it.exercise_id), sets: it.sets, targetMin: it.target_min, targetMax: it.target_max,
+          restSeconds: it.rest_seconds, note: it.note, implement: isImplement(it.implement) ? it.implement : null,
+        })),
       })));
       source.forEach((w, i) => workoutIds.set(w.id, ids[i]));
       fillEmptyDays(db, uid, scheduleJson(from).map((d) => (d === null ? null : workoutIds.get(d) ?? null)));
