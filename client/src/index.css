@@ -30,11 +30,13 @@ body {
 }
 
 /* ---------- shell ---------- */
-.nav {
-  padding-top: calc(env(safe-area-inset-top) + 24px);
-}
 /* every tap target at least 44 px high (phones, the tablet) */
 @media (min-width: 761px) {
+  /* the side column only: on a phone the nav is the bottom tab bar, and the top inset (62 px on an installed
+     iPhone app) would be added above its icons */
+  .nav {
+    padding-top: calc(env(safe-area-inset-top) + 24px);
+  }
   .nav .wordmark {
     display: flex;
     align-items: center;
