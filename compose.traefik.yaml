@@ -11,6 +11,7 @@
 # Settings (in a .env file next to this one, or in the environment):
 #   TRAINERR_HOST        required, the hostname to serve
 #   MCP_TOKEN            Bearer token of the read-only MCP server (unset = MCP disabled)
+#   FEED_TOKEN           Bearer token of the activity feed for another app, /api/v1/feed (unset = off)
 #   SECRET_KEY           secret that seals the members' AI keys (unset = AI coach off)
 #   AI_ALLOWED_HOSTS     private hosts allowed as AI services (optional)
 #   GOOGLE_HEALTH_CLIENT_ID, GOOGLE_HEALTH_CLIENT_SECRET
@@ -28,6 +29,8 @@ services:
     environment:
       # Bearer token of the MCP server (/mcp, read-only). Unset = MCP disabled (503).
       MCP_TOKEN: ${MCP_TOKEN:-}
+      # Bearer token of the activity feed for another app (/api/v1/feed, read-only). Unset = off (503).
+      FEED_TOKEN: ${FEED_TOKEN:-}
       # Secret that seals the AI keys members paste in Settings (16 characters or more). Unset = AI coach off.
       SECRET_KEY: ${SECRET_KEY:-}
       # Private hosts members may use as their AI service (host or host:port, comma-separated).

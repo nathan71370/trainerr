@@ -88,6 +88,7 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `PORT` | port the server listens on, inside the container | `3000` |
 | `DATA_DIR` | folder of the database, the photos and the Garmin token | `/data` in the image |
 | `MCP_TOKEN` | Bearer token of the MCP server for the first member; members can also create their own in Settings | unset |
+| `FEED_TOKEN` | Bearer token of `GET /api/v1/feed`: the activity feed (who finished which workout, when, how long) for another app, read only; needs sign-in | unset |
 | `AUTH_MODE` | `none`, or `oidc` for sign-in (set by `compose.oidc.yaml`) | `none` |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the OpenID Connect provider and this app's client | required with `oidc` |
 | `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` and for Google Health |

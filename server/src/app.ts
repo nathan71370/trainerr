@@ -28,6 +28,7 @@ import type { AiOptions } from './ai/types.ts';
 import { createMcpToken, deleteMcpToken, listMcpTokens } from './mcpTokens.ts';
 import { sessionRecords } from './records.ts';
 import { feedPage } from './feed.ts';
+import { handleFeedRequest } from './feedDoor.ts';
 import { memberCards } from './members.ts';
 import { likeSession, unlikeSession, likers, likeCount, hasLiked } from './likes.ts';
 import {
@@ -222,6 +223,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   };
 
   app.get('/api/health', (c) => c.json({ ok: true }));
+
+  // The feed for another app: its own Bearer token (FEED_TOKEN) instead of a session, so it is declared before the
+  // member guard below, and listed in the public paths of the sign-in layer. See feedDoor.ts.
+  app.get('/api/v1/feed', (c) => handleFeedRequest(c.req.raw, db, social()));
 
   // AUTH_MODE=oidc: sign-in routes, then a session is required (except on the public paths)
   if (auth.middleware) app.use('*', auth.middleware);

@@ -17,6 +17,8 @@ services:
     environment:
       # Bearer token of the MCP server (/mcp, read-only). Unset = MCP disabled (503).
       MCP_TOKEN: ${MCP_TOKEN:-}
+      # Bearer token of the activity feed for another app (/api/v1/feed, read-only, needs sign-in). Unset = off (503).
+      FEED_TOKEN: ${FEED_TOKEN:-}
       # Secret that seals the AI keys members paste in Settings (16 characters or more). Unset = AI coach off.
       SECRET_KEY: ${SECRET_KEY:-}
       # Private hosts members may use as their AI service (host or host:port, comma-separated).

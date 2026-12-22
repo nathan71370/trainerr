@@ -25,8 +25,8 @@ export const noAuth: AuthLayer = { mode: 'none', identify: () => undefined };
 
 const REQUIRED_OIDC = ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'OIDC_CLIENT_SECRET', 'APP_URL'] as const;
 
-/** Served without a session: the MCP endpoint has its own token, the PWA shell must load offline, the legal pages are public. */
-const PUBLIC_EXACT = new Set(['/api/health', '/mcp', '/manifest.webmanifest', '/sw.js', '/offline.html', '/about.html', '/privacy.html', '/terms.html']);
+/** Served without a session: the MCP endpoint and the feed for another app have their own tokens, the PWA shell must load offline, the legal pages are public. */
+const PUBLIC_EXACT = new Set(['/api/health', '/mcp', '/api/v1/feed', '/manifest.webmanifest', '/sw.js', '/offline.html', '/about.html', '/privacy.html', '/terms.html']);
 export const isPublicPath = (path: string): boolean => PUBLIC_EXACT.has(path) || path.startsWith('/icons/');
 
 /** `provider`: for tests; by default the provider at OIDC_ISSUER. */
