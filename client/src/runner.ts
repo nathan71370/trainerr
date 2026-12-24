@@ -3,8 +3,9 @@
  * state (current step, phase, end of the rest, log of the sets done).
  * Everything is pure: the state is serialisable and survives a reload.
  */
-import type { Exercise, Implement, Mode, PerformedSet, Workout } from './types';
+import type { Exercise, Implement, Mode, PerformedSet, Workout, WorkoutItem } from './types';
 import { autoImplement, implementOf } from './plates';
+import { pairLinks } from './superset';
 
 export interface Step {
   itemIndex: number;
@@ -23,6 +24,12 @@ export interface Step {
   implement: Implement;
   /** the exercise of the program when this set is done on another one (replaced for this session) */
   plannedExerciseId?: number;
+  /** what the progress bar and "skip" treat as one block: the item, or the first item of its superset */
+  group: number;
+  /** superset: the item this exercise is paired with; absent outside a superset */
+  partner?: number;
+  /** superset: the next step is the partner's set, done right away; the rest comes after that one */
+  chain?: boolean;
 }
 
 /**
@@ -63,50 +70,80 @@ function swapAt(swaps: Swap[], itemIndex: number, setIndex: number): Swap | unde
   return found;
 }
 
+/**
+ * One step per set. The sets of an exercise follow each other, except in a superset: there the two exercises
+ * alternate (A1 B1, A2 B2…), the first of each round chains into the second, and the sets one of them has
+ * in excess come last, one by one.
+ */
 export function buildSteps(workout: Workout, exercises: Exercise[], swaps: Swap[] = []): Step[] {
   const byId = new Map(exercises.map((e) => [e.id, e]));
+  // an exercise deleted since has no step: its item is left out before pairing, so nothing chains into a hole
+  const present = workout.items.map((item, itemIndex) => ({ item, itemIndex })).filter(({ item }) => byId.has(item.exerciseId));
+  const links = pairLinks(present.map(({ item }) => item));
   const steps: Step[] = [];
-  workout.items.forEach((item, itemIndex) => {
-    const planned = byId.get(item.exerciseId);
-    if (!planned) return;
-    for (let setIndex = 0; setIndex < item.sets; setIndex++) {
-      // a replacement deleted since falls back to the exercise of the program
-      const other = byId.get(swapAt(swaps, itemIndex, setIndex)?.exerciseId ?? -1);
-      if (other && other.id !== planned.id) {
-        // the range only carries over when it counts the same thing; the load of the program never does
-        const sameMode = other.mode === planned.mode;
-        steps.push({
-          itemIndex,
-          exerciseId: other.id,
-          setIndex,
-          setCount: item.sets,
-          mode: other.mode,
-          targetMin: sameMode ? item.targetMin : null,
-          targetMax: sameMode ? item.targetMax : null,
-          weight: null,
-          // the rest is the one planned here; the note and the implement were about the exercise of the program
-          restSeconds: item.restSeconds ?? null,
-          note: '',
-          implement: autoImplement(other.equipment),
-          plannedExerciseId: planned.id,
-        });
-        continue;
-      }
+  for (let n = 0; n < present.length; n++) {
+    if (!links[n]) {
+      steps.push(...itemSteps(present[n].item, present[n].itemIndex, byId, swaps, present[n].itemIndex));
+      continue;
+    }
+    const [a, b] = [present[n], present[n + 1]];
+    // one rest for the pair: each exercise's own, otherwise its partner's (otherwise the general one)
+    const rest = (own: WorkoutItem, other: WorkoutItem) => own.restSeconds ?? other.restSeconds ?? null;
+    const first = itemSteps(a.item, a.itemIndex, byId, swaps, a.itemIndex).map((s) => ({ ...s, partner: b.itemIndex, restSeconds: rest(a.item, b.item) }));
+    const second = itemSteps(b.item, b.itemIndex, byId, swaps, a.itemIndex).map((s) => ({ ...s, partner: a.itemIndex, restSeconds: rest(b.item, a.item) }));
+    for (let round = 0; round < Math.max(first.length, second.length); round++) {
+      if (first[round]) steps.push(second[round] ? { ...first[round], chain: true } : first[round]);
+      if (second[round]) steps.push(second[round]);
+    }
+    n++;
+  }
+  return steps;
+}
+
+/** The steps of one item of the workout, with the replacements of this session. */
+function itemSteps(item: WorkoutItem, itemIndex: number, byId: Map<number, Exercise>, swaps: Swap[], group: number): Step[] {
+  const steps: Step[] = [];
+  const planned = byId.get(item.exerciseId);
+  if (!planned) return steps;
+  for (let setIndex = 0; setIndex < item.sets; setIndex++) {
+    // a replacement deleted since falls back to the exercise of the program
+    const other = byId.get(swapAt(swaps, itemIndex, setIndex)?.exerciseId ?? -1);
+    if (other && other.id !== planned.id) {
+      // the range only carries over when it counts the same thing; the load of the program never does
+      const sameMode = other.mode === planned.mode;
       steps.push({
         itemIndex,
-        exerciseId: planned.id,
+        exerciseId: other.id,
         setIndex,
         setCount: item.sets,
-        mode: planned.mode,
-        targetMin: item.targetMin,
-        targetMax: item.targetMax,
-        weight: item.weight,
+        mode: other.mode,
+        targetMin: sameMode ? item.targetMin : null,
+        targetMax: sameMode ? item.targetMax : null,
+        weight: null,
+        // the rest is the one planned here; the note and the implement were about the exercise of the program
         restSeconds: item.restSeconds ?? null,
-        note: item.note ?? '',
-        implement: implementOf(item, planned),
+        note: '',
+        implement: autoImplement(other.equipment),
+        plannedExerciseId: planned.id,
+        group,
       });
+      continue;
     }
-  });
+    steps.push({
+      itemIndex,
+      exerciseId: planned.id,
+      setIndex,
+      setCount: item.sets,
+      mode: planned.mode,
+      targetMin: item.targetMin,
+      targetMax: item.targetMax,
+      weight: item.weight,
+      restSeconds: item.restSeconds ?? null,
+      note: item.note ?? '',
+      implement: implementOf(item, planned),
+      group,
+    });
+  }
   return steps;
 }
 
@@ -147,6 +184,7 @@ export function endWarmup(state: RunState): RunState {
 /**
  * `generalRest`: the member's rest in seconds, used when the exercise just done has none of its own.
  * The rest is the one of the exercise just done, also before the first set of the next exercise.
+ * In a superset, the first exercise of a round chains into the second with no rest: the timer starts after the pair.
  */
 export function completeSet(state: RunState, steps: Step[], result: PerformedSet, now: number, generalRest: number): RunState {
   const step = steps[state.stepIndex];
@@ -155,6 +193,7 @@ export function completeSet(state: RunState, steps: Step[], result: PerformedSet
   const log = [...state.log, { exerciseId: step.exerciseId, setIndex: step.setIndex, ...result, doneAt: now }];
   const next = state.stepIndex + 1;
   if (next >= steps.length) return { ...state, log, phase: 'done', restEndsAt: null };
+  if (step.chain) return { ...state, log, stepIndex: next, phase: 'work', restEndsAt: null };
   return { ...state, log, stepIndex: next, phase: 'rest', restEndsAt: now + restSeconds * 1000 };
 }
 
@@ -168,11 +207,11 @@ export function extendRest(state: RunState, seconds: number): RunState {
   return { ...state, restEndsAt: state.restEndsAt + seconds * 1000 };
 }
 
-/** Skips the rest of the current exercise; ends the session if nothing is left after it. */
+/** Skips the rest of the current exercise (of both exercises, in a superset); ends the session if nothing is left after it. */
 export function skipExercise(state: RunState, steps: Step[]): RunState {
   const cur = steps[state.stepIndex];
   if (!cur || state.phase === 'done' || state.phase === 'warmup') return state;
-  const next = steps.findIndex((s, i) => i > state.stepIndex && s.itemIndex !== cur.itemIndex);
+  const next = steps.findIndex((s, i) => i > state.stepIndex && s.group !== cur.group);
   if (next === -1) return { ...state, phase: 'done', restEndsAt: null };
   return { ...state, stepIndex: next, phase: 'work', restEndsAt: null };
 }
@@ -303,13 +342,13 @@ export interface Prep {
 
 /**
  * Preparation of step `stepIndex` if it opens a new exercise, otherwise null
- * (between two sets of the same exercise, there is nothing to change).
+ * (between two sets of the same exercise, there is nothing to change; in a superset the two exercises
+ * alternate, and each one is only prepared before its first set).
  */
 export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug'>, last: LastSets): Prep | null {
   const step = steps[stepIndex];
   if (!step) return null;
-  const before = steps[stepIndex - 1];
-  if (before && before.itemIndex === step.itemIndex) return null;
+  if (steps.slice(0, stepIndex).some((s) => s.itemIndex === step.itemIndex)) return null;
 
   const sets = last?.sets ?? [];
   const value = (s: PerformedSet) => (exercise.mode === 'time' ? s.seconds : s.reps);

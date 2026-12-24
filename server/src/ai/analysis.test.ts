@@ -772,6 +772,20 @@ test('applying a swap keeps the rest and resets the note and the implement of th
   cleanup();
 });
 
+test('a superset goes through a change of sets untouched, and is undone when its second exercise is removed', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [
+    S({ workoutId: w, kind: 'sets', ref: B1.slug, weight: null, sets: 5 }),
+    S({ workoutId: w, kind: 'remove', ref: B1.slug, weight: null }),
+  ]);
+  const links = () => (db.prepare('SELECT superset FROM workout_items WHERE workout_id = ? ORDER BY position').all(wid) as { superset: number }[]).map((r) => r.superset);
+  db.prepare('UPDATE workout_items SET superset = 1 WHERE workout_id = ? AND position = 0').run(wid);
+  assert.equal((await suggestion(ada, 1, 'apply')).status, 200);
+  assert.deepEqual(links(), [1, 0, 0]);
+  assert.equal((await suggestion(ada, 2, 'apply')).status, 200);
+  assert.deepEqual(links(), [0, 0], 'the first one is not linked to the exercise that came after the pair');
+  cleanup();
+});
+
 test('applying an add with a place puts it right after that exercise; outdated once that exercise is gone', async () => {
   const other = FREE.find((e) => e.slug !== B1.slug && e.slug !== B2.slug)!;
   const { ada, db, wid, cleanup } = await withReport((w) => [

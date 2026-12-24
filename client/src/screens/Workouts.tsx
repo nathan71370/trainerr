@@ -4,6 +4,7 @@ import { selectWorkout, useStore } from '../store';
 import { fmtRest, fmtSpec, fmtWeight, plural } from '../format';
 import { autoImplement, IMPLEMENT_LABELS } from '../plates';
 import { IMPLEMENTS, type Implement } from '../types';
+import * as superset from '../superset';
 import { Confirm, Field, Top } from '../components/ui';
 import type { ItemInput } from '../api';
 import { WEEKDAYS_SHORT } from '../types';
@@ -65,7 +66,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     warmup: workout?.warmup ?? '',
     items: (workout?.items ?? []).map((it, i) => ({
       key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: it.targetMin, targetMax: it.targetMax, weight: it.weight,
-      restSeconds: it.restSeconds ?? null, note: it.note ?? '', implement: it.implement ?? null,
+      restSeconds: it.restSeconds ?? null, note: it.note ?? '', implement: it.implement ?? null, superset: it.superset === true,
     })),
   }));
   // the items whose rest, note and implement are unfolded
@@ -92,20 +93,21 @@ export function WorkoutEdit({ id }: { id: number | null }) {
   const update = (key: number, patch: Partial<ItemInput>) => setDraft((d) => ({ ...d, items: d.items.map((it) => (it.key === key ? { ...it, ...patch } : it)) }));
   const move = (key: number, dir: -1 | 1) =>
     setDraft((d) => {
-      const i = d.items.findIndex((it) => it.key === key);
-      const j = i + dir;
-      if (j < 0 || j >= d.items.length) return d;
-      const items = [...d.items];
-      [items[i], items[j]] = [items[j], items[i]];
-      return { ...d, items };
+      // a superset follows its two exercises; it is undone when one of them leaves it (see superset.ts)
+      return { ...d, items: superset.move(d.items, d.items.findIndex((it) => it.key === key), dir) };
     });
-  const remove = (key: number) => setDraft((d) => ({ ...d, items: d.items.filter((it) => it.key !== key) }));
+  const remove = (key: number) => setDraft((d) => ({ ...d, items: superset.remove(d.items, d.items.findIndex((it) => it.key === key)) }));
+  const setLinked = (key: number, linked: boolean) =>
+    setDraft((d) => {
+      const i = d.items.findIndex((it) => it.key === key);
+      return { ...d, items: linked ? superset.link(d.items, i) : superset.unlink(d.items, i) };
+    });
   const add = (exerciseId: number) => {
     const ex = byId.get(exerciseId)!;
     const isTime = ex.mode === 'time';
     setDraft((d) => ({
       ...d,
-      items: [...d.items, { key: Date.now(), exerciseId, sets: 3, targetMin: isTime ? 30 : 8, targetMax: isTime ? 45 : 12, weight: null, restSeconds: null, note: '', implement: null }],
+      items: [...d.items, { key: Date.now(), exerciseId, sets: 3, targetMin: isTime ? 30 : 8, targetMax: isTime ? 45 : 12, weight: null, restSeconds: null, note: '', implement: null, superset: false }],
     }));
     setPicking(false);
   };
@@ -123,7 +125,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
         warmup: draft.warmup.trim(),
         items: draft.items
           .filter((it) => byId.has(it.exerciseId))
-          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement }) => ({ exerciseId, sets, targetMin, targetMax, weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null })),
+          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement, superset: linked }) => ({ exerciseId, sets, targetMin, targetMax, weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null, superset: linked === true })),
       });
       notify('Séance enregistrée.');
       go({ name: 'workouts' });
@@ -135,6 +137,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
   };
 
   const numOrNull = (v: string) => (v.trim() === '' ? null : Math.max(0, Number(v)));
+  const places = superset.places(draft.items);
 
   return (
     <>
@@ -177,8 +180,9 @@ export function WorkoutEdit({ id }: { id: number | null }) {
               ...IMPLEMENTS.map((v) => ({ value: v, label: IMPLEMENT_LABELS[v] })),
             ];
             return (
-              <li key={it.key} className="item">
+              <li key={it.key} className={`item${places[i] === 'alone' ? '' : ` ss-${places[i]}`}`}>
                 <span>
+                  {places[i] !== 'alone' && <span className="ss-label">Superset</span>}
                   <span className="title">{ex.name}</span>
                   <br />
                   <span className="muted num small">
@@ -253,6 +257,21 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                       <span>Consigne</span>
                       <input className="field" type="text" maxLength={MAX_NOTE} value={note} placeholder="Pieds surélevés, avec un sac lesté…" onChange={(e) => update(it.key, { note: e.target.value })} />
                     </label>
+                  </div>
+                )}
+                {places[i] === 'first' && (
+                  <div className="item-link">
+                    <span>Enchaîné avec {byId.get(draft.items[i + 1].exerciseId)?.name ?? 'le suivant'}, sans repos. Le repos vient après les deux.</span>
+                    <button type="button" className="linkish" onClick={() => setLinked(it.key, false)}>
+                      Délier
+                    </button>
+                  </div>
+                )}
+                {superset.canLink(draft.items, i) && (
+                  <div className="item-link">
+                    <button type="button" className="linkish" aria-label={`Lier ${ex.name} à l’exercice suivant en superset`} onClick={() => setLinked(it.key, true)}>
+                      Lier au suivant en superset
+                    </button>
                   </div>
                 )}
               </li>

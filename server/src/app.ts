@@ -114,6 +114,7 @@ function itemJson(r: WorkoutItemRow) {
     restSeconds: r.rest_seconds,
     note: r.note,
     implement: r.implement,
+    superset: r.superset === 1,
   };
 }
 
@@ -857,7 +858,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
         name: w.name, subtitle: w.subtitle, warmup: w.warmup,
         items: (q.items.all(w.id) as unknown as WorkoutItemRow[]).map((it) => ({
           exerciseId: ownExercise(it.exercise_id), sets: it.sets, targetMin: it.target_min, targetMax: it.target_max,
-          restSeconds: it.rest_seconds, note: it.note, implement: isImplement(it.implement) ? it.implement : null,
+          restSeconds: it.rest_seconds, note: it.note, implement: isImplement(it.implement) ? it.implement : null, superset: it.superset === 1,
         })),
       })));
       source.forEach((w, i) => workoutIds.set(w.id, ids[i]));

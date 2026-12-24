@@ -17,7 +17,19 @@ export type ItemInput = {
   note: string;
   /** null = automatic, from the exercise's equipment tags */
   implement: Implement | null;
+  /** superset: done back to back with the next exercise, the rest only comes after the pair; absent = false */
+  superset?: boolean;
 };
+
+/**
+ * Supersets are pairs: a link only holds on an exercise that has one after it and is not itself the second of a pair.
+ * Anything else (a link on the last exercise, three in a row) is dropped rather than refused. Same rule as client/src/superset.ts.
+ */
+export function pairLinks(links: boolean[]): boolean[] {
+  const out: boolean[] = [];
+  links.forEach((linked, i) => out.push(linked && i < links.length - 1 && !out[i - 1]));
+  return out;
+}
 
 export const MAX_NOTE_LENGTH = 200;
 
@@ -41,15 +53,18 @@ export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemIn
     const note = (it.note ?? '').trim();
     if (note.length > MAX_NOTE_LENGTH) return `consigne trop longue (${MAX_NOTE_LENGTH} caractères au plus)`;
     if (it.implement != null && !isImplement(it.implement)) return 'matériel de l’exercice inconnu';
-    out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight, restSeconds: it.restSeconds ?? null, note, implement: it.implement ?? null });
+    if (it.superset != null && typeof it.superset !== 'boolean') return 'superset invalide';
+    out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight, restSeconds: it.restSeconds ?? null, note, implement: it.implement ?? null, superset: it.superset === true });
   }
+  pairLinks(out.map((it) => it.superset === true)).forEach((linked, i) => (out[i].superset = linked));
   return out;
 }
 
 export function replaceItems(db: DatabaseSync, workoutId: number, items: ItemInput[]): void {
   db.prepare('DELETE FROM workout_items WHERE workout_id = ?').run(workoutId);
-  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight, it.restSeconds, it.note, it.implement));
+  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement, superset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const links = pairLinks(items.map((it) => it.superset === true));
+  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight, it.restSeconds, it.note, it.implement, links[i] ? 1 : 0));
 }
 
 export const nextWorkoutPosition = (db: DatabaseSync, userId: number): number =>
@@ -88,16 +103,17 @@ export type NewWorkout = {
   name: string;
   subtitle: string;
   warmup: string;
-  items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; restSeconds?: number | null; note?: string; implement?: Implement | null }[];
+  items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; restSeconds?: number | null; note?: string; implement?: Implement | null; superset?: boolean }[];
 };
 
-/** Appends workouts after the member's existing ones (weights NULL; rest, note and implement kept when given); returns their ids in order. Call inside a transaction. */
+/** Appends workouts after the member's existing ones (weights NULL; rest, note, implement and supersets kept when given); returns their ids in order. Call inside a transaction. */
 export function appendWorkouts(db: DatabaseSync, userId: number, createdAt: number, workouts: NewWorkout[]): number[] {
   let pos = nextWorkoutPosition(db, userId);
-  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)');
+  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement, superset) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)');
   return workouts.map((w) => {
     const id = insertWorkout(db, { name: w.name, subtitle: w.subtitle, warmup: w.warmup, position: pos++, createdAt, userId });
-    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.restSeconds ?? null, it.note ?? '', it.implement ?? null));
+    const links = pairLinks(w.items.map((it) => it.superset === true));
+    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.restSeconds ?? null, it.note ?? '', it.implement ?? null, links[i] ? 1 : 0));
     return id;
   });
 }

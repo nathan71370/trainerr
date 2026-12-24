@@ -70,8 +70,17 @@ export function Run() {
     );
   }
 
-  // change of exercise: what is needed to set up the weights during the break
+  // superset: the exercise this set chains into with no rest
+  const chained = step?.chain ? steps[run.stepIndex + 1] : undefined;
+  const chainedExercise = chained ? boot.exercises.find((e) => e.id === chained.exerciseId) : undefined;
+  // change of exercise: what is needed to set up the weights during the break; before a superset, for both exercises
+  // (there is no break between them to prepare the second one)
   const prep = step && exercise ? prepFor(steps, run.stepIndex, exercise, boot.lastPerformance[String(exercise.id)]) : null;
+  const chainedPrep = chainedExercise ? prepFor(steps, run.stepIndex + 1, chainedExercise, boot.lastPerformance[String(chainedExercise.id)]) : null;
+  const preps: TitledPrep[] = [
+    ...(prep ? [{ prep, title: chainedExercise && exercise ? exercise.name : null }] : []),
+    ...(chainedPrep && chainedExercise ? [{ prep: chainedPrep, title: chainedExercise.name }] : []),
+  ];
 
   if (!step || !exercise || !workout) {
     // the session was cleared in the meantime
@@ -95,7 +104,13 @@ export function Run() {
           <XpLive sets={0} />
           <span className="clock num">{fmtClock(Math.round((now - run.startedAt) / 1000))}</span>
         </div>
-        <WarmupView lines={warmupLines(workout.warmup)} firstExercise={exercise.name} prep={prep} gear={boot.settings.gear} onDone={endWarmup} />
+        <WarmupView
+          lines={warmupLines(workout.warmup)}
+          firstExercise={chainedExercise ? `${exercise.name} puis ${chainedExercise.name}, en superset` : exercise.name}
+          preps={preps}
+          gear={boot.settings.gear}
+          onDone={endWarmup}
+        />
       </div>
     );
   }
@@ -141,8 +156,12 @@ export function Run() {
         <RestView
           endsAt={run.restEndsAt ?? now}
           now={now}
-          nextLabel={`${exercise.name}, série ${step.setIndex + 1} sur ${step.setCount}`}
-          prep={prep}
+          nextLabel={
+            chainedExercise
+              ? `${exercise.name} puis ${chainedExercise.name}, en superset · tour ${step.setIndex + 1}`
+              : `${exercise.name}, série ${step.setIndex + 1} sur ${step.setCount}`
+          }
+          preps={preps}
           gear={boot.settings.gear}
           onSkip={skipRest}
           onExtend={() => extendRest(30)}
@@ -169,6 +188,15 @@ export function Run() {
           }}
           onSkipExercise={skipExercise}
           onSwap={() => setSwapping(true)}
+          superset={
+            step.partner === undefined
+              ? null
+              : chainedExercise
+                ? `Superset · enchaîne sur ${chainedExercise.name}, sans repos`
+                : steps[run.stepIndex - 1]?.chain
+                  ? 'Superset · repos après cette série'
+                  : 'Superset'
+          }
           insteadOf={planned?.name ?? null}
           hasNext={!!nextStep}
         />
@@ -202,14 +230,14 @@ function AbandonUnsaved({ onAbandon }: { onAbandon: () => void }) {
   );
 }
 
-/** Session progress: one mark per set, grouped by exercise. A set done is filled in the XP yellow: it is XP earned. */
+/** Session progress: one mark per set, grouped by exercise (the two exercises of a superset make one group). A set done is filled in the XP yellow: it is XP earned. */
 function Marks({ steps, run }: { steps: Step[]; run: RunState }) {
   const marks = setMarks(steps, run);
   const last = marks.lastIndexOf('done');
   return (
     <span className="marks" role="img" aria-label={`${run.log.length} séries faites sur ${steps.length}`}>
       {marks.map((m, i) => (
-        <i key={i} className={`${m}${i === last ? ' newest' : ''}${i > 0 && steps[i].itemIndex !== steps[i - 1].itemIndex ? ' group' : ''}`} />
+        <i key={i} className={`${m}${i === last ? ' newest' : ''}${i > 0 && steps[i].group !== steps[i - 1].group ? ' group' : ''}`} />
       ))}
     </span>
   );
@@ -265,8 +293,21 @@ function QuitButton({ onQuit, onFinishEarly }: { onQuit: () => void; onFinishEar
   );
 }
 
+/** `title`: the exercise the card is about, when two cards are shown (before a superset). */
+type TitledPrep = { prep: Prep; title: string | null };
+
+function PrepCards({ preps, gear }: { preps: TitledPrep[]; gear: Gear }) {
+  return (
+    <>
+      {preps.map((p, i) => (
+        <PrepCard key={i} prep={p.prep} title={p.title} gear={gear} />
+      ))}
+    </>
+  );
+}
+
 /** During the break before a new exercise: the weight to set up (with the discs to put on), what was done last time and the note of the workout. */
-function PrepCard({ prep, gear }: { prep: Prep | null; gear: Gear }) {
+function PrepCard({ prep, title, gear }: { prep: Prep | null; title?: string | null; gear: Gear }) {
   if (!prep) return null;
   const a = prep.advice;
   // only under « Prépare N kg »: with an advice the weight is about to change, and an added load is not made of discs
@@ -291,6 +332,7 @@ function PrepCard({ prep, gear }: { prep: Prep | null; gear: Gear }) {
           : 'Objectif tenu sur toutes les séries.';
   return (
     <div className={`prep${a ? ' raise' : ''}`}>
+      {title && <p className="prep-title">{title}</p>}
       {head ? (
         <p className="prep-head">{head}</p>
       ) : (
@@ -313,7 +355,7 @@ function PrepCard({ prep, gear }: { prep: Prep | null; gear: Gear }) {
   );
 }
 
-function WarmupView({ lines, firstExercise, prep, gear, onDone }: { lines: string[]; firstExercise: string; prep: Prep | null; gear: Gear; onDone: () => void }) {
+function WarmupView({ lines, firstExercise, preps, gear, onDone }: { lines: string[]; firstExercise: string; preps: TitledPrep[]; gear: Gear; onDone: () => void }) {
   return (
     <div className="run-body" style={{ gridTemplateColumns: '1fr', gridTemplateRows: '1fr' }}>
       <div className="run-main">
@@ -327,7 +369,7 @@ function WarmupView({ lines, firstExercise, prep, gear, onDone }: { lines: strin
         <p className="next-up">
           Ensuite : <b>{firstExercise}</b>
         </p>
-        <PrepCard prep={prep} gear={gear} />
+        <PrepCards preps={preps} gear={gear} />
         <div className="run-actions">
           <button className="big" onClick={onDone}>
             {lines.length > 0 ? 'Je suis chaud, on attaque' : 'Commencer'}
@@ -357,12 +399,14 @@ interface WorkProps {
   onDone: (r: { reps: number | null; seconds: number | null; weight: number | null }) => void;
   onSkipExercise: () => void;
   onSwap: () => void;
+  /** in a superset: what happens after this set, already written out */
+  superset: string | null;
   /** name of the exercise of the program when this one replaces it for the session */
   insteadOf: string | null;
   hasNext: boolean;
 }
 
-function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, platesOf, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, insteadOf, hasNext }: WorkProps) {
+function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, platesOf, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, superset, insteadOf, hasNext }: WorkProps) {
   const lastSame = lastSets?.sets[step.setIndex];
   const [value, setValue] = useState(() => startValue(step, mode, lastSets));
   const [weight, setWeight] = useState<number>(
@@ -399,8 +443,8 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
   );
 
   return (
-    // a note or the discs take a line each: on a phone the figure gives them its height, so the main button stays in view
-    <div className={`run-body${step.note || plates ? ' with-extra' : ''}`}>
+    // a note, the superset line or the discs take a line each: on a phone the figure gives them its height, so the main button stays in view
+    <div className={`run-body${step.note || plates || superset ? ' with-extra' : ''}`}>
       <div className="run-main">
         <h1 className="run-ex">{exerciseName}</h1>
         <p className="run-set num">
@@ -413,6 +457,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
             </>
           )}
         </p>
+        {superset && <p className="run-superset">{superset}</p>}
         {step.note && <p className="run-note">{step.note}</p>}
         {insteadOf && <p className="run-instead">À la place de {insteadOf}, pour cette séance</p>}
 
@@ -470,8 +515,8 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
           <button className="linkish" onClick={onSwap}>
             Remplacer
           </button>
-          <button className="linkish" onClick={onSkipExercise} aria-label="Passer cet exercice">
-            {loadable && !lestOpen ? 'Passer' : 'Passer cet exercice'}
+          <button className="linkish" onClick={onSkipExercise} aria-label={superset ? 'Passer le superset' : 'Passer cet exercice'}>
+            {loadable && !lestOpen ? 'Passer' : superset ? 'Passer le superset' : 'Passer cet exercice'}
           </button>
           {loadable && !lestOpen && (
             <button className="linkish" onClick={() => setLestOpen(true)}>
@@ -485,7 +530,7 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
   );
 }
 
-function RestView({ endsAt, now, nextLabel, prep, gear, onSkip, onExtend, onSwap }: { endsAt: number; now: number; nextLabel: string; prep: Prep | null; gear: Gear; onSkip: () => void; onExtend: () => void; onSwap: () => void }) {
+function RestView({ endsAt, now, nextLabel, preps, gear, onSkip, onExtend, onSwap }: { endsAt: number; now: number; nextLabel: string; preps: TitledPrep[]; gear: Gear; onSkip: () => void; onExtend: () => void; onSwap: () => void }) {
   const total = useRef(Math.max(1, endsAt - now));
   const remainingMs = endsAt - now;
   const remaining = Math.ceil(remainingMs / 1000);
@@ -530,7 +575,7 @@ function RestView({ endsAt, now, nextLabel, prep, gear, onSkip, onExtend, onSwap
           <p className="next-up">
             Ensuite : <b>{nextLabel}</b>
           </p>
-          <PrepCard prep={prep} gear={gear} />
+          <PrepCards preps={preps} gear={gear} />
         </div>
         <div className="run-actions" style={{ width: '100%' }}>
           <button className="big quiet" onClick={onExtend}>

@@ -4,6 +4,7 @@ import { fmtSpec, plural } from '../format';
 import { ofName } from '../account';
 import { programDays } from '../members';
 import type { MemberProgram } from '../types';
+import { places, ssClass } from '../superset';
 
 /**
  * Another member's programme, read-only: one row per workout with its number of exercises.
@@ -26,11 +27,15 @@ export function ProgramView({ program, detailed = false, sets = false }: { progr
               {detailed && !sets && exercises.length > 0 && <span className="program-exercises muted">{exercises.join(' · ')}</span>}
               {detailed && sets && (
                 <ul className="program-sets">
-                  {w.items.map((it) => {
+                  {w.items.map((it, i) => {
                     const e = byId.get(it.exerciseId);
+                    const place = places(w.items)[i];
                     return e ? (
-                      <li key={it.id}>
-                        <span>{e.name}</span>
+                      <li key={it.id} className={ssClass(place)}>
+                        <span>
+                          {place === 'first' && <span className="ss-label">Superset</span>}
+                          {e.name}
+                        </span>
                         <span className="num">{fmtSpec(it, e.mode)}</span>
                       </li>
                     ) : null;

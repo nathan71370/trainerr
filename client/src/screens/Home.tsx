@@ -2,6 +2,7 @@ import { useStore } from '../store';
 import { estimateMinutes, fmtDuration, fmtLongDate, fmtShortDate, fmtSpec, fmtWeight, plural } from '../format';
 import { WEEKDAYS_SHORT } from '../types';
 import { otherWorkouts } from '../home';
+import { places, ssClass } from '../superset';
 import { LevelBadge, Top } from '../components/ui';
 import { Welcome } from './Welcome';
 import { ReviewCard } from '../components/ReviewCard';
@@ -17,6 +18,7 @@ export function Home() {
   const doneSession = recentSessions.find((s) => s.id === today.sessionId);
   const byId = new Map(exercises.map((e) => [e.id, e]));
   const others = otherWorkouts(workouts, today.workoutId);
+  const pairing = places(workout?.items ?? []);
   const totalSets = workout?.items.reduce((n, it) => n + (byId.has(it.exerciseId) ? it.sets : 0), 0) ?? 0;
 
   // the days already done this week (Monday → Sunday containing today)
@@ -38,12 +40,13 @@ export function Home() {
               {plural(workout.items.length, 'exercice')}, {plural(totalSets, 'série')}, environ {estimateMinutes(totalSets, settings.restSeconds)} min
             </p>
             <ul className="exlist">
-              {workout.items.map((it) => {
+              {workout.items.map((it, i) => {
                 const ex = byId.get(it.exerciseId);
                 if (!ex) return null;
                 return (
-                  <li key={it.id}>
+                  <li key={it.id} className={ssClass(pairing[i])}>
                     <span className="name">
+                      {pairing[i] === 'first' && <span className="ss-label">Superset</span>}
                       {ex.name}
                       {ex.unilateral && <span className="muted"> · par côté</span>}
                     </span>

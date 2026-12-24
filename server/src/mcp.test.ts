@@ -124,7 +124,7 @@ test('the tools read the real data: review, sessions, program, history of an exe
   assert.equal(prog.workouts.length, 3);
   assert.deepEqual(prog.workouts[0].items[0], {
     exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null,
-    restSeconds: 90, restIsGeneral: true, note: '', implement: 'none',
+    restSeconds: 90, restIsGeneral: true, note: '', implement: 'none', supersetWithNext: false,
   });
   // the curl is a dumbbell exercise of the catalogue: a pair, unless the workout says otherwise
   assert.equal(prog.workouts[0].items[4].implement, 'dumbbells');

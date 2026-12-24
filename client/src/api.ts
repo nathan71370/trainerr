@@ -36,7 +36,7 @@ export function localDate(d = new Date()): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-export type ItemInput = Pick<WorkoutItem, 'exerciseId' | 'sets' | 'targetMin' | 'targetMax' | 'weight' | 'restSeconds' | 'note' | 'implement'>;
+export type ItemInput = Pick<WorkoutItem, 'exerciseId' | 'sets' | 'targetMin' | 'targetMax' | 'weight' | 'restSeconds' | 'note' | 'implement' | 'superset'>;
 export type ExerciseInput = Partial<Pick<Exercise, 'name' | 'muscles' | 'mode' | 'weighted' | 'unilateral' | 'notes'>> & { mediaUrl?: string | null; anim?: string | null };
 
 export const api = {

@@ -45,6 +45,8 @@ export interface WorkoutItemRow {
   note: string;
   /** what the exercise is loaded on (see gear.ts); NULL = from the exercise's equipment tags */
   implement: string | null;
+  /** 1 = superset: done back to back with the next exercise of the workout, the rest only comes after the pair */
+  superset: number;
 }
 
 export interface WorkoutRow {
@@ -296,6 +298,8 @@ function migrateSchema(db: DatabaseSync): void {
   if (!itemCols.includes('rest_seconds')) db.exec('ALTER TABLE workout_items ADD COLUMN rest_seconds INTEGER');
   if (!itemCols.includes('note')) db.exec("ALTER TABLE workout_items ADD COLUMN note TEXT NOT NULL DEFAULT ''");
   if (!itemCols.includes('implement')) db.exec('ALTER TABLE workout_items ADD COLUMN implement TEXT');
+  // Superset: an exercise linked with the one that follows it in the workout.
+  if (!itemCols.includes('superset')) db.exec('ALTER TABLE workout_items ADD COLUMN superset INTEGER NOT NULL DEFAULT 0');
   // The rest time and the Garmin link are personal.
   db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key IN ('restSeconds', 'garmin:name')").run(LOCAL_USER_ID);
   db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");

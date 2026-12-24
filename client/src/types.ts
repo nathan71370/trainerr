@@ -69,6 +69,8 @@ export interface WorkoutItem {
   note?: string;
   /** what it is loaded on; null or absent = automatic, from the exercise's equipment */
   implement?: Implement | null;
+  /** superset: done back to back with the next exercise of the workout, the rest only comes after the pair (see superset.ts) */
+  superset?: boolean;
 }
 
 export interface Workout {

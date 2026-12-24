@@ -488,6 +488,27 @@ test('each exercise of a workout keeps its own rest time, note and implement', a
   cleanup();
 });
 
+test('two exercises of a workout can be linked as a superset: pairs only, never the last one, kept by a programme copy', async () => {
+  const { json, db, cleanup } = setup();
+  const boot = (await json('/api/bootstrap?date=2026-11-06')).body;
+  const a = boot.workouts[0];
+  assert.ok(a.items.every((i: Body) => i.superset === false), 'nothing linked by default');
+  const item = (n: number, superset?: unknown) => ({ exerciseId: a.items[n].exerciseId, sets: 3, targetMin: 8, targetMax: 12, weight: null, ...(superset === undefined ? {} : { superset }) });
+  let r = await json(`/api/workouts/${a.id}`, put({ items: [item(0), item(1, true), item(2), item(3, false)] }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.items.map((i: Body) => i.superset), [false, true, false, false]);
+  assert.deepEqual((await json('/api/bootstrap?date=2026-11-06')).body.workouts[0].items.map((i: Body) => i.superset), [false, true, false, false]);
+  // three in a row: the first two make the pair; a link on the last exercise has nothing to link to
+  r = await json(`/api/workouts/${a.id}`, put({ items: [item(0, true), item(1, true), item(2, true), item(3, true)] }));
+  assert.deepEqual(r.body.items.map((i: Body) => i.superset), [true, false, true, false]);
+  r = await json(`/api/workouts/${a.id}`, put({ items: [item(0), item(1, true)] }));
+  assert.deepEqual(r.body.items.map((i: Body) => i.superset), [false, false]);
+  assert.equal((await json(`/api/workouts/${a.id}`, put({ items: [item(0, 'yes'), item(1)] }))).status, 400);
+  // a database from before supersets gets the column, nothing linked
+  assert.ok((db.prepare('PRAGMA table_info(workout_items)').all() as { name: string }[]).some((c) => c.name === 'superset'));
+  cleanup();
+});
+
 test('bars and discs are a personal setting, checked by the server', async () => {
   const { as, cleanup } = setupMembers();
   const ada = as('demo-a', { name: 'Ada' });
@@ -976,7 +997,7 @@ test('copying a programme brings workouts, schedule and custom exercises, withou
   const adaBoot = (await ada('/api/bootstrap?date=2026-11-06')).body;
   const custom = (await ada('/api/exercises', post({ name: 'Tirage maison', muscles: 'Dos', weighted: true, notes: 'Lent.' }))).body;
   const a = adaBoot.workouts[0];
-  const items = [...a.items.map((i: Body) => ({ ...i, weight: 20 })), { exerciseId: custom.id, sets: 2, targetMin: 8, targetMax: 10, weight: 30, restSeconds: 120, note: 'tirage lent', implement: 'barbell' }];
+  const items = [...a.items.map((i: Body, n: number) => ({ ...i, weight: 20, superset: n === 0 })), { exerciseId: custom.id, sets: 2, targetMin: 8, targetMax: 10, weight: 30, restSeconds: 120, note: 'tirage lent', implement: 'barbell' }];
   await ada(`/api/workouts/${a.id}`, put({ items }));
   const source = (await ada('/api/bootstrap?date=2026-11-06')).body;
 
@@ -997,6 +1018,7 @@ test('copying a programme brings workouts, schedule and custom exercises, withou
   assert.equal(r.status, 200);
   const boot = (await bob('/api/bootstrap?date=2026-11-06')).body;
   assert.deepEqual(boot.workouts.map((w: { name: string }) => w.name), ['Ma séance', 'Séance A', 'Séance B', 'Séance C']);
+  assert.deepEqual(boot.workouts[1].items.slice(0, 2).map((i: Body) => i.superset), [true, false], 'the superset comes with the workout');
   const copies = boot.workouts.slice(1);
   assert.equal(copies.every((w: { id: number }) => !source.workouts.some((s: { id: number }) => s.id === w.id)), true, 'new rows');
   assert.equal(copies[0].warmup, source.workouts[0].warmup);

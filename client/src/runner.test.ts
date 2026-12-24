@@ -385,3 +385,97 @@ describe('rest, note and implement of each exercise', () => {
     expect(prepFor(own, 3, exercises[0], { sets: [{ reps: 8, seconds: null, weight: 5 }] })).toMatchObject({ weight: 5, added: true, implement: 'none' });
   });
 });
+
+describe('supersets', () => {
+  // curl (3 sets, rest 120) linked with the triceps extension (3 sets), then the plank alone
+  const paired = (setsA = 3, setsB = 3): Workout => ({
+    ...workout,
+    items: [
+      { id: 10, exerciseId: 1, position: 0, sets: setsA, targetMin: 8, targetMax: 12, weight: null, restSeconds: 120, note: 'coudes fixes', superset: true },
+      { id: 11, exerciseId: 2, position: 1, sets: setsB, targetMin: 8, targetMax: 12, weight: 12 },
+      { id: 12, exerciseId: 3, position: 2, sets: 1, targetMin: 45, targetMax: 60, weight: null },
+    ],
+  });
+  const order = (w: Workout) => buildSteps(w, exercises).map((s) => `${s.exerciseId}.${s.setIndex}${s.chain ? '>' : ''}`).join(' ');
+
+  test('the two exercises alternate, and only the first of each round chains into the next step', () => {
+    expect(order(paired())).toBe('1.0> 2.0 1.1> 2.1 1.2> 2.2 3.0');
+    const s = buildSteps(paired(), exercises);
+    expect(s.slice(0, 6).map((x) => x.group)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect([s[0].partner, s[1].partner, s[6].partner, s[6].group]).toEqual([1, 0, undefined, 2]);
+    // a workout without superset is unfolded as before
+    expect(order(workout)).toBe('1.0 1.1 2.0 2.1 3.0');
+    expect(steps.map((x) => x.group)).toEqual([0, 0, 1, 1, 2]);
+  });
+
+  test('the sets one exercise has in excess come last, each with its rest', () => {
+    expect(order(paired(3, 1))).toBe('1.0> 2.0 1.1 1.2 3.0');
+    expect(order(paired(1, 3))).toBe('1.0> 2.0 2.1 2.2 3.0');
+  });
+
+  test('a link on the last exercise, or towards an exercise deleted since, is no superset', () => {
+    const last = { ...workout, items: workout.items.map((it, i) => ({ ...it, superset: i === 2 })) };
+    expect(order(last)).toBe('1.0 1.1 2.0 2.1 3.0');
+    const gone = paired();
+    gone.items[1] = { ...gone.items[1], exerciseId: 99 };
+    // the curl is then paired with what really follows it
+    expect(order(gone)).toBe('1.0> 3.0 1.1 1.2');
+    gone.items[0] = { ...gone.items[0], exerciseId: 98 };
+    expect(order(gone)).toBe('3.0');
+  });
+
+  test('no rest between the two exercises: the timer only starts after the pair, with the rest of the pair', () => {
+    const s = buildSteps(paired(), exercises);
+    let state = startRun(7, T0);
+    state = completeSet(state, s, { reps: 10, seconds: null, weight: null }, T0 + 30_000, 90);
+    expect(state).toMatchObject({ stepIndex: 1, phase: 'work', restEndsAt: null });
+    // the extension has no rest of its own: the pair rests the 120 s of the curl, not the general 90 s
+    state = completeSet(state, s, { reps: 10, seconds: null, weight: 12 }, T0 + 60_000, 90);
+    expect(state).toMatchObject({ stepIndex: 2, phase: 'rest', restEndsAt: T0 + 60_000 + 120_000 });
+    expect(state.log.map((l) => [l.exerciseId, l.setIndex])).toEqual([[1, 0], [2, 0]]);
+    expect(setMarks(s, state)).toEqual(['done', 'done', 'current', 'todo', 'todo', 'todo', 'todo']);
+    // each exercise keeps its own rest when both have one
+    const both = paired();
+    both.items[1] = { ...both.items[1], restSeconds: 60 };
+    expect(buildSteps(both, exercises).slice(0, 2).map((x) => x.restSeconds)).toEqual([120, 60]);
+  });
+
+  test('the last set of the session ends it even inside a superset', () => {
+    const w = paired(1, 1);
+    w.items.pop();
+    const s = buildSteps(w, exercises);
+    let state = completeSet(startRun(7, T0), s, { reps: 10, seconds: null, weight: null }, T0, 90);
+    expect(state.phase).toBe('work');
+    state = completeSet(state, s, { reps: 10, seconds: null, weight: 12 }, T0, 90);
+    expect(state.phase).toBe('done');
+  });
+
+  test('skipping passes both exercises of the superset', () => {
+    const s = buildSteps(paired(), exercises);
+    let state = completeSet(startRun(7, T0), s, { reps: 10, seconds: null, weight: null }, T0, 90);
+    state = skipExercise(state, s);
+    expect(state).toMatchObject({ stepIndex: 6, phase: 'work' });
+    expect(setMarks(s, state)).toEqual(['done', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'current']);
+    const alone = paired();
+    alone.items.pop();
+    expect(skipExercise(startRun(7, T0), buildSteps(alone, exercises)).phase).toBe('done');
+  });
+
+  test('each exercise of the pair is prepared once, before its first set', () => {
+    const s = buildSteps(paired(), exercises);
+    const last = { date: '2026-12-01', sets: [{ reps: 10, seconds: null, weight: 12 }] };
+    expect(prepFor(s, 0, exercises[0], undefined)?.note).toBe('coudes fixes');
+    expect(prepFor(s, 1, exercises[1], last)?.weight).toBe(12);
+    expect(prepFor(s, 2, exercises[0], last)).toBeNull();
+    expect(prepFor(s, 3, exercises[1], last)).toBeNull();
+  });
+
+  test('replacing an exercise of a superset keeps the alternation', () => {
+    const w = paired();
+    const s = buildSteps(w, exercises);
+    const state = swapExercise(startRun(7, T0), w, s, 3);
+    const swapped = buildSteps(w, exercises, state.swaps);
+    expect(swapped.map((x) => `${x.exerciseId}.${x.setIndex}${x.chain ? '>' : ''}`).join(' ')).toBe('3.0> 2.0 3.1> 2.1 3.2> 2.2 3.0');
+    expect(swapped[0]).toMatchObject({ plannedExerciseId: 1, partner: 1, group: 0, restSeconds: 120 });
+  });
+});

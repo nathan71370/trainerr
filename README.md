@@ -21,6 +21,7 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 
 - **Today's workout**: the workout scheduled for the day, ready to start, with the week at a glance and the latest sessions. Any other workout can be started instead.
 - **Guided run**: one set at a time, with a giant rep target readable from across the room (or a timer for holds), the reps and weight of last time, and a single button. It starts the rest timer, with beeps at 3-2-1 and a vibration, then moves on to the next set.
+- **Supersets**: link two exercises that follow each other in a workout; the run alternates them with no rest in between and only starts the timer after the pair.
 - **XP and levels**: every session earns 50 XP plus 10 per set. During a workout, one yellow mark per set done and a counter show what has been earned so far.
 - **Stats**: sessions, volume lifted, reps, sets, time trained and XP over a period of your choice (4 weeks, 3 months, 6 months, 1 year, everything), each compared with the period before, with charts per week or month and the progression of every exercise.
 - **Your equipment**: say once that you train at a gym, or tick what you have at home; lists and the exercise picker then show what you can actually do, with search and muscle-group filters. One switch shows the rest.

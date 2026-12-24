@@ -80,7 +80,7 @@ function program(db: DatabaseSync, userId: number) {
   const rest = db.prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'restSeconds'").get(userId) as { value: string } | undefined;
   const generalRest = Number(rest?.value ?? 90);
   const items = db.prepare(
-    `SELECT i.exercise_id, e.name, e.mode, e.equipment, i.sets, i.target_min, i.target_max, i.weight, i.rest_seconds, i.note, i.implement
+    `SELECT i.exercise_id, e.name, e.mode, e.equipment, i.sets, i.target_min, i.target_max, i.weight, i.rest_seconds, i.note, i.implement, i.superset
      FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE i.workout_id = ? ORDER BY i.position, i.id`,
   );
   const workouts = (db.prepare('SELECT id, name, subtitle, warmup FROM workouts WHERE user_id = ? ORDER BY position, id').all(userId) as Row[]).map((w) => ({
@@ -103,6 +103,8 @@ function program(db: DatabaseSync, userId: number) {
       note: i.note,
       // what it is loaded on: barbell, ez-bar, dumbbells (a pair, weightKg is one dumbbell's), dumbbell (a single one) or none
       implement: isImplement(i.implement) ? i.implement : autoImplementOf(i.equipment as string | null),
+      // superset: done back to back with the next exercise of the list, the rest only comes after the pair
+      supersetWithNext: i.superset === 1,
     })),
   }));
   const byDay = new Map((db.prepare('SELECT weekday, workout_id FROM schedule WHERE user_id = ?').all(userId) as { weekday: number; workout_id: number | null }[]).map((r) => [r.weekday, r.workout_id]));
