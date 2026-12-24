@@ -837,7 +837,7 @@ test('without sign-in (AUTH_MODE=none) the bootstrap names the local member and 
   assert.equal(boot.authMode, 'none');
   assert.deepEqual(boot.me, { id: 1, name: 'Membre', isAdmin: false });
   const members = await json('/api/members');
-  assert.deepEqual(members.body, [{ id: 1, name: 'Membre', level: 1, sessions: 0, weekSessions: 0, streakWeeks: 0 }]);
+  assert.deepEqual(members.body, [{ id: 1, name: 'Membre', level: 1, sessions: 0, weekSessions: 0, weekXp: 0, weekRecords: 0, streakWeeks: 0 }]);
   cleanup();
 });
 
@@ -964,8 +964,8 @@ test('XP and level are per member', async () => {
   assert.equal((await ada('/api/stats')).body.totals.sessions, 1);
   assert.equal((await bob('/api/stats/weekly?date=2026-11-06')).body.week.sessionsDone, 0);
   assert.deepEqual((await bob('/api/members')).body, [
-    { id: 1, name: 'Ada', level: 2, sessions: 1, weekSessions: 1, streakWeeks: 1 },
-    { id: 2, name: 'Bob', level: 1, sessions: 0, weekSessions: 0, streakWeeks: 0 },
+    { id: 1, name: 'Ada', level: 2, sessions: 1, weekSessions: 1, weekXp: 110, weekRecords: 0, streakWeeks: 1 },
+    { id: 2, name: 'Bob', level: 1, sessions: 0, weekSessions: 0, weekXp: 0, weekRecords: 0, streakWeeks: 0 },
   ]);
   // rest time is personal too
   await bob('/api/settings', put({ restSeconds: 150 }));

@@ -67,6 +67,33 @@ test('members list: weekSessions, streak, order; Cleo with nothing is all zeros'
   cleanup();
 });
 
+test('members list: the XP and the records of the week, back to zero on Monday', async () => {
+  const { ada, bob, cleo, boot, cleanup } = await world();
+  const b = await boot(ada);
+  const send = async (who: typeof ada, date: string, start: number, sets: { reps: number; weight: number }[]) => {
+    const own = await boot(who);
+    return who('/api/sessions', post({
+      workoutId: own.workouts[0].id, date, startedAt: start, finishedAt: start + 1_800_000,
+      sets: sets.map((s, i) => ({ exerciseId: b.exercises[0].id, setIndex: i, ...s })),
+    }));
+  };
+  const DAY = 86_400_000;
+  // Ada: last week 20 kg, then this week 22 kg (a record) and 24 kg (another one); Bob: one session this week, nothing to beat
+  await send(ada, '2026-10-30', T - 7 * DAY, [{ reps: 8, weight: 20 }]);
+  await send(ada, '2026-11-02', T - 4 * DAY, [{ reps: 8, weight: 22 }, { reps: 8, weight: 22 }]);
+  await send(ada, '2026-11-05', T - DAY, [{ reps: 8, weight: 24 }]);
+  await send(bob, '2026-11-04', T - 2 * DAY, [{ reps: 8, weight: 30 }]);
+  const of = async (date: string) => Object.fromEntries(((await cleo(`/api/members?date=${date}`)).body as Body[]).map((m) => [m.name, [m.weekSessions, m.weekXp, m.weekRecords]]));
+  // 50 XP per session + 10 per set
+  assert.deepEqual(await of('2026-11-06'), { Ada: [2, 130, 2], Bob: [1, 60, 0], Cleo: [0, 0, 0] });
+  // Sunday still counts, Monday starts from zero
+  assert.deepEqual((await of('2026-11-08')).Ada, [2, 130, 2]);
+  assert.deepEqual(await of('2026-11-09'), { Ada: [0, 0, 0], Bob: [0, 0, 0], Cleo: [0, 0, 0] });
+  // the week before, seen from one of its days
+  assert.deepEqual((await of('2026-10-31')).Ada, [1, 60, 0]);
+  cleanup();
+});
+
 test('members list without a date still works; a bad date is a 400', async () => {
   const { ada, cleanup } = await world();
   const r = await ada('/api/members');

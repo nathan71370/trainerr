@@ -192,7 +192,7 @@ In development `window.__store.getState()` exposes the client state. Contributio
 | POST / PUT / DELETE | `/api/exercises[/:id]` | your own exercises (`anim`: slug of the figure catalogue, `mediaUrl`: gif from a URL); built-in ones answer 403 |
 | POST / DELETE | `/api/exercises/:id/media` | uploaded photo or gif of one of your exercises (PNG, JPEG, GIF, WebP, 8 MB max) |
 | PUT | `/api/me` | `{ name }`, the name the other members see |
-| GET | `/api/members`, `/api/members/:id/program` | the members, and the program of one of them (read-only) |
+| GET | `/api/members`, `/api/members/:id/program` | the members with their week (sessions, XP, records beaten: the weekly ranking, back to zero every Monday), and the program of one of them (read-only) |
 | POST | `/api/members/:id/program/copy` | copies that member's workouts and schedule into yours, without the weights |
 | GET / POST / DELETE | `/api/mcp-tokens[/:id]` | your MCP tokens |
 | POST / PUT / DELETE | `/api/workouts[/:id]` | workouts (`items` replaces the list) |

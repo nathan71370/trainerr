@@ -174,6 +174,10 @@ export interface Member {
   sessions: number;
   /** finished sessions this week (Monday → Sunday of the date asked) */
   weekSessions: number;
+  /** XP earned this week; back to 0 every Monday */
+  weekXp: number;
+  /** personal records beaten this week */
+  weekRecords: number;
   /** weeks in a row with at least one session, this one included when it has one */
   streakWeeks: number;
 }
