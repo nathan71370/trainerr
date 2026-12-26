@@ -25,14 +25,15 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 - **XP and levels**: every session earns 50 XP plus 10 per set. During a workout, one yellow mark per set done and a counter show what has been earned so far.
 - **Stats**: sessions, volume lifted, reps, sets, time trained and XP over a period of your choice (4 weeks, 3 months, 6 months, 1 year, everything), each compared with the period before, with charts per week or month and the progression of every exercise.
 - **Your equipment**: say once that you train at a gym, or tick what you have at home; lists and the exercise picker then show what you can actually do, with search and muscle-group filters. One switch shows the rest.
+- **Pilates on a reformer and an exercise bike**: tick a reformer and 45 Pilates exercises appear, loaded in springs rather than kilograms, run as flowing sessions that chain one exercise into the next, and the AI coach can build a programme that is Pilates only. Tick an exercise bike and a ride is timed in minutes. Without either, nothing changes.
 - **Weekly review**: what was done from Monday to Sunday against the week before, with the trend of each exercise and the records beaten. A plain computation, no AI.
 - **AI coach** (optional, each member's own key): builds a programme, analyses the last 8 weeks, and can send a weekly check-in by itself (after the last session of the week or on a fixed day) with changes to accept or refuse one by one. Nothing changes without a tap.
-- **Your own program**: workouts, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. A built-in catalogue of 150 exercises, read-only, sorted by muscle group and tagged with the equipment each one needs (more than twenty have an animated SVG figure); your own exercises can show a figure, an uploaded photo or gif, or a gif from a URL.
+- **Your own program**: workouts, sets, rep ranges, weights, warm-ups and the weekly schedule are all editable. A built-in catalogue of 196 exercises, read-only, sorted by muscle group and tagged with the equipment each one needs, each with its animated SVG figure; your own exercises can show a figure, an uploaded photo or gif, or a gif from a URL.
 - **Alone or with friends**: without any setup the app serves one person. Behind an OpenID Connect provider, everyone signs in and gets their own program, history, XP, Garmin link and MCP tokens, and a newcomer can start by copying a member's program.
 - **Notifications**: when a member finishes a session, the others get a push notification on the devices where they turned them on, and a like notifies the session's owner. Each member chooses whose sessions notify them and whether likes do. Needs sign-in (`AUTH_MODE=oidc`) and HTTPS; sessions saved more than 12 hours after they ended stay silent.
 - **Body weight**: note it yourself or let it arrive from Google Health; it stays private, draws a curve in the Stats and gives the real load on pull-ups and dips.
 - **Body composition**: link a Renpho scale and the fat, muscle, water and per-zone measurements arrive by themselves; only smoothed trends are shown, a "Body" block in the Stats sets them against training, and they stay private.
-- **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its sets, and the whole history can be sent in one click, without duplicates.
+- **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its strength sets, and the whole history can be sent in one click, without duplicates. A Pilates or bike session is not sent.
 - **MCP server**: a read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets an assistant read your program, sessions and weekly review.
 - **Installable**: a PWA with light and dark themes, made for a phone in the hand or a tablet across the room.
 
@@ -132,7 +133,7 @@ A token can also come from the environment: `MCP_TOKEN=…` (for example `openss
 
 ## Garmin Connect
 
-Every finished session becomes a strength activity in Garmin Connect, with its sets (exercise, reps, weight). The account is linked from the settings, where the whole history can also be sent in one click.
+Every finished session becomes a strength activity in Garmin Connect, with its strength sets (exercise, reps, weight); a Pilates or bike session is not sent. The account is linked from the settings, where the whole history can also be sent in one click.
 
 - **Unofficial API**: the bridge `server/garmin/bridge.py` uses [python-garminconnect](https://github.com/cyberjunky/python-garminconnect), which is not an official Garmin API and can break whenever Garmin changes its login. Saving a session never depends on Garmin.
 - **Token**: the password only passes through to log in; only the token returned by Garmin is written, in `DATA_DIR/garmin/`. Treat that folder like a password.
