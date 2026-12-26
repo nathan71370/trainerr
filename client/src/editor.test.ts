@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { allowsMax, FLOW_RANGE, newItem, noFailure, restChoices } from './editor';
-import { FLOW_RANGE as SERVER_FLOW_RANGE } from '../../server/src/programme.ts';
+import { allowsMax, FLOW_RANGE, MAX_MINUTES, newItem, noFailure, notePlaceholder, restChoices } from './editor';
+import { FLOW_RANGE as SERVER_FLOW_RANGE, MAX_SECONDS as SERVER_MAX_SECONDS } from '../../server/src/programme.ts';
 import type { Exercise } from './types';
 
 const ex = (patch: Partial<Exercise>): Exercise => ({
@@ -67,4 +67,18 @@ describe('"Au max" (to failure) is for strength only', () => {
 
 test('the flowing range is the same on the client and on the server', () => {
   expect([FLOW_RANGE.targetMin, FLOW_RANGE.targetMax]).toEqual([SERVER_FLOW_RANGE.min, SERVER_FLOW_RANGE.max]);
+});
+
+describe('the note and the duration of an item', () => {
+  test('the note placeholder fits the discipline; strength keeps its example', () => {
+    expect(notePlaceholder(barbell)).toBe('Pieds surélevés, avec un sac lesté…');
+    expect(notePlaceholder(plank)).toBe('Pieds surélevés, avec un sac lesté…');
+    expect(notePlaceholder(springs)).toBe('Barre en position basse, sangles courtes…');
+    expect(notePlaceholder(hundred)).toBe('Barre en position basse, sangles courtes…');
+    expect(notePlaceholder(bike)).toBe('Résistance 5, cadence régulière…');
+  });
+  test('a duration in minutes stops at the bound of the server (10 h)', () => {
+    expect(MAX_MINUTES * 60).toBe(SERVER_MAX_SECONDS);
+    expect(MAX_MINUTES).toBe(600);
+  });
 });

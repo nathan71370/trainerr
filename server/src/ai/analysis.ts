@@ -287,7 +287,12 @@ const RULES: { [K in Kind]: Rule<K> } = {
       if (!to || !fitsWorkout(to.entry, workout) || (c.after && (at < 0 || at >= list.length))) return false;
       // placed between the two exercises of a superset, it would be taken into the pair: that superset is undone
       if (list[at]) list[at].superset = false;
-      list.splice(at + 1, 0, { exerciseId: to.id, sets: c.sets, targetMin: c.min, targetMax: c.max, weight: null, restSeconds: null, note: '', implement: null });
+      // off strength, as the editor starts it: straight on to the next exercise, on the entry's springs (none on the bike)
+      const flow = offStrength(disciplineOf(to.entry));
+      list.splice(at + 1, 0, {
+        exerciseId: to.id, sets: c.sets, targetMin: c.min, targetMax: c.max, weight: null, restSeconds: flow ? 0 : null, note: '', implement: null,
+        springs: flow ? to.entry.defaultSprings ?? null : null,
+      });
       return true;
     }),
   },

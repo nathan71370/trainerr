@@ -1053,3 +1053,21 @@ test('applying a swap whose exercise changed discipline since is outdated', asyn
   assert.equal(JSON.stringify(items(db, wid)), snapshot);
   cleanup();
 });
+
+test('applying an add off strength: straight on to the next exercise, on the entry’s springs; a strength add keeps the general rest', async () => {
+  const m = await members();
+  const sid = await scene(m.ada, m.db);
+  m.db.prepare("INSERT INTO user_settings (user_id, key, value) VALUES (?, 'equipment', ?)").run(myId(m.db, 'Ada Lovelace-Unique'), JSON.stringify(REFORMER));
+  const pid = (await m.ada('/api/workouts', post({ name: 'Reformer', items: [{ exerciseId: ex(m.db, FOOTWORK.slug), sets: 1, targetMin: 6, targetMax: 10, weight: null, springs: 3, restSeconds: 0 }] }))).body.id;
+  m.answerWith(answer([
+    S({ workoutId: pid, kind: 'add', ref: null, weight: null, to: TOES.slug, sets: 1, min: 6, max: 10 }),
+    S({ workoutId: sid, kind: 'add', ref: null, weight: null, to: B2.slug, sets: 3, min: 8, max: 12 }),
+  ]));
+  assert.equal((await m.ada(ANALYSE, post({}))).status, 200);
+  const last = (wid: number) => ({ ...m.db.prepare('SELECT e.slug, wi.rest_seconds AS rest, wi.springs FROM workout_items wi JOIN exercises e ON e.id = wi.exercise_id WHERE wi.workout_id = ? ORDER BY wi.position DESC LIMIT 1').get(wid) });
+  assert.equal((await suggestion(m.ada, 1, 'apply')).status, 200);
+  assert.deepEqual(last(pid), { slug: TOES.slug, rest: 0, springs: TOES.defaultSprings });
+  assert.equal((await suggestion(m.ada, 2, 'apply')).status, 200);
+  assert.deepEqual(last(sid), { slug: B2.slug, rest: null, springs: null });
+  m.cleanup();
+});

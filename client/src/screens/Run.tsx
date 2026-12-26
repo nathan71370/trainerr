@@ -7,6 +7,7 @@ import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
 import { SwapSheet } from '../components/SwapSheet';
 import { adviceFor, canLoad, earnedXp, prepFor, rideSeconds, setMarks, setResult, startSprings, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
 import { platesFor, platesLine } from '../plates';
+import { MAX_MINUTES } from '../editor';
 import { MAX_SPRINGS, type Exercise, type Gear, type Implement, type PerformedSet } from '../types';
 
 /** « Barre 20 kg · par côté : 10 + 2,5 » for a weight on an implement, or null when there is nothing to say (no bar or no discs declared). */
@@ -514,7 +515,7 @@ function WorkView({ step, exercise, exerciseName, mode, unilateral, weighted, lo
 
         <div className="steppers">
           {mode === 'time' && cardio ? (
-            <Stepper label="Durée" value={value / 60} step={1} min={1} unit="min" onChange={(v) => { setValue(v * 60); setTimerStart(null); timerDone.current = false; }} />
+            <Stepper label="Durée" value={value / 60} step={1} min={1} max={MAX_MINUTES} unit="min" onChange={(v) => { setValue(v * 60); setTimerStart(null); timerDone.current = false; }} />
           ) : mode === 'time' ? (
             <Stepper label="Objectif" value={value} step={5} min={5} unit="s" onChange={(v) => { setValue(v); setTimerStart(null); timerDone.current = false; }} />
           ) : (

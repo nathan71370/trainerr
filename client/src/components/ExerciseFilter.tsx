@@ -35,7 +35,7 @@ export function ExerciseFilter({ filter, onChange, profile, all }: { filter: Lib
   // at the gym everything is there for strength; the switch matters there only for the reformer's box or the bike
   const showMine = profile !== null && (profile.mode === 'home' || filter.discipline !== 'strength');
   const disciplines = disciplinesFor(all, profile);
-  const groups = groupsOf(all, filter.discipline);
+  const groups = groupsOf(all, filter.discipline, profile, filter.mineOnly);
 
   // a machine unticked meanwhile: back to strength rather than a list of what can no longer be done
   const lost = !disciplines.includes(filter.discipline);
@@ -90,7 +90,7 @@ export function ExerciseFilter({ filter, onChange, profile, all }: { filter: Lib
             </button>
           )}
         </span>
-        {showMine && <Toggle label="Mon matériel" value={filter.mineOnly} onChange={(mineOnly) => onChange({ ...filter, mineOnly })} />}
+        {showMine && <Toggle label="Mon matériel" value={filter.mineOnly} onChange={(mineOnly) => onChange({ ...filter, mineOnly, group: filter.group !== null && !groupsOf(all, filter.discipline, profile, mineOnly).includes(filter.group) ? null : filter.group })} />}
       </div>
       {disciplines.length > 1 && (
         <div className="chips lib-groups lib-disciplines" role="group" aria-label="Disciplines">

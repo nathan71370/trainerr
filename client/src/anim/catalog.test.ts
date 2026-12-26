@@ -510,6 +510,10 @@ describe('reformer and bike', () => {
     expect(Math.abs(ma.neck[0] - ma.hip[0]), 'mermaid: upright in pose A').toBeLessThan(10);
     expect(mb.hip[0] - mb.neck[0], 'mermaid: bends towards the footbar in pose B').toBeGreaterThan(20);
     expect(mb.haR[1], 'mermaid: the other arm over the head').toBeLessThan(mb.head[1]);
+    // pose A: the other hand rests on its knee, the arm hanging nearly straight (no loop of the elbow out to the side)
+    expect(dist(ma.haR, ma.knR), 'mermaid: the other hand on the knee in pose A').toBeLessThanOrEqual(4);
+    const elbowOut = Math.abs((ma.haR[0] - ma.shR[0]) * (ma.elR[1] - ma.shR[1]) - (ma.haR[1] - ma.shR[1]) * (ma.elR[0] - ma.shR[0])) / dist(ma.shR, ma.haR);
+    expect(elbowOut, 'mermaid: the resting arm nearly straight in pose A').toBeLessThanOrEqual(8);
     const b = figure('reformer-teaser').poses[1];
     expect(b.head[1], 'teaser: the head above the hip').toBeLessThan(b.hip[1]);
     expect(b.ftL[1], 'teaser: the feet above the hip').toBeLessThan(b.hip[1]);
@@ -531,9 +535,14 @@ describe('reformer and bike', () => {
   });
 
   test('T pull opens the arms, swan lifts the chest', () => {
-    const [ta, tb] = figure('reformer-t-pull').poses;
-    expect(Math.abs(ta.haL[0] - ta.shL[0]), 'T pull: the arms hang under the shoulders in pose A').toBeLessThanOrEqual(6);
-    expect(ta.haL[1] - ta.shL[1], 'T pull: the arms hang down in pose A').toBeGreaterThan(30);
+    const tPull = figure('reformer-t-pull');
+    const [ta, tb] = tPull.poses;
+    // pose A: the arms reach forward and down past the front edge of the box, clear of the box and of the carriage
+    const boxFront = Math.max(...roleShapes(tPull, 'box')[0].flatMap((s) => shapePoints(s).map(([x]) => x)));
+    const carriageHead = Math.max(...roleShapes(tPull, 'carriage')[0].flatMap((s) => shapePoints(s).map(([x]) => x)));
+    for (const j of ['elL', 'haL', 'elR', 'haR'] as const) expect(ta[j][0], `T pull: ${j} past the front edge of the box in pose A`).toBeGreaterThan(boxFront + 4);
+    expect(ta.haL[0], 'T pull: the hands past the head end of the carriage in pose A').toBeGreaterThan(carriageHead);
+    expect(ta.haL[1] - ta.shL[1], 'T pull: the arms reach down in pose A').toBeGreaterThan(20);
     expect(tb.shL[0] - tb.haL[0], 'T pull: the arms open back towards the hips in pose B').toBeGreaterThan(15);
     expect(ta.head[0], 'T pull: face down, the head towards the risers').toBeGreaterThan(ta.hip[0]);
     expect(strapsTo(figure('reformer-t-pull'), 'haL').length, 'T pull: a strap to the hand').toBeGreaterThan(0);

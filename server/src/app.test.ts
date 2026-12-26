@@ -1487,3 +1487,40 @@ test('a Pilates session of 8 sets earns 130 XP', async () => {
   assert.equal((db.prepare('SELECT xp FROM sessions WHERE id = ?').get(r.body.id) as { xp: number }).xp, 130);
   cleanup();
 });
+
+// ---- durations: at most 10 h, the bound of the correction route ----
+const bikeId = (db: ReturnType<typeof openDb>) => (db.prepare("SELECT id FROM exercises WHERE slug = 'exercise-bike'").get() as { id: number }).id;
+
+test('a timed target is at most 36000 s; repetitions and shorter durations are unchanged', async () => {
+  const { json, db, cleanup } = setup();
+  const BIKE = bikeId(db);
+  const ride = (seconds: number) => ({ exerciseId: BIKE, sets: 1, targetMin: seconds, targetMax: seconds, weight: null });
+  let r = await json('/api/workouts', post({ name: 'Vélo', items: [ride(36000)] }));
+  assert.equal(r.status, 201);
+  assert.deepEqual([r.body.items[0].targetMin, r.body.items[0].targetMax], [36000, 36000]);
+  for (const item of [ride(36001), { ...ride(1200), targetMax: 36060 }]) {
+    r = await json('/api/workouts', post({ name: 'Vélo', items: [item] }));
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error, 'durée visée de 36000 s au plus');
+  }
+  // a counted exercise keeps its own bounds: a big number of repetitions is not a duration
+  r = await json('/api/workouts', post({ name: 'Force', items: [{ exerciseId: kgExercise(db), sets: 3, targetMin: 8, targetMax: 40000, weight: 20 }] }));
+  assert.equal(r.status, 201);
+  cleanup();
+});
+
+test('a set posted with more than 36000 s is saved at 36000 s, and can then be corrected', async () => {
+  const { json, db, cleanup } = setup();
+  const BIKE = bikeId(db);
+  const w = (await json('/api/workouts', post({ name: 'Vélo', items: [{ exerciseId: BIKE, sets: 2, targetMin: 1200, targetMax: 1200, weight: null }] }))).body;
+  const r = await json('/api/sessions', post({ workoutId: w.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets: [
+    { exerciseId: BIKE, setIndex: 0, seconds: 90000 },
+    { exerciseId: BIKE, setIndex: 1, seconds: 1200 },
+  ] }));
+  assert.equal(r.status, 201);
+  const sets = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.deepEqual(sets.map((s: Body) => s.seconds), [36000, 1200]);
+  const fixed = await json(`/api/sessions/${r.body.id}/sets`, put({ sets: sets.map((s: Body) => ({ id: s.id, seconds: s.seconds, weight: null })) }));
+  assert.equal(fixed.status, 200);
+  cleanup();
+});

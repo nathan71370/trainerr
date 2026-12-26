@@ -375,6 +375,27 @@ test('sets and programme items show springs', async () => {
   cleanup();
 });
 
+test('a partial name shared with Pilates entries finds the exercise the member trains', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, call, json, cleanup } = setup();
+  await json('/api/bootstrap?date=2026-12-08');
+  const idOf = (slug: string) => (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(slug) as { id: number }).id;
+  const legCurl = CATALOG.find((e) => e.name === 'Leg curl allongé')!;
+  const pushup = CATALOG.find((e) => e.name === 'Pompes pieds surélevés')!;
+  // nobody trains them yet: "pieds" names a strength exercise and two Pilates ones
+  const before = await call('get_exercise_history', { exerciseName: 'pieds' });
+  assert.equal(before.isError, true);
+  assert.match(before.text, /Plusieurs exercices/);
+  // a strength member: one in a workout, the other in the history only
+  const w = (await json('/api/workouts', { method: 'POST', body: JSON.stringify({ name: 'Jambes', items: [{ exerciseId: idOf(pushup.slug), sets: 3, targetMin: 8, targetMax: 12, weight: null }] }) })).body;
+  const startedAt = Date.parse('2026-12-07T18:00:00Z');
+  await json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: w.id, date: '2026-12-07', startedAt, finishedAt: startedAt + 1_800_000, sets: [{ exerciseId: idOf(legCurl.slug), setIndex: 0, reps: 10, weight: 30 }] }) });
+  assert.equal((await call('get_exercise_history', { exerciseName: 'pieds' })).data.exercise.name, pushup.name);
+  const curl = (await call('get_exercise_history', { exerciseName: 'allongé' })).data;
+  assert.deepEqual([curl.exercise.name, curl.sessions.length], [legCurl.name, 1]);
+  cleanup();
+});
+
 test('the descriptions say a load is kilograms or a number of springs', async () => {
   process.env.MCP_TOKEN = TOKEN;
   const { rpc, cleanup } = setup();

@@ -4,7 +4,7 @@ import { KNOWN_ANIMS } from '../../server/src/catalog/anims.ts';
 import { DISCIPLINES, EQUIPMENT, MAX_SPRINGS, MUSCLE_GROUPS } from './types';
 import { ANIM_LIST } from './anim/catalog';
 import { DISCIPLINE_LABELS, EQUIPMENT_LABELS, GROUP_LABELS, disciplinesFor, filterExercises, groupsOf, startDiscipline, substitutes, type LibraryFilter } from './library';
-import type { Equipment, Exercise, MuscleGroup } from './types';
+import type { Equipment, EquipmentProfile, Exercise, MuscleGroup } from './types';
 
 describe('exercise library', () => {
   test('the client and the server share the same muscle groups and equipment tags', () => {
@@ -99,6 +99,16 @@ describe('disciplines', () => {
     expect(groupsOf([...WITH_PILATES, bike], 'cardio')).toEqual(['quadriceps']);
     expect(groupsOf([...WITH_PILATES, bike], 'strength')).toEqual([...MUSCLE_GROUPS]);
     expect(groupsOf(WITH_PILATES, 'pilates')).toEqual(['quadriceps']);
+  });
+  test('groupsOf with "Mon matériel": off strength, only the groups that hold an exercise the member can do', () => {
+    const pilates = (id: number, group: MuscleGroup, equipment: Equipment[]): Exercise => ({ ...ex(id, `P${id}`, group, equipment), discipline: 'pilates', load: 'springs' });
+    const list = [...ALL, pilates(20, 'core', ['reformer']), pilates(21, 'back', ['reformer', 'reformer-box']), pilates(22, 'glutes', ['reformer'])];
+    const noBox: EquipmentProfile = { mode: 'gym', extras: ['reformer'] };
+    expect(groupsOf(list, 'pilates', noBox, true)).toEqual(['glutes', 'core']);
+    expect(groupsOf(list, 'pilates', noBox, false)).toEqual(['back', 'glutes', 'core']);
+    expect(groupsOf(list, 'pilates', { mode: 'gym', extras: ['reformer', 'reformer-box'] }, true)).toEqual(['back', 'glutes', 'core']);
+    // strength keeps its 12 chips, whatever the equipment
+    expect(groupsOf(list, 'strength', { mode: 'home', items: [] }, true)).toEqual([...MUSCLE_GROUPS]);
   });
   test('a stored discipline that is no longer available falls back to strength', () => {
     expect(startDiscipline('pilates', ['strength', 'pilates'])).toBe('pilates');

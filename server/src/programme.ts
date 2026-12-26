@@ -38,6 +38,8 @@ export function pairLinks(links: boolean[]): boolean[] {
 }
 
 export const MAX_NOTE_LENGTH = 200;
+/** The longest duration a set or a timed target can hold, in seconds (10 h): the bound of the correction of a session too. */
+export const MAX_SECONDS = 36000;
 
 /** The range of repetitions an exercise off strength counts in place of « to failure » (same value in client/src/editor.ts). */
 export const FLOW_RANGE = { min: 6, max: 10 } as const;
@@ -56,6 +58,7 @@ export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemIn
     const tMax = it.targetMax == null ? null : isInt(it.targetMax) && it.targetMax > 0 ? it.targetMax : NaN;
     if (Number.isNaN(tMin) || Number.isNaN(tMax)) return 'objectif invalide';
     if (tMin !== null && tMax !== null && tMin > tMax) return 'objectif min > max';
+    if (ex.mode === 'time' && ((tMin ?? 0) > MAX_SECONDS || (tMax ?? 0) > MAX_SECONDS)) return `durée visée de ${MAX_SECONDS} s au plus`;
     // « to failure » is strength only: off strength, repetitions with no target count the flow range
     const toFailure = ex.discipline !== 'strength' && ex.mode === 'reps' && tMin === null && tMax === null;
     const weight = it.weight == null ? null : isNum(it.weight) && it.weight >= 0 ? it.weight : NaN;

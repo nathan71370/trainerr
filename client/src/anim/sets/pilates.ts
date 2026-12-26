@@ -401,9 +401,10 @@ function mermaid(a: number, bent: boolean): Pose {
   const elL = bend(shL, REFORMER_FOOTBAR, UPPER_ARM, FOREARM, [shL[0], 200]);
   // cross-legged, seen from the front: the knees out to the sides, the shins crossed on the deck
   const kn: Pt = [hip[0] - 30, SIT_Y - 14];
-  const knR: Pt = [hip[0] + 30, SIT_Y - 16];
-  // the other arm: its hand on its knee, then over the head
-  const elR = bent ? polar(shR, 230, UPPER_ARM) : bend(shR, knR, UPPER_ARM, FOREARM, [200, shR[1]]);
+  const knR: Pt = [hip[0] + 34, SIT_Y - 14];
+  // the other arm: its hand resting on its knee, the arm hanging nearly straight (it comes a little towards the viewer:
+  // 23 px a segment), then over the head
+  const elR = bent ? polar(shR, 230, UPPER_ARM) : bend(shR, knR, 23, 23, [200, shR[1]]);
   const haR = bent ? polar(elR, 215, FOREARM) : knR;
   return side({ ...t, sh: shL, el: elL, ha: REFORMER_FOOTBAR, shR, elR, haR, kn, ft: [hip[0] + 3, SIT_Y], knR, ftR: [hip[0] - 3, SIT_Y - 3] });
 }
@@ -424,23 +425,26 @@ const teaserUp = teaser(90, true);
  */
 
 /*
- * T pull: face down on the long box, the arms hang straight down, then open out to the sides into a T, the chest up. The arms
- * leave the picture plane: hanging they show 20 px a segment; open, seen a little from above as every side figure is, the
- * near arm reaches towards the viewer and shows low, the far one away and shows high (15 px a segment): the V says "wide".
+ * T pull: face down on the long box, the chest past its front edge, the straight arms reach forward and down towards the
+ * straps, then open out to the sides into a T, the chest up. The arms leave the picture plane: reaching down they show
+ * about 20 px a segment, clear of the box and of the carriage; open, seen a little from above as every side figure is,
+ * the near arm reaches towards the viewer and shows low, the far one away and shows high (15 px a segment): the V says "wide".
  */
 function tPull(hipX: number, lift: number, open: boolean): Pose {
   const hip: Pt = [hipX, BOX_Y];
   const t = trunk(hip, 360 - lift, 345 - lift);
   const kn = polar(hip, 190, THIGH);
   const body = { ...t, kn, ft: polar(kn, 190, SHIN) };
-  if (!open) { const el = polar(t.sh, 90, 20); return side({ ...body, el, ha: polar(el, 90, 20) }); }
+  if (!open) { const el = polar(t.sh, 42, 19.5); return side({ ...body, el, ha: polar(el, 42, 19.5) }); }
   const shR = shift(t.sh, 4, -3);
   const el = polar(t.sh, 150, 15);
   const elR = polar(shR, 210, 15);
   return side({ ...body, el, ha: polar(el, 150, 15), shR, elR, haR: polar(elR, 210, 15) });
 }
-const tHang = tPull(80, 0, false);
+const tReach = tPull(80, 0, false);
 const tOpen = tPull(92, 12, true);
+/** The T pull's carriage and box sit 10 px further from the risers than ride() puts them: the chest is past the box. */
+const tRide = ride(tReach, tOpen).map((x) => x - 10) as [number, number];
 
 /** Face down on the long box towards the footbar, the carriage at home: the front edge of the box under the ribs, the hands on the bar. */
 function prone(hipX: number, deg: number, headDeg: number) {
@@ -883,10 +887,10 @@ export const PILATES_ANIMS: Anim[] = [
   },
   {
     slug: 'reformer-t-pull', label: 'Tirage en T', view: 'side', dur: 2.8, scene: REFORMER,
-    poses: [tHang, tOpen],
+    poses: [tReach, tOpen],
     parts: [
-      ...carriage(...ride(tHang, tOpen)),
-      ...reformerBox(...ride(tHang, tOpen), 'long'),
+      ...carriage(...tRide),
+      ...reformerBox(...tRide, 'long'),
       strap('haL'),
       strap('haR'),
     ],

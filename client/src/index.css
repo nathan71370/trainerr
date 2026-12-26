@@ -2963,9 +2963,26 @@ button.split-row[aria-pressed='true'] {
   .run-body.with-extra .media {
     max-height: 24vh;
   }
-  /* springs: the second stepper and a line of last time that may take two lines */
+  /* springs: the second stepper and a line of last time that may take two lines leave the figure a short band of fixed
+     height; the instructions show two whole lines and an ellipsis, never a line cut through its letters, and the figure
+     takes what is left */
   .run-body.on-springs .media {
-    max-height: 20vh;
+    height: 20vh;
+    min-height: 0;
+  }
+  .run-body.on-springs .media .visual {
+    min-height: 0;
+  }
+  .run-body.on-springs .media .notes {
+    flex: none;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    /* the clamped lines still paint in the padding: a transparent border keeps the space and hides them */
+    padding-bottom: 0;
+    border-bottom: 10px solid transparent;
   }
 }
 .prep-plates {

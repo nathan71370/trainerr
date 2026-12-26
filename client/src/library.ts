@@ -71,10 +71,13 @@ export function startDiscipline(stored: string | null, availableList: Discipline
   return availableList.find((d) => d === stored) ?? 'strength';
 }
 
-/** The group chips of a discipline: strength keeps the 12, another one shows only the groups it has exercises in. */
-export function groupsOf(all: Exercise[], discipline: Discipline): MuscleGroup[] {
+/**
+ * The group chips of a discipline: strength keeps the 12, another one shows only the groups it has exercises in, and
+ * with "Mon matériel" (`mineOnly`) only those holding an exercise the member can do: no chip opens an empty list.
+ */
+export function groupsOf(all: Exercise[], discipline: Discipline, profile: EquipmentProfile | null = null, mineOnly = false): MuscleGroup[] {
   if (discipline === 'strength') return [...MUSCLE_GROUPS];
-  return MUSCLE_GROUPS.filter((g) => all.some((ex) => ex.discipline === discipline && ex.group === g));
+  return MUSCLE_GROUPS.filter((g) => all.some((ex) => ex.discipline === discipline && ex.group === g && (!mineOnly || available(ex.equipment, profile))));
 }
 
 /** One discipline, search (every word, no case or accents), one group (personal ones only without a group), my equipment. */

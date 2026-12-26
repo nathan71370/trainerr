@@ -134,6 +134,17 @@ function listed(list: { id: number; name: string }[]): string {
   return list.length > 10 ? `${shown} et ${list.length - 10} autres` : shown;
 }
 
+/** The ids of the exercises the member has in a workout or in a session. */
+function usedExercises(db: DatabaseSync, userId: number): Set<number> {
+  const rows = db
+    .prepare(
+      `SELECT i.exercise_id AS id FROM workout_items i JOIN workouts w ON w.id = i.workout_id WHERE w.user_id = ?1
+       UNION SELECT ss.exercise_id FROM session_sets ss JOIN sessions s ON s.id = ss.session_id WHERE s.user_id = ?1`,
+    )
+    .all(userId) as { id: number }[];
+  return new Set(rows.map((r) => r.id));
+}
+
 function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?: number; exerciseName?: string; limit: number }) {
   const all = db.prepare('SELECT id, name, mode, weighted, discipline, load_kind FROM exercises WHERE user_id IS NULL OR user_id = ? ORDER BY id').all(userId) as { id: number; name: string; mode: string; weighted: number; discipline: string; load_kind: string | null }[];
   let ex: (typeof all)[number] | undefined;
@@ -142,7 +153,13 @@ function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?:
   } else if (input.exerciseName?.trim()) {
     const want = input.exerciseName.trim().toLowerCase();
     const exact = all.filter((e) => e.name.toLowerCase() === want);
-    const matches = exact.length ? exact : all.filter((e) => e.name.toLowerCase().includes(want));
+    let matches = exact.length ? exact : all.filter((e) => e.name.toLowerCase().includes(want));
+    // a word shared by several exercises (the Pilates entries say "pieds", "genoux"…): the ones the member trains first
+    if (matches.length > 1) {
+      const used = usedExercises(db, userId);
+      const mine = matches.filter((e) => used.has(e.id));
+      if (mine.length > 0) matches = mine;
+    }
     if (matches.length > 1) throw new ToolError(`Plusieurs exercices correspondent : ${listed(matches)}.`);
     ex = matches[0];
   } else {
@@ -202,7 +219,7 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
 
   server.registerTool('get_exercise_history', {
     title: 'Historique d’un exercice',
-    description: 'Les séries d’un exercice (répétitions ou secondes, charge en kg ou nombre de ressorts — weightKg ou springs), séance par séance, de la plus récente à la plus ancienne. Désigner l’exercice par son id ou par son nom (entier ou partiel, sans tenir compte de la casse).',
+    description: 'Les séries d’un exercice (répétitions ou secondes, charge en kg ou nombre de ressorts — weightKg ou springs), séance par séance, de la plus récente à la plus ancienne. Désigner l’exercice par son id ou par son nom (entier ou partiel, sans tenir compte de la casse) ; un nom partiel commun à plusieurs exercices désigne en priorité ceux que le membre a dans ses séances ou dans son historique.',
     inputSchema: {
       exerciseId: z.number().int().optional().describe('Id de l’exercice (voir get_program)'),
       exerciseName: z.string().optional().describe('Nom de l’exercice, entier ou partiel (ex. « tractions »)'),

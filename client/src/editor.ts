@@ -6,6 +6,16 @@ export const REST_STEPS = [30, 45, 60, 90, 120, 150, 180, 240, 300];
 /** The range of repetitions an exercise off strength counts when none is set (same value in server/src/programme.ts). */
 export const FLOW_RANGE = { targetMin: 6, targetMax: 10 } as const;
 
+/** The longest duration the editor and the run screen offer in minutes: 10 h, MAX_SECONDS of server/src/programme.ts. */
+export const MAX_MINUTES = 600;
+
+/** The example in the empty note of an item: a strength one, a Pilates one, a bike one. */
+export function notePlaceholder(ex: Pick<Exercise, 'discipline'>): string {
+  if (ex.discipline === 'pilates') return 'Barre en position basse, sangles courtes…';
+  if (ex.discipline === 'cardio') return 'Résistance 5, cadence régulière…';
+  return 'Pieds surélevés, avec un sac lesté…';
+}
+
 /** « Au max » (to failure) is offered on strength only: off strength, repetitions always count a range. */
 export const allowsMax = (ex: Pick<Exercise, 'discipline'>) => ex.discipline === 'strength';
 

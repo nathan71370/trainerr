@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Select } from '@azrodorza/inkrr/react';
 import { selectWorkout, useStore } from '../store';
 import { fmtRest, fmtSpec, fmtSprings, fmtWeight, itemSprings, plural } from '../format';
-import { allowsMax, newItem, noFailure, restChoices } from '../editor';
+import { allowsMax, MAX_MINUTES, newItem, noFailure, notePlaceholder, restChoices } from '../editor';
 import { autoImplement, IMPLEMENT_LABELS } from '../plates';
 import { IMPLEMENTS, MAX_SPRINGS, type Implement } from '../types';
 import * as superset from '../superset';
@@ -238,10 +238,11 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                         type="number"
                         inputMode="numeric"
                         min={1}
+                        max={MAX_MINUTES}
                         value={it.targetMax === null ? '' : Math.max(1, Math.round(it.targetMax / 60))}
                         onChange={(e) => {
                           const min = numOrNull(e.target.value);
-                          const seconds = min === null ? null : Math.max(1, Math.round(min)) * 60;
+                          const seconds = min === null ? null : Math.min(MAX_MINUTES, Math.max(1, Math.round(min))) * 60;
                           update(it.key, { targetMin: seconds, targetMax: seconds });
                         }}
                       />
@@ -283,7 +284,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                     )}
                     <label className="item-more-row">
                       <span>Consigne</span>
-                      <input className="field" type="text" maxLength={MAX_NOTE} value={note} placeholder="Pieds surélevés, avec un sac lesté…" onChange={(e) => update(it.key, { note: e.target.value })} />
+                      <input className="field" type="text" maxLength={MAX_NOTE} value={note} placeholder={notePlaceholder(ex)} onChange={(e) => update(it.key, { note: e.target.value })} />
                     </label>
                   </div>
                 )}

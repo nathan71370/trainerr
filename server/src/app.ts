@@ -14,7 +14,7 @@ import { cleanBodyKg, deleteBodyWeight, latestBodyWeights, listBodyWeights, MANU
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
-import { appendWorkouts, fillEmptyDays, inTransaction, insertWorkout, isSprings, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay, SPRINGS_ERROR } from './programme.ts';
+import { appendWorkouts, fillEmptyDays, inTransaction, insertWorkout, isSprings, MAX_SECONDS, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay, SPRINGS_ERROR } from './programme.ts';
 import { statsSummary } from './stats.ts';
 import { bodySummary } from './body.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
@@ -581,7 +581,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
         name: ex.name,
         setIndex: isInt(s.setIndex) ? s.setIndex : sets.length,
         reps: isInt(s.reps) && s.reps >= 0 ? s.reps : null,
-        seconds: isInt(s.seconds) && s.seconds >= 0 ? s.seconds : null,
+        // a finished session is never refused: a longer set (a clock gone wrong) is kept at the bound the correction accepts
+        seconds: isInt(s.seconds) && s.seconds >= 0 ? Math.min(s.seconds, MAX_SECONDS) : null,
         weight: !onSprings && isNum(s.weight) && s.weight >= 0 ? s.weight : null,
         springs: onSprings && isSprings(s.springs) ? s.springs : null,
         doneAt: isNum(s.doneAt) && s.doneAt > 0 ? Math.round(s.doneAt) : null,
@@ -666,7 +667,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       // a timed set stays timed, a counted set stays counted
       const timed = cur.seconds !== null;
       const value = timed ? s.seconds : s.reps;
-      if (!isInt(value) || value < 0 || value > (timed ? 36000 : 1000)) return c.json({ error: timed ? 'durée invalide' : 'répétitions invalides' }, 400);
+      if (!isInt(value) || value < 0 || value > (timed ? MAX_SECONDS : 1000)) return c.json({ error: timed ? 'durée invalide' : 'répétitions invalides' }, 400);
       if (s.weight !== null && s.weight !== undefined && (!isNum(s.weight) || s.weight < 0 || s.weight > 1000)) return c.json({ error: 'charge invalide' }, 400);
       const onSprings = cur.load_kind === 'springs';
       // springs: only on a set of a springs exercise (ignored elsewhere); absent = unchanged
