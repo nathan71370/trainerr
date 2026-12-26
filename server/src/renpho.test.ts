@@ -231,13 +231,14 @@ test('a reconnect whose login fails without an answer still counts as a login', 
   cleanup();
 });
 
-test('a 403 does not trigger a login', async () => {
+// seen on a real account: once the phone app signs in, the session opened here answers 403
+test('a 403 is a session that ended: it costs one login, never two', async () => {
   const { connect, json, advance, logins, hook, cleanup } = scene({ body: [bodyRow(1)] });
   await connect();
   advance(2 * HOUR);
   hook.after = (call) => (call.path === LOGIN ? undefined : new Response(JSON.stringify({ code: 403, msg: 'forbidden' })));
   const r = await json('/api/renpho/sync', post({}));
-  assert.equal(logins(), 1);
+  assert.equal(logins(), 2);
   assert.deepEqual([r.body.connected, r.body.lastError], [true, UNEXPECTED]);
   cleanup();
 });

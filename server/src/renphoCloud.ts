@@ -26,8 +26,8 @@ const TIMEOUT_MS = 10_000;
 /** rows asked per page */
 export const PAGE_SIZE = 100;
 const OK = 101;
-/** not 403: it refuses that call, the session may be alive, and a login for nothing could sign the phone out */
-const TOKEN_DEAD = new Set([401, 40001]);
+/** 403 is what a real account answers once the phone app has signed in: Renpho keeps one session per account */
+const TOKEN_DEAD = new Set([401, 403, 40001]);
 /**
  * The login codes that say the login itself is wrong (unknown e-mail: 106, wrong password, account locked…). Any other
  * code is an unexpected answer: a protocol change must not read as a wrong password and unlink the members.

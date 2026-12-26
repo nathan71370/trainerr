@@ -289,12 +289,12 @@ Run by the owner on 2026-12-26 against a MorphoScan Nova account created in Euro
 - `sinew` is the muscle mass in kg (`sinewRatio` is its share of the weight); `muscle` is the skeletal muscle percentage (`smmMass` over the weight).
 - `timeStamp` is in seconds; `timeZone` is an abbreviation (`CET`); `localCreatedAt` is `YYYY-MM-DD hh:mm:ss` local time.
 - The row also carries personal fields (`birthday`, `height`, `gender`, `mac`): they stay in `raw` only and must never leave the server.
-- The phone app was signed out by the logins of the probe, despite `platform: web`. Whether a session opened by the server survives a later sign-in on the phone is not known yet.
+- The phone app was signed out by the logins of the probe, despite `platform: web`. A second test settled it: once the phone app signs in again, the session opened by the server is refused with code 403. Renpho keeps one session per account, whatever the `platform` sent.
 
 ## Changes made after the final review (2026-12-26)
 
 - `visceral` is read from `visfat`.
 - `raw` is stored without `birthday`, `height`, `gender`, `mac`, `measureAge` and any key matching name, email or phone.
-- Logins are kept as rare as possible: a stored token is used until the cloud refuses it, whatever its `expAt`; the background beat logs in again at most once per 24 hours and a manual sync not within 1 hour of the last login (`renpho.last_login_at`); at most one login attempt per import run; a 403 is no longer "token dead".
+- Logins are kept as rare as possible: a stored token is used until the cloud refuses it, whatever its `expAt`; the background beat logs in again at most once per 24 hours and a manual sync not within 1 hour of the last login (`renpho.last_login_at`); at most one login attempt per import run; a 403 is "token dead" again, since it is what a real account answers when its session was replaced.
 - `renpho.classic_rows` (JSON, table name to rows read) supports the paging of the classic tables.
 - Known and left as is: left / right figures are the latest measurement, not a trend; after "Délier et effacer les mesures", days where Renpho had outranked Google Health have no weight until Google Health imports them again, and AI reports already stored may still quote body trends; a classic copy saved while the body-composition store was failing is not replaced by the body-composition copy that arrives later.
