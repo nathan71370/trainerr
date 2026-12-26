@@ -3,7 +3,7 @@
 export const MUSCLE_GROUPS = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'forearms', 'quadriceps', 'hamstrings', 'glutes', 'calves', 'core', 'full-body'] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 
-export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press'] as const;
+export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press', 'reformer', 'reformer-box', 'exercise-bike'] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
 /** What an exercise belongs to: the strength catalogue, Pilates on a reformer, or cardio. */

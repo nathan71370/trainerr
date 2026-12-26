@@ -96,7 +96,7 @@ export function SwapSheet({
               <p>{reference.group ? 'Aucun autre exercice de ce groupe avec ton matériel.' : 'Pas de suggestion pour un exercice perso.'}</p>
             </div>
           )}
-          <button type="button" className="btn btn-quiet swap-all" onClick={() => setFilter({ query: '', group: reference.group, mineOnly: false })}>
+          <button type="button" className="btn btn-quiet swap-all" onClick={() => setFilter({ query: '', group: reference.group, mineOnly: false, discipline: reference.discipline })}>
             Chercher dans tous les exercices
           </button>
         </>

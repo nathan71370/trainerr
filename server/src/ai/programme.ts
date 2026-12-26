@@ -160,7 +160,9 @@ Rules:
 
 const GOAL_TEXT: Record<Goal, string> = { muscle: 'build muscle', strength: 'get stronger', fat_loss: 'lose fat', fitness: 'general fitness' };
 
-const equipmentText = (p: EquipmentProfile) => (p.mode === 'gym' ? 'a full gym' : p.items.length ? `at home with: ${p.items.join(', ')} (and bodyweight)` : 'at home, bodyweight only');
+/** The gym, with the machines it may lack named when the member ticked them. */
+const gymText = (extras: string[] = []) => (extras.length ? `a full gym, plus: ${extras.join(', ')}` : 'a full gym');
+const equipmentText = (p: EquipmentProfile) => (p.mode === 'gym' ? gymText(p.extras) : p.items.length ? `at home with: ${p.items.join(', ')} (and bodyweight)` : 'at home, bodyweight only');
 
 /** The catalogue entries of one discipline this equipment allows, as the model sees them. */
 export const allowedCatalogue = (profile: EquipmentProfile, discipline: Discipline = 'strength'): CatalogEntry[] =>

@@ -1,5 +1,5 @@
 import { available } from './equipment';
-import { MUSCLE_GROUPS, type Equipment, type EquipmentProfile, type Exercise, type MuscleGroup } from './types';
+import { DISCIPLINES, MUSCLE_GROUPS, type Discipline, type Equipment, type EquipmentProfile, type Exercise, type MuscleGroup } from './types';
 
 export const GROUP_LABELS: Record<MuscleGroup, string> = {
   chest: 'Pectoraux',
@@ -31,12 +31,18 @@ export const EQUIPMENT_LABELS: Record<Equipment, string> = {
   machine: 'Machines guidées',
   smith: 'Smith machine',
   'leg-press': 'Presse à cuisses',
+  reformer: 'Reformer Pilates',
+  'reformer-box': 'Box de reformer',
+  'exercise-bike': 'Vélo d’appartement',
 };
+
+export const DISCIPLINE_LABELS: Record<Discipline, string> = { strength: 'Musculation', pilates: 'Pilates', cardio: 'Cardio' };
 
 export interface LibraryFilter {
   query: string;
   group: MuscleGroup | null;
   mineOnly: boolean;
+  discipline: Discipline;
 }
 
 /** Lower case, accents removed: "Développé" and "developpe" compare equal. */
@@ -49,11 +55,20 @@ export function sortExercises(list: Exercise[]): Exercise[] {
   return [...list].sort((a, b) => groupRank(a.group) - groupRank(b.group) || a.name.localeCompare(b.name, 'fr'));
 }
 
-/** Search (every word, no case or accents), one group (personal ones only without a group), my equipment. */
+/**
+ * The disciplines the member can pick from, in DISCIPLINES order: strength always, another one as soon as
+ * one of its exercises can be done with their equipment. A member who ticks no new machine sees strength only.
+ */
+export function disciplinesFor(all: Exercise[], profile: EquipmentProfile | null): Discipline[] {
+  return DISCIPLINES.filter((d) => d === 'strength' || all.some((ex) => ex.discipline === d && available(ex.equipment, profile)));
+}
+
+/** One discipline, search (every word, no case or accents), one group (personal ones only without a group), my equipment. */
 export function filterExercises(all: Exercise[], f: LibraryFilter, profile: EquipmentProfile | null): Exercise[] {
   const words = fold(f.query).split(/\s+/).filter(Boolean);
   return sortExercises(
     all.filter((ex) => {
+      if (ex.discipline !== f.discipline) return false;
       if (f.group !== null && ex.group !== f.group) return false;
       if (f.mineOnly && !available(ex.equipment, profile)) return false;
       if (words.length === 0) return true;

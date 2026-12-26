@@ -3,7 +3,7 @@ export type Mode = 'reps' | 'time';
 /** Same lists as server/src/catalog/types.ts (library.test.ts checks they match). */
 export const MUSCLE_GROUPS = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'forearms', 'quadriceps', 'hamstrings', 'glutes', 'calves', 'core', 'full-body'] as const;
 export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
-export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press'] as const;
+export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press', 'reformer', 'reformer-box', 'exercise-bike'] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
 /** Same lists and constant as server/src/catalog/types.ts (library.test.ts checks they match). */
@@ -14,7 +14,9 @@ export type LoadKind = 'kg' | 'springs' | 'none';
 /** Springs of a reformer: a set uses 0 to MAX_SPRINGS of them. */
 export const MAX_SPRINGS = 5;
 
-export type EquipmentProfile = { mode: 'gym' } | { mode: 'home'; items: Equipment[] };
+/** Machines a gym may or may not have: not part of a plain gym, the member ticks the ones theirs has. */
+export const GYM_EXTRAS = ['reformer', 'reformer-box', 'exercise-bike'] as const satisfies readonly Equipment[];
+export type EquipmentProfile = { mode: 'gym'; extras?: Equipment[] } | { mode: 'home'; items: Equipment[] };
 
 /** What a weighted exercise is loaded on (same list as server/src/gear.ts). `dumbbells`: a pair, the logged weight is one dumbbell's; `dumbbell`: a single one. */
 export const IMPLEMENTS = ['barbell', 'ez-bar', 'dumbbells', 'dumbbell', 'none'] as const;

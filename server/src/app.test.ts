@@ -1205,6 +1205,19 @@ test('the equipment profile is saved per member, validated, and restSeconds alon
   cleanup();
 });
 
+test('PUT /api/settings keeps gym extras and refuses others', async () => {
+  const { as, cleanup } = setupMembers();
+  const ada = as('a', { name: 'Ada' });
+  let r = await ada('/api/settings', put({ equipment: { mode: 'gym', extras: ['exercise-bike', 'reformer'] } }));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.equipment, { mode: 'gym', extras: ['reformer', 'exercise-bike'] });
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'gym', extras: ['reformer', 'exercise-bike'] });
+  r = await ada('/api/settings', put({ equipment: { mode: 'gym', extras: ['bench'] } }));
+  assert.deepEqual(r, { status: 400, body: { error: 'matériel invalide' } });
+  assert.deepEqual((await ada('/api/bootstrap?date=2026-11-06')).body.settings.equipment, { mode: 'gym', extras: ['reformer', 'exercise-bike'] }, 'a refused request changes nothing');
+  cleanup();
+});
+
 test('workout ids are never reused: delete the newest one, create another, the id is higher', async () => {
   const { json, db, cleanup } = setup();
   const a = (await json('/api/workouts', post({ name: 'Z1' }))).body.id as number;

@@ -52,7 +52,7 @@ test('every existing entry is strength, loaded in kg when weighted, else none', 
 });
 
 test('validateCatalog reports the discipline and load problems', () => {
-  const pilates = (over: Partial<CatalogEntry> = {}) => entry({ discipline: 'pilates', load: 'springs', defaultSprings: 2, garmin: null, ...over });
+  const pilates = (over: Partial<CatalogEntry> = {}) => entry({ discipline: 'pilates', load: 'springs', defaultSprings: 2, garmin: null, equipment: ['reformer'], ...over });
   const cardio = (over: Partial<CatalogEntry> = {}) => entry({ discipline: 'cardio', mode: 'time', load: 'none', garmin: null, ...over });
   // accepted: a Pilates entry with its springs, a cardio entry, a strength one with its load said
   assert.deepEqual(problemsOf([pilates({ defaultSprings: 0 }), cardio({ slug: 'bike', name: 'Vélo' }), entry({ slug: 'loaded', name: 'Chargé', weighted: true, load: 'kg' })]), []);
@@ -110,4 +110,11 @@ test('the whole catalogue: about 150 entries and every muscle group filled', () 
 
 test('every catalogue entry has an animated figure', () => {
   assert.deepEqual(CATALOG.filter((e) => !e.anim).map((e) => e.slug), []);
+});
+
+test('a Pilates entry without the reformer is a problem', () => {
+  const pilates = (over: Partial<CatalogEntry> = {}) => entry({ discipline: 'pilates', load: 'springs', defaultSprings: 2, garmin: null, ...over });
+  assert.deepEqual(problemsOf([pilates({ equipment: ['reformer', 'reformer-box'] })]), []);
+  hasProblem([pilates({ equipment: ['bodyweight'] })], /reformer/i);
+  hasProblem([pilates({ equipment: ['reformer-box'] })], /reformer/i);
 });

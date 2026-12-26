@@ -3,7 +3,7 @@ import { DISCIPLINES as SERVER_DISCIPLINES, EQUIPMENT as SERVER_EQUIPMENT, MAX_S
 import { KNOWN_ANIMS } from '../../server/src/catalog/anims.ts';
 import { DISCIPLINES, EQUIPMENT, MAX_SPRINGS, MUSCLE_GROUPS } from './types';
 import { ANIM_LIST } from './anim/catalog';
-import { EQUIPMENT_LABELS, GROUP_LABELS, filterExercises, substitutes, type LibraryFilter } from './library';
+import { DISCIPLINE_LABELS, EQUIPMENT_LABELS, GROUP_LABELS, disciplinesFor, filterExercises, substitutes, type LibraryFilter } from './library';
 import type { Equipment, Exercise, MuscleGroup } from './types';
 
 describe('exercise library', () => {
@@ -36,7 +36,7 @@ const ALL: Exercise[] = [
   ex(7, 'Tractions', 'back', ['pull-up-bar']),
   ex(8, 'Abdos express', null),
 ];
-const F = (f: Partial<LibraryFilter>): LibraryFilter => ({ query: '', group: null, mineOnly: false, ...f });
+const F = (f: Partial<LibraryFilter>): LibraryFilter => ({ query: '', group: null, mineOnly: false, discipline: 'strength', ...f });
 const ids = (list: Exercise[]) => list.map((e) => e.id);
 
 describe('filterExercises', () => {
@@ -68,6 +68,35 @@ describe('labels', () => {
     for (const t of EQUIPMENT) expect(EQUIPMENT_LABELS[t]).toMatch(/\S/);
     expect(GROUP_LABELS['full-body']).toBe('Corps entier');
     expect(EQUIPMENT_LABELS['ez-bar']).toBe('Barre EZ');
+  });
+  test('the reformer, its box and the bike', () => {
+    expect(EQUIPMENT_LABELS.reformer).toBe('Reformer Pilates');
+    expect(EQUIPMENT_LABELS['reformer-box']).toBe('Box de reformer');
+    expect(EQUIPMENT_LABELS['exercise-bike']).toBe('Vélo d’appartement');
+    expect(DISCIPLINE_LABELS).toEqual({ strength: 'Musculation', pilates: 'Pilates', cardio: 'Cardio' });
+  });
+});
+
+const PILATES: Exercise = { ...ex(9, 'Footwork', 'quadriceps', ['reformer']), discipline: 'pilates', load: 'springs', defaultSprings: 3 };
+const WITH_PILATES = [...ALL, PILATES];
+
+describe('disciplines', () => {
+  test('filterExercises keeps one discipline', () => {
+    expect(ids(filterExercises(WITH_PILATES, F({}), null))).not.toContain(9);
+    expect(ids(filterExercises(WITH_PILATES, F({ discipline: 'strength' }), null))).toEqual(ids(filterExercises(ALL, F({}), null)));
+    expect(ids(filterExercises(WITH_PILATES, F({ discipline: 'pilates' }), null))).toEqual([9]);
+  });
+  test('disciplinesFor: strength always, another one when one of its exercises can be done', () => {
+    expect(disciplinesFor(WITH_PILATES, null)).toEqual(['strength']);
+    expect(disciplinesFor(WITH_PILATES, { mode: 'gym' })).toEqual(['strength']);
+    expect(disciplinesFor(WITH_PILATES, { mode: 'home', items: ['dumbbells'] })).toEqual(['strength']);
+    expect(disciplinesFor(WITH_PILATES, { mode: 'gym', extras: ['reformer'] })).toEqual(['strength', 'pilates']);
+    expect(disciplinesFor(WITH_PILATES, { mode: 'home', items: ['reformer'] })).toEqual(['strength', 'pilates']);
+    expect(disciplinesFor(ALL, { mode: 'gym', extras: ['reformer'] })).toEqual(['strength']);
+  });
+  test("a member's own exercise (no tags) is strength", () => {
+    expect(ids(filterExercises(WITH_PILATES, F({ discipline: 'pilates' }), null))).not.toContain(5);
+    expect(ids(filterExercises(WITH_PILATES, F({ discipline: 'strength' }), null))).toContain(5);
   });
 });
 

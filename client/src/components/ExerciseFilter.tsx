@@ -7,7 +7,7 @@ import { ANIMS } from '../anim/catalog';
 import { Toggle } from './ui';
 
 /** "Mon matériel" is on by default once the member has said what they have (and means something at home only). */
-export const initialFilter = (profile: EquipmentProfile | null): LibraryFilter => ({ query: '', group: null, mineOnly: profile !== null });
+export const initialFilter = (profile: EquipmentProfile | null): LibraryFilter => ({ query: '', group: null, mineOnly: profile !== null, discipline: 'strength' });
 
 /**
  * Search, the muscle groups as one row of chips that scrolls sideways, and the "my equipment" switch.

@@ -39,6 +39,7 @@ function disciplineProblems(e: CatalogEntry): string[] {
     if (n === undefined || !Number.isInteger(n) || n < 0 || n > MAX_SPRINGS) problems.push(`defaultSprings must be an integer from 0 to ${MAX_SPRINGS}`);
   } else if (e.defaultSprings !== undefined) problems.push(`defaultSprings only on a springs load`);
   if (discipline === 'pilates' && load !== 'springs') problems.push(`pilates needs load 'springs'`);
+  if (discipline === 'pilates' && !e.equipment.includes('reformer')) problems.push(`pilates needs the reformer in its equipment`);
   if (discipline === 'cardio' && (e.mode !== 'time' || load !== 'none')) problems.push(`cardio needs mode 'time' and load 'none'`);
   if (discipline === 'strength' && load === 'springs') problems.push(`strength never has load 'springs'`);
   if (discipline !== 'strength' && e.garmin !== null) problems.push(`Garmin must be null outside strength`);
