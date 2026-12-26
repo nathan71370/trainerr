@@ -1,19 +1,22 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { renphoStateText, RENPHO_UNAVAILABLE } from '../renpho';
+import { renphoAutoText, renphoStateText, RENPHO_AUTO_CHOICES, RENPHO_CONNECT_SIGNS_OUT, RENPHO_UNAVAILABLE } from '../renpho';
 import { useStore } from '../store';
 import { Confirm } from '../components/ui';
-import type { RenphoStatus } from '../types';
+import type { RenphoAuto, RenphoStatus } from '../types';
 
 const message = (e: unknown) => (e instanceof Error ? e.message : 'erreur');
 
-/** Settings → « Balance Renpho »: the Renpho account the scale's measurements are read from, the state of the import, and the way out. `onStatus`: for the menu. */
+/**
+ * Settings → « Balance Renpho »: the Renpho account the scale's measurements are read from, the state of the import, how
+ * often the server reads by itself, and the way out. `onStatus`: for the menu.
+ */
 export function RenphoSection({ onStatus }: { onStatus?: (status: RenphoStatus) => void }) {
   const { refreshBoot, notify } = useStore();
   const [status, setStatus] = useState<RenphoStatus | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState<'connect' | 'sync' | 'leave' | null>(null);
+  const [busy, setBusy] = useState<'connect' | 'sync' | 'leave' | 'auto' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,6 +61,18 @@ export function RenphoSection({ onStatus }: { onStatus?: (status: RenphoStatus) 
     });
   };
 
+  const onAuto = async (auto: RenphoAuto) => {
+    setBusy('auto');
+    setFailure(null);
+    try {
+      setStatus(await api.renphoAuto(auto));
+    } catch (e) {
+      setFailure(message(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (!status) return null;
 
   const problem = failure ?? (status.connected ? null : status.lastError);
@@ -72,6 +87,17 @@ export function RenphoSection({ onStatus }: { onStatus?: (status: RenphoStatus) 
             {renphoStateText(status)}
           </p>
           {failure && <p className="garmin-problem">{failure}</p>}
+          <div className="group renpho-auto">
+            <span id="renpho-auto">Lecture automatique</span>
+            <div className="seg ai-seg ai-seg-3" role="group" aria-labelledby="renpho-auto">
+              {RENPHO_AUTO_CHOICES.map((c) => (
+                <button key={c.value} type="button" aria-pressed={status.auto === c.value} disabled={busy !== null} onClick={() => status.auto !== c.value && void onAuto(c.value)}>
+                  {c.label}
+                </button>
+              ))}
+            </div>
+            <p className="muted garmin-note">{renphoAutoText(status.auto)}</p>
+          </div>
           <div className="garmin-actions">
             <button
               type="button"
@@ -109,7 +135,7 @@ export function RenphoSection({ onStatus }: { onStatus?: (status: RenphoStatus) 
             <span>Mot de passe Renpho</span>
             <input className="field" type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} maxLength={200} value={password} onChange={(e) => setPassword(e.target.value)} />
           </label>
-          <p className="muted garmin-note">Lien non officiel : il peut cesser de marcher sans prévenir. Ton mot de passe est gardé chiffré sur le serveur.</p>
+          <p className="muted garmin-note">Lien non officiel : il peut cesser de marcher sans prévenir. Ton mot de passe est gardé chiffré sur le serveur. {RENPHO_CONNECT_SIGNS_OUT}</p>
           {problem && (
             <p className="garmin-problem" role="alert">
               {problem}

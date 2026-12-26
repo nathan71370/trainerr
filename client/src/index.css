@@ -1179,6 +1179,14 @@ body {
   font-size: 14px;
   margin-top: 12px;
 }
+/* settings: Renpho, how often the server reads by itself */
+.renpho-auto {
+  margin-top: 14px;
+  max-width: 460px;
+}
+.renpho-auto .garmin-note {
+  margin-top: 2px;
+}
 /* settings: notifications (this device, then what notifies on every device) */
 .notif-device {
   display: flex;

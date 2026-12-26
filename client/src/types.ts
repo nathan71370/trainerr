@@ -439,7 +439,11 @@ export interface RenphoStatus {
   lastError: string | null;
   /** measurements imported from Renpho */
   measures: number;
+  /** how often the server reads by itself, at night: each night, each week, or never */
+  auto: RenphoAuto;
 }
+
+export type RenphoAuto = 'daily' | 'weekly' | 'manual';
 
 export const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];
 export const WEEKDAYS_SHORT = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];

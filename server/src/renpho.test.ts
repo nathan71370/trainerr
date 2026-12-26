@@ -2,7 +2,7 @@ import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { keyBoxFromSecret } from './ai/keyBox.ts';
 import { RENPHO, countMeasures } from './bodyMeasures.ts';
-import { SYNC_EVERY_MS, type RenphoConfig } from './renpho.ts';
+import type { RenphoConfig } from './renpho.ts';
 import type { RawMeasure } from './renphoCloud.ts';
 import { fakeRenpho, type FakeCall } from './renphoFake.ts';
 import { setup, setupMembers, post, put, DEL, TEST_NOW } from './testHelpers.ts';
@@ -19,6 +19,11 @@ const LOGIN = 'renpho-aggregation/user/login';
 const BODY = 'RenphoHealth/scale/queryBodyCompositionMeasureData';
 const CLASSIC = 'RenphoHealth/scale/queryAllMeasureDataList';
 const NOW_S = Math.floor(TEST_NOW / 1000);
+const DAY = 24 * HOUR;
+/** An instant given in Paris local time, in winter (UTC+1): '2026-11-13 04:00'. */
+const paris = (local: string) => Date.parse(`${local.replace(' ', 'T')}:00+01:00`);
+/** A night (04:00 local) more than a week after TEST_NOW (2026-11-06 19:00 local): any link is due */
+const NIGHT = paris('2026-11-14 04:00');
 
 /** An invented 8-electrode measurement, `n` days before now (the store comes newest first). */
 const bodyRow = (n: number, more: RawMeasure = {}): RawMeasure => ({
@@ -35,10 +40,10 @@ const many = (count: number, row: (n: number) => RawMeasure) => Array.from({ len
 // the failures these tests cause are logged on purpose (`renpho: <kind>`): kept out of the test output; the test on secrets reads them
 mock.method(console, 'error', () => {});
 
-function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[]; expAt?: unknown } = {}) {
+function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[]; expAt?: unknown; at?: number } = {}) {
   const account = { email: EMAIL, password: PASSWORD, body: o.body ?? [], classic: o.classic ?? [], expAt: o.expAt };
   const fake = fakeRenpho(account);
-  let nowMs = TEST_NOW;
+  let nowMs = o.at ?? TEST_NOW;
   /** runs after each answer of the fake, before the app reads it; an answer it returns replaces the fake's, an error it throws is a network failure */
   const hook = { after: null as null | ((call: FakeCall) => Promise<Response | void> | Response | void) };
   /** page requests in flight now, and the most there ever were at once */
@@ -61,7 +66,15 @@ function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[]; expAt?: unknown
   const logins = () => fake.calls.filter((c) => c.path === LOGIN).length;
   const pages = (path: string) => fake.calls.filter((c) => c.path === path).map((c) => c.body.pageNum as number);
   const renphoWeights = async () => ((await t.json('/api/body-weights')).body as { date: string; kg: number; source: string }[]).filter((w) => w.source === RENPHO);
-  return { ...t, account, fake, hook, flight, connect, logins, pages, renphoWeights, advance: (ms: number) => { nowMs += ms; }, at: () => nowMs };
+  const setAuto = (auto: unknown) => t.json('/api/renpho/auto', put({ auto }));
+  /** the beat at this instant: did it read anything from Renpho? */
+  const tickAt = async (ms: number) => {
+    nowMs = ms;
+    const before = fake.calls.length;
+    await t.tick(ms);
+    return fake.calls.length > before;
+  };
+  return { ...t, account, fake, hook, flight, connect, logins, pages, renphoWeights, setAuto, tickAt, advance: (ms: number) => { nowMs += ms; }, setAt: (ms: number) => { nowMs = ms; }, at: () => nowMs };
 }
 
 test('connect imports the whole history and writes the day weights', async () => {
@@ -71,7 +84,7 @@ test('connect imports the whole history and writes the day weights', async () =>
   const { connect, pages, logins, renphoWeights, db, json, cleanup } = scene({ body, classic });
   const r = await connect();
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { available: true, connected: true, lastSyncAt: TEST_NOW, lastError: null, measures: 280 });
+  assert.deepEqual(r.body, { available: true, connected: true, lastSyncAt: TEST_NOW, lastError: null, measures: 280, auto: 'weekly' });
   assert.deepEqual(pages(BODY), [1, 2, 3, 4], 'every page, up to the empty one');
   assert.deepEqual(pages(CLASSIC), [1, 2]);
   assert.equal(logins(), 1);
@@ -144,20 +157,21 @@ test('a token past its expAt is still used and costs no login', async () => {
   cleanup();
 });
 
-test('ten ticks over two days with a token that dies every time cost at most two logins', async () => {
-  const { connect, json, tick, advance, at, logins, fake, cleanup } = scene({ body: [bodyRow(1)] });
+test('a beat every 30 minutes over two days, nightly reads, a token that dies every time: at most two logins', async () => {
+  const { connect, json, setAuto, tickAt, at, logins, fake, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 07:00') });
   await connect();
+  await setAuto('daily');
   const before = logins();
   let refusedOnce = false;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 96; i++) {
     fake.killToken();
-    advance(4.8 * HOUR);
-    await tick(at());
+    await tickAt(at() + 30 * MINUTE);
     const s = (await json('/api/renpho')).body;
     assert.equal(s.connected, true, 'the link is kept');
     if (s.lastError === TICK_TOO_SOON) refusedOnce = true;
   }
   assert.ok(logins() - before <= 2, `${logins() - before} logins`);
+  // the first night (20 h after the login of connect) is inside the day: it says so, the next night logs in
   assert.ok(refusedOnce, 'a dead token inside the day says so');
   cleanup();
 });
@@ -202,13 +216,12 @@ test('one import run sends one login at most, whatever its outcome', async () =>
     ['the login answered by an unexpected code', (call) => (call.path === LOGIN ? new Response(JSON.stringify({ code: 500, msg: 'system error' })) : undefined)],
   ];
   for (const [label, after] of answers) {
-    const { connect, json, tick, advance, at, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)], classic: [classicRow(1)] });
+    const { connect, json, tickAt, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)], classic: [classicRow(1)] });
     await connect();
-    advance(25 * HOUR);
     fake.killToken();
     hook.after = after;
     const before = logins();
-    await tick(at());
+    await tickAt(NIGHT);
     assert.equal(logins() - before, 1, label);
     const s = (await json('/api/renpho')).body;
     assert.equal(s.connected, true, label);
@@ -218,16 +231,17 @@ test('one import run sends one login at most, whatever its outcome', async () =>
 });
 
 test('a reconnect whose login fails without an answer still counts as a login', async () => {
-  const { connect, tick, advance, at, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)] });
+  const { connect, json, tickAt, setAt, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)] });
   await connect();
-  advance(25 * HOUR);
+  setAt(NIGHT - 30 * MINUTE);
   fake.killToken();
   hook.after = (call) => { if (call.path === LOGIN) throw new Error('socket hang up'); };
   assert.equal((await connect()).status, 502);
   hook.after = null;
   const before = logins();
-  await tick(at());
+  assert.equal(await tickAt(NIGHT), true, 'the link is due: the beat tries it');
   assert.equal(logins(), before, 'the beat does not log in again right after the tried login');
+  assert.equal((await json('/api/renpho')).body.lastError, TICK_TOO_SOON);
   cleanup();
 });
 
@@ -262,8 +276,8 @@ test('ticks that overlap never import a member twice in a row', async () => {
   const bob = t.as('bob');
   await ada('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }));
   await bob('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }));
-  // both due, and both may log in again (the shared account kills one token with each login)
-  nowMs += SYNC_EVERY_MS;
+  // both due (a night more than a week later), and both may log in again (the shared account kills one token with each login)
+  nowMs = NIGHT;
   t.db.prepare('UPDATE renpho SET last_login_at = 0').run();
   const reads = () => fake.calls.filter((c) => c.path === BODY && c.body.pageNum === 1).length;
   const before = reads();
@@ -277,6 +291,101 @@ test('ticks that overlap never import a member twice in a row', async () => {
   g.open();
   await first;
   assert.equal(reads() - before, 2, 'the second member is not imported again by the first beat');
+  t.cleanup();
+});
+
+test('the setting is weekly by default, and a first connect uses it', async () => {
+  const { connect, json, cleanup } = scene({ body: [bodyRow(1)] });
+  assert.equal((await json('/api/renpho')).body.auto, 'weekly', 'before any link');
+  assert.equal((await connect()).body.auto, 'weekly');
+  cleanup();
+});
+
+test('weekly: a tick at 04:00 local 3 days after the last import does nothing', async () => {
+  const { connect, tickAt, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 04:00') });
+  await connect();
+  assert.equal(await tickAt(paris('2026-11-09 04:00')), false);
+  cleanup();
+});
+
+test('weekly: a tick at 14:00 local 7 days after the last import does nothing', async () => {
+  const { connect, tickAt, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 04:00') });
+  await connect();
+  assert.equal(await tickAt(paris('2026-11-13 14:00')), false);
+  cleanup();
+});
+
+test('weekly: a tick at 04:00 local 7 days after the last import imports', async () => {
+  const { connect, json, tickAt, account, cleanup } = scene({ body: [bodyRow(2)], at: paris('2026-11-06 04:00') });
+  await connect();
+  account.body.unshift(bodyRow(1));
+  assert.equal(await tickAt(paris('2026-11-13 04:00')), true);
+  const s = (await json('/api/renpho')).body;
+  assert.deepEqual([s.lastSyncAt, s.lastError, s.measures], [paris('2026-11-13 04:00'), null, 2]);
+  cleanup();
+});
+
+test('daily: a tick at 04:00 local 21 h after the last import imports', async () => {
+  const { connect, setAuto, tickAt, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 07:00') });
+  await connect();
+  await setAuto('daily');
+  assert.equal(await tickAt(paris('2026-11-07 04:00')), true);
+  cleanup();
+});
+
+test('daily: the night is 03:00 to 05:00 local, 05:00 excluded (ticks at 02:59, 03:00, 04:59, 05:00 local)', async () => {
+  // the last import 22 h before 02:59: only the hour decides
+  for (const [local, reads] of [['2026-11-07 02:59', false], ['2026-11-07 03:00', true], ['2026-11-07 04:59', true], ['2026-11-07 05:00', false]] as const) {
+    const { connect, setAuto, tickAt, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 04:59') });
+    await connect();
+    await setAuto('daily');
+    assert.equal(await tickAt(paris(local)), reads, local);
+    cleanup();
+  }
+});
+
+test('daily: not again within 20 hours of the last import (04:00 local, 19 h after)', async () => {
+  const { connect, setAuto, tickAt, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 09:00') });
+  await connect();
+  await setAuto('daily');
+  assert.equal(await tickAt(paris('2026-11-07 04:00')), false);
+  assert.equal(await tickAt(paris('2026-11-08 04:00')), true, 'the night after');
+  cleanup();
+});
+
+test('manual: never, even at 04:00 local 30 days later', async () => {
+  const { connect, setAuto, tickAt, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 04:00') });
+  await connect();
+  await setAuto('manual');
+  for (let d = 1; d <= 30; d++) assert.equal(await tickAt(paris('2026-11-06 04:00') + d * DAY), false, `day ${d}`);
+  cleanup();
+});
+
+test('the setting survives a reconnect', async () => {
+  const { connect, json, setAuto, cleanup } = scene({ body: [bodyRow(1)] });
+  await connect();
+  assert.equal((await setAuto('daily')).body.auto, 'daily');
+  assert.equal((await connect()).body.auto, 'daily');
+  await setAuto('manual');
+  await json('/api/renpho', DEL);
+  assert.equal((await connect()).body.auto, 'weekly', 'a link left and made again starts from the default');
+  cleanup();
+});
+
+test('PUT /api/renpho/auto takes one of the three values and only for the member own link', async () => {
+  const fake = fakeRenpho({ email: EMAIL, password: PASSWORD, body: [bodyRow(1)] });
+  const t = setupMembers({ renpho: { box, fetch: fake.fetch } });
+  const ada = t.as('ada');
+  const bob = t.as('bob');
+  assert.equal((await ada('/api/renpho/auto', put({ auto: 'daily' }))).status, 404, 'no link yet');
+  await ada('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }));
+  for (const bad of [{ auto: 'hourly' }, { auto: '' }, { auto: null }, { auto: 1 }, {}]) assert.equal((await ada('/api/renpho/auto', put(bad))).status, 400, JSON.stringify(bad));
+  const r = await ada('/api/renpho/auto', put({ auto: 'manual' }));
+  assert.deepEqual([r.status, r.body.auto, r.body.connected], [200, 'manual', true]);
+  // another member cannot touch it: they have no link of their own
+  assert.equal((await bob('/api/renpho/auto', put({ auto: 'daily' }))).status, 404);
+  assert.equal((await ada('/api/renpho')).body.auto, 'manual');
+  assert.equal((await bob('/api/renpho')).body.auto, 'weekly');
   t.cleanup();
 });
 
@@ -302,21 +411,16 @@ test('a sync stops at the first page already known', async () => {
 });
 
 test('a changed password: the link is cut, last_error set, and tick never logs in again', async () => {
-  const { connect, json, tick, advance, at, logins, fake, account, db, cleanup } = scene({ body: [bodyRow(1)] });
+  const { connect, json, tickAt, logins, fake, account, db, cleanup } = scene({ body: [bodyRow(1)] });
   await connect();
   account.password = 'a-new-password';
   fake.killToken();
-  // the beat logs in again once a day at most
-  advance(24 * HOUR);
-  await tick(at());
+  await tickAt(NIGHT);
   assert.equal(logins(), 2);
   const r = await json('/api/renpho');
   assert.deepEqual([r.body.connected, r.body.lastError, r.body.measures], [false, 'Renpho a refusé l’identifiant ou le mot de passe : reconnecte ta balance.', 1]);
   assert.deepEqual({ ...(db.prepare('SELECT login_cipher, token_cipher FROM renpho').get() as object) }, { login_cipher: null, token_cipher: null });
-  for (let i = 0; i < 3; i++) {
-    advance(SYNC_EVERY_MS);
-    await tick(at());
-  }
+  for (let i = 1; i <= 3; i++) assert.equal(await tickAt(NIGHT + i * 7 * DAY), false, 'a cut link is never read');
   assert.equal(logins(), 2);
   assert.equal((await json('/api/renpho/sync', post({}))).status, 409);
   assert.equal(logins(), 2);
@@ -327,20 +431,18 @@ test('a changed password: the link is cut, last_error set, and tick never logs i
 });
 
 test('429: nothing is tried before Retry-After', async () => {
-  const { connect, json, tick, advance, at, fake, cleanup } = scene({ body: [bodyRow(2)] });
+  const { connect, json, tickAt, fake, cleanup } = scene({ body: [bodyRow(2)] });
   await connect();
-  advance(SYNC_EVERY_MS);
-  fake.rateLimit(8 * 3600);
-  await tick(at());
+  // a day (the most that is heeded): 03:00 local the next night is still before it, 04:00 is not
+  fake.rateLimit(86_400);
+  await tickAt(NIGHT);
   assert.equal((await json('/api/renpho')).body.lastError, 'Renpho limite les essais pour le moment. Nouvel essai plus tard.');
   const tried = fake.calls.length;
-  advance(SYNC_EVERY_MS);
-  await tick(at());
+  await tickAt(NIGHT + DAY - HOUR);
   const r = await json('/api/renpho/sync', post({}));
   assert.equal(r.status, 200);
   assert.equal(fake.calls.length, tried, 'still before Retry-After');
-  advance(2 * HOUR);
-  await tick(at());
+  await tickAt(NIGHT + DAY);
   assert.ok(fake.calls.length > tried);
   assert.equal((await json('/api/renpho')).body.lastError, null);
   cleanup();
@@ -480,7 +582,7 @@ test('DELETE ?data=1 removes measures and renpho weights; without it they stay',
   await json('/api/body-weights/2026-01-01', put({ kg: 70 }));
   await connect();
   let r = await json('/api/renpho', DEL);
-  assert.deepEqual(r, { status: 200, body: { available: true, connected: false, lastSyncAt: null, lastError: null, measures: 2 } });
+  assert.deepEqual(r, { status: 200, body: { available: true, connected: false, lastSyncAt: null, lastError: null, measures: 2, auto: 'weekly' } });
   assert.equal((await renphoWeights()).length, 2);
   await connect();
   r = await json('/api/renpho?data=1', DEL);
@@ -535,7 +637,7 @@ test('another member reads none of it', async () => {
   const ada = t.as('ada');
   const bob = t.as('bob');
   assert.equal((await ada('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }))).body.measures, 1);
-  assert.deepEqual((await bob('/api/renpho')).body, { available: true, connected: false, lastSyncAt: null, lastError: null, measures: 0 });
+  assert.deepEqual((await bob('/api/renpho')).body, { available: true, connected: false, lastSyncAt: null, lastError: null, measures: 0, auto: 'weekly' });
   assert.deepEqual((await bob('/api/body-weights')).body, []);
   assert.deepEqual((await bob('/api/bootstrap')).body.renpho, { connected: false });
   assert.equal((await bob('/api/renpho/sync', post({}))).status, 409);
@@ -547,7 +649,8 @@ test('another member reads none of it', async () => {
 
 test('without a key box GET says available false', async () => {
   const { json, cleanup } = setup();
-  assert.deepEqual((await json('/api/renpho')).body, { available: false, connected: false, lastSyncAt: null, lastError: null, measures: 0 });
+  assert.deepEqual((await json('/api/renpho')).body, { available: false, connected: false, lastSyncAt: null, lastError: null, measures: 0, auto: 'weekly' });
+  assert.equal((await json('/api/renpho/auto', put({ auto: 'daily' }))).status, 404);
   assert.equal((await json('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }))).status, 404);
   assert.equal((await json('/api/renpho/sync', post({}))).status, 404);
   assert.equal((await json('/api/renpho', DEL)).status, 404);

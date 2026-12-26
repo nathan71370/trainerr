@@ -5,20 +5,31 @@
  *
  * There is no OAuth at Renpho: the login itself (e-mail and password) is kept, sealed with the server's key box
  * (SECRET_KEY) like the AI keys, and so is the session token, reused until the cloud says it is dead (its `expAt` is
- * not trusted). A login can sign the member's phone app out, so there are as few as possible: the background beat logs
- * in again at most once a day, « Synchroniser » not within the hour after a login, and a token refused right after the
- * login that gave it is an unexpected answer, not a reason for another one. A password or a token is never logged,
- * never returned, never in an error.
+ * not trusted). Renpho keeps one session per account: a login signs the member's phone app out, and a sign-in on the
+ * phone ends the session kept here. So there are as few logins as possible: the background beat reads by itself only
+ * as often as the member chose (each night, each week, or never), only at night, and logs in again at most once a day;
+ * « Synchroniser » not within the hour after a login; a token refused right after the login that gave it is an
+ * unexpected answer, not a reason for another one. A password or a token is never logged, never returned, never in an
+ * error.
  */
 import type { Context, Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import type { KeyBox } from './ai/keyBox.ts';
 import { recordBodyWeight } from './bodyWeight.ts';
+import { localStart } from './garmin.ts';
 import { RENPHO, countMeasures, dayMeasures, deleteMeasures, knownIds, measureOf, saveMeasures, type BodyMeasure } from './bodyMeasures.ts';
 import { createRenphoCloud, PAGE_SIZE, RenphoError, type RawMeasure, type RenphoErrorKind, type RenphoSession } from './renphoCloud.ts';
 
-/** a connected member is imported at most this often by the background beat */
-export const SYNC_EVERY_MS = 6 * 3_600_000;
+/** the background beat does not try a member again within this time, whatever came of it */
+const TRY_EVERY_MS = 6 * 3_600_000;
+/** How often the beat reads a member by itself: each night, each week, or never (« Synchroniser » only). */
+export type RenphoAuto = 'daily' | 'weekly' | 'manual';
+const RENPHO_AUTOS: readonly RenphoAuto[] = ['daily', 'weekly', 'manual'];
+/** the last import that worked must be this old for the beat to read again: a little less than the period, so that a read late in one night does not push the next one a night further */
+const AUTO_EVERY_MS = { daily: 20 * 3_600_000, weekly: (6 * 24 + 12) * 3_600_000 };
+/** the beat reads only at night, local time: from 03:00 to 05:00 (excluded) */
+const NIGHT_FROM_HOUR = 3;
+const NIGHT_TO_HOUR = 5;
 /** pages read per store and per import: a long history comes in over several imports */
 const MAX_PAGES = 50;
 const MAX_FIELD = 200;
@@ -30,6 +41,7 @@ const UNEXPECTED = 'Renpho a répondu quelque chose d’inattendu. Nouvel essai 
 const RATE = 'Renpho limite les essais pour le moment. Nouvel essai plus tard.';
 const UNREADABLE = 'Le lien avec Renpho n’est plus lisible sur ce serveur : reconnecte ta balance.';
 const BAD_LOGIN = 'Indique l’e-mail et le mot de passe de ton compte Renpho (200 caractères au plus).';
+const BAD_AUTO = 'Choix de lecture automatique inconnu.';
 const NOT_CONNECTED = 'Renpho n’est pas connecté.';
 /** a failure of this server (the database, a bug): not Renpho's doing */
 const SERVER_FAILED = 'L’import a échoué sur le serveur. Nouvel essai plus tard.';
@@ -47,6 +59,8 @@ export interface RenphoConfig {
   box: KeyBox;
   /** tests: a fake cloud */
   fetch?: typeof fetch;
+  /** the zone of the night window; default TRAINERR_TZ, else Europe/Paris (as for the Garmin start times) */
+  timeZone?: string;
 }
 
 /** What the client reads; never a login or a token. */
@@ -59,6 +73,8 @@ export interface RenphoStatus {
   lastError: string | null;
   /** measurements imported from Renpho */
   measures: number;
+  /** how often the beat reads by itself */
+  auto: RenphoAuto;
 }
 
 /** Why `connect` stored nothing: the HTTP status and the sentence for the member. */
@@ -91,12 +107,13 @@ const logFailure = (err: unknown) =>
 type Row = {
   user_id: number; login_cipher: Uint8Array | null; token_cipher: Uint8Array | null; connected_at: number;
   last_sync_at: number | null; last_try_at: number | null; retry_after: number | null; last_error: string | null; classic_rows: string | null;
-  last_login_at: number | null;
+  last_login_at: number | null; auto_sync: string;
 };
 type Parsed = { measure: BodyMeasure; raw: RawMeasure };
 
 export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: () => number }) {
   const { db, config, now } = o;
+  const timeZone = config.timeZone ?? process.env.TRAINERR_TZ ?? 'Europe/Paris';
   const cloud = createRenphoCloud({ fetch: config.fetch, now });
 
   const rowOf = (userId: number) => db.prepare('SELECT * FROM renpho WHERE user_id = ?').get(userId) as Row | undefined;
@@ -278,7 +295,8 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
 
   function status(userId: number): RenphoStatus {
     const r = rowOf(userId);
-    return { available: true, connected: !!r?.login_cipher, lastSyncAt: r?.last_sync_at ?? null, lastError: r?.last_error ?? null, measures: countMeasures(db, userId, RENPHO) };
+    const auto = RENPHO_AUTOS.find((a) => a === r?.auto_sync) ?? 'weekly';
+    return { available: true, connected: !!r?.login_cipher, lastSyncAt: r?.last_sync_at ?? null, lastError: r?.last_error ?? null, measures: countMeasures(db, userId, RENPHO), auto };
   }
 
   return {
@@ -303,7 +321,7 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       // an import of the link before ends first; nothing awaits between this wait and `start`, so no other job slips in
       for (let job = running.get(userId); job; job = running.get(userId)) await job;
       // connected_at tells this link from the one before: an import of the old one writes nothing more.
-      // classic_rows stays: the measurements stay too, reading the classic tables resumes where it was.
+      // classic_rows stays: the measurements stay too, reading the classic tables resumes where it was. auto_sync stays too.
       const at = Math.max(now(), (rowOf(userId)?.connected_at ?? 0) + 1);
       db.prepare(
         `INSERT INTO renpho (user_id, login_cipher, token_cipher, connected_at, last_sync_at, last_try_at, retry_after, last_error, classic_rows, last_login_at)
@@ -322,6 +340,12 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       return status(userId);
     },
 
+    /** How often the beat reads by itself; null when the member has no link. */
+    setAuto(userId: number, auto: RenphoAuto): RenphoStatus | null {
+      const done = db.prepare('UPDATE renpho SET auto_sync = ? WHERE user_id = ? AND login_cipher IS NOT NULL').run(auto, userId);
+      return done.changes === 0 ? null : status(userId);
+    },
+
     /** Forgets the link (login, token, how far each table was read); `withData` also removes the measurements and the weights from Renpho. */
     leave(userId: number, withData: boolean): RenphoStatus {
       db.prepare('DELETE FROM renpho WHERE user_id = ?').run(userId);
@@ -330,16 +354,21 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
     },
 
     /**
-     * The background beat: each connected member whose last try is 6 hours old or more, one after the other. Each one is
-     * checked again just before its turn: a beat that overlaps the one before must not import a member it just did.
-     * Never rejects.
+     * The background beat, at night only (local time): each connected member who did not choose « never », whose last
+     * import that worked (else the link) is older than their period, whose last try is 6 hours old or more, and who is
+     * past the wait Renpho asked for; one after the other. Each one is checked again just before its turn: a beat that
+     * overlaps the one before must not import a member it just did. Never rejects.
      */
     async tick(nowMs: number): Promise<void> {
       try {
-        const DUE = 'login_cipher IS NOT NULL AND COALESCE(last_try_at, 0) <= ? AND COALESCE(retry_after, 0) <= ?';
-        const due = db.prepare(`SELECT user_id FROM renpho WHERE ${DUE} ORDER BY user_id`).all(nowMs - SYNC_EVERY_MS, nowMs) as { user_id: number }[];
+        const hour = Number(localStart(nowMs, timeZone).slice(11, 13));
+        if (hour < NIGHT_FROM_HOUR || hour >= NIGHT_TO_HOUR) return;
+        const DUE = `login_cipher IS NOT NULL AND COALESCE(last_try_at, 0) <= ? AND COALESCE(retry_after, 0) <= ?
+          AND COALESCE(last_sync_at, connected_at) <= CASE auto_sync WHEN 'daily' THEN ? WHEN 'weekly' THEN ? ELSE -1 END`;
+        const args = [nowMs - TRY_EVERY_MS, nowMs, nowMs - AUTO_EVERY_MS.daily, nowMs - AUTO_EVERY_MS.weekly];
+        const due = db.prepare(`SELECT user_id FROM renpho WHERE ${DUE} ORDER BY user_id`).all(...args) as { user_id: number }[];
         const stillDue = db.prepare(`SELECT 1 FROM renpho WHERE user_id = ? AND ${DUE}`);
-        for (const { user_id } of due) if (!running.has(user_id) && stillDue.get(user_id, nowMs - SYNC_EVERY_MS, nowMs)) await start(user_id, 'beat');
+        for (const { user_id } of due) if (!running.has(user_id) && stillDue.get(user_id, ...args)) await start(user_id, 'beat');
       } catch (err) {
         console.error(`renpho: tick failed (${err instanceof Error ? err.name : 'error'})`);
       }
@@ -360,12 +389,12 @@ function readCounts(text: string | null): Record<string, number> {
 }
 
 /**
- * `GET /api/renpho` (status), `POST …/connect` {email, password}, `POST …/sync` and `DELETE /api/renpho` (`?data=1` also
- * removes what was imported). `service` null: the server is not set up for it (status says so, the rest is 404).
+ * `GET /api/renpho` (status), `POST …/connect` {email, password}, `POST …/sync`, `PUT …/auto` {auto} and
+ * `DELETE /api/renpho` (`?data=1` also removes what was imported). `service` null: the server is not set up for it (status says so, the rest is 404).
  */
 export function renphoRoutes(app: Hono, o: { service: Renpho | null; me: (c: Context) => number }): void {
   const { service, me } = o;
-  const OFF: RenphoStatus = { available: false, connected: false, lastSyncAt: null, lastError: null, measures: 0 };
+  const OFF: RenphoStatus = { available: false, connected: false, lastSyncAt: null, lastError: null, measures: 0, auto: 'weekly' };
 
   for (const path of ['/api/renpho', '/api/renpho/*']) {
     app.use(path, async (c, next) => {
@@ -395,6 +424,15 @@ export function renphoRoutes(app: Hono, o: { service: Renpho | null; me: (c: Con
     const uid = me(c);
     if (!service.status(uid).connected) return c.json({ error: NOT_CONNECTED }, 409);
     return c.json(await service.sync(uid));
+  });
+
+  app.put('/api/renpho/auto', async (c) => {
+    if (!service) return c.json({ error: 'indisponible' }, 404);
+    const body = (await c.req.json().catch(() => null)) as { auto?: unknown } | null;
+    const auto = RENPHO_AUTOS.find((a) => a === body?.auto);
+    if (!auto) return c.json({ error: BAD_AUTO }, 400);
+    const next = service.setAuto(me(c), auto);
+    return next ? c.json(next) : c.json({ error: NOT_CONNECTED }, 404);
   });
 
   app.delete('/api/renpho', (c) => {
