@@ -11,7 +11,12 @@ export interface FeedItem {
   finishedAt: number;
   durationSeconds: number;
   setsDone: number;
+  /** kg: reps × weight of the sets with a weight (springs and the bike never count) */
   volume: number;
+  /** distinct exercises of the session */
+  exercises: number;
+  /** no set of a Pilates or cardio exercise (an exercise deleted since counts as strength) */
+  strengthOnly: boolean;
   xp: number;
   records: number;
   likes: number;
@@ -58,6 +63,8 @@ interface Row {
   records: number;
   sets_done: number;
   volume: number;
+  exercises: number;
+  off_strength: number;
   likes: number;
   liked: number;
 }
@@ -73,6 +80,8 @@ export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: st
       `SELECT s.id, s.user_id, u.name AS member_name, s.workout_name, s.local_date, s.started_at, s.finished_at, s.xp, s.records,
               (SELECT COUNT(*) FROM session_sets ss WHERE ss.session_id = s.id) AS sets_done,
               (SELECT COALESCE(SUM(COALESCE(ss.reps, 0) * COALESCE(ss.weight, 0)), 0) FROM session_sets ss WHERE ss.session_id = s.id) AS volume,
+              (SELECT COUNT(DISTINCT COALESCE('i' || ss.exercise_id, 'n' || ss.exercise_name)) FROM session_sets ss WHERE ss.session_id = s.id) AS exercises,
+              EXISTS (SELECT 1 FROM session_sets ss JOIN exercises e ON e.id = ss.exercise_id WHERE ss.session_id = s.id AND e.discipline <> 'strength') AS off_strength,
               (SELECT COUNT(*) FROM session_likes l WHERE l.session_id = s.id) AS likes,
               EXISTS (SELECT 1 FROM session_likes l WHERE l.session_id = s.id AND l.user_id = ?) AS liked
        FROM sessions s JOIN users u ON u.id = s.user_id
@@ -104,6 +113,8 @@ export function feedPage(db: DatabaseSync, viewerId: number, opts: { before?: st
     durationSeconds: Math.max(0, Math.round((r.finished_at - r.started_at) / 1000)),
     setsDone: r.sets_done,
     volume: round(r.volume, 2),
+    exercises: r.exercises,
+    strengthOnly: r.off_strength === 0,
     xp: r.xp,
     records: r.records,
     likes: r.likes,

@@ -1,5 +1,5 @@
 import { useStore } from '../store';
-import { estimateMinutes, fmtDuration, fmtLongDate, fmtShortDate, fmtSpec, fmtSprings, fmtWeight, plural } from '../format';
+import { estimateMinutes, fmtDuration, fmtLongDate, fmtShortDate, fmtSpec, fmtSprings, fmtWeight, itemSprings, plural } from '../format';
 import { WEEKDAYS_SHORT } from '../types';
 import { otherWorkouts } from '../home';
 import { places, ssClass } from '../superset';
@@ -37,7 +37,7 @@ export function Home() {
             <h1 className="today-title">{workout.name}</h1>
             {workout.subtitle && <p className="today-sub">{workout.subtitle}</p>}
             <p className="today-meta num">
-              {plural(workout.items.length, 'exercice')}, {plural(totalSets, 'série')}, environ {estimateMinutes(totalSets, settings.restSeconds)} min
+              {plural(workout.items.length, 'exercice')}, {plural(totalSets, 'série')}, environ {estimateMinutes(workout.items, exercises, settings.restSeconds)} min
             </p>
             <ul className="exlist">
               {workout.items.map((it, i) => {
@@ -53,7 +53,7 @@ export function Home() {
                     <span className="spec num">
                       <b>{fmtSpec(it, ex.mode, ex.discipline === 'cardio')}</b>
                       {it.weight !== null && <> · {fmtWeight(it.weight)}</>}
-                      {ex.load === 'springs' && it.springs != null && <> · {fmtSprings(it.springs)}</>}
+                      {ex.load === 'springs' && <> · {fmtSprings(itemSprings(it, ex)!)}</>}
                     </span>
                   </li>
                 );

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
-import { mergePage } from '../feed';
+import { mergePage, sessionShape } from '../feed';
 import { Top } from '../components/ui';
 import { FeedCard, useLikes } from '../components/FeedCard';
 import { History, historySub } from './History';
@@ -51,7 +51,7 @@ function itemOf(d: SessionDetail, meId: number, page: FeedItem[], myLevel: numbe
     finishedAt: d.finishedAt,
     durationSeconds: d.durationSeconds,
     setsDone: d.setsDone,
-    volume: Math.round(d.sets.reduce((n, s) => n + (s.reps ?? 0) * (s.weight ?? 0), 0) * 100) / 100,
+    ...sessionShape(d.sets),
     xp: d.xp,
     records: d.records ?? 0,
     likes: d.likes ?? 0,

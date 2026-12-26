@@ -4,7 +4,7 @@ import { openDb } from './db.ts';
 import { compareSets, delta, isValidDate, weekBounds, weeklySummary } from './weekly.ts';
 
 type Db = ReturnType<typeof openDb>;
-type SetIn = { ex: string; reps?: number; seconds?: number; weight?: number };
+type SetIn = { ex: string; reps?: number; seconds?: number; weight?: number; springs?: number };
 
 const exId = (db: Db, name: string) => (db.prepare('SELECT id FROM exercises WHERE name = ?').get(name) as { id: number }).id;
 
@@ -16,8 +16,8 @@ function addSession(db: Db, workout: string, date: string, sets: SetIn[]): numbe
     db.prepare('INSERT INTO sessions (workout_id, workout_name, local_date, started_at, finished_at, xp) VALUES (?, ?, ?, ?, ?, ?)')
       .run(w.id, workout, date, start, start + 30 * 60_000, 50 + 10 * sets.length).lastInsertRowid,
   );
-  const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  sets.forEach((s, i) => ins.run(id, exId(db, s.ex), s.ex, i, s.reps ?? null, s.seconds ?? null, s.weight ?? null));
+  const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight, springs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  sets.forEach((s, i) => ins.run(id, exId(db, s.ex), s.ex, i, s.reps ?? null, s.seconds ?? null, s.weight ?? null, s.springs ?? null));
   return id;
 }
 
@@ -204,4 +204,56 @@ test('the weekly review only counts the member\'s own sessions', () => {
   assert.equal(two.week.sessionsDone, 1);
   assert.equal(two.week.totals.sets, 5);
   assert.equal(two.week.sessionsPlanned, 0);
+});
+
+// ---- Pilates and the bike ----
+const nameOf = (db: Db, slug: string) => (db.prepare('SELECT name FROM exercises WHERE slug = ?').get(slug) as { name: string }).name;
+
+test('the week\'s volume ignores springs', () => {
+  const db = openDb(':memory:');
+  const footwork = nameOf(db, 'reformer-footwork-heels');
+  addSession(db, 'Séance A', '2026-12-08', [
+    { ex: 'Curl haltères debout', reps: 10, weight: 10 },
+    { ex: footwork, reps: 8, springs: 3 },
+    { ex: footwork, reps: 8, springs: 3 },
+  ]);
+  const b = weeklySummary(db, 1, '2026-12-09');
+  assert.equal(b.week.totals.volumeKg, 100);
+  assert.equal(b.week.totals.reps, 26);
+  const fw = b.exercises.find((e) => e.name === footwork)!;
+  assert.equal(fw.week!.volumeKg, 0);
+  assert.equal(fw.kind, 'reps');
+});
+
+test('a best set with springs carries them, a strength one has no springs key', () => {
+  const db = openDb(':memory:');
+  const footwork = nameOf(db, 'reformer-footwork-heels');
+  addSession(db, 'Séance A', '2026-12-08', [
+    { ex: 'Curl haltères debout', reps: 10, weight: 10 },
+    { ex: 'Tractions', reps: 6 },
+    { ex: footwork, reps: 8, springs: 3 },
+    { ex: footwork, reps: 10, springs: 2 },
+  ]);
+  const b = weeklySummary(db, 1, '2026-12-09');
+  const best = (name: string) => b.exercises.find((e) => e.name === name)!.week!.best!;
+  // springs never decide the best set: the repetitions do
+  assert.deepEqual(best(footwork), { weight: null, reps: 10, seconds: null, springs: 2 });
+  assert.ok(!('springs' in best('Curl haltères debout')));
+  assert.ok(!('springs' in best('Tractions')));
+  assert.deepEqual(compareSets({ weight: null, reps: 8, seconds: null, springs: 1 }, { weight: null, reps: 8, seconds: null, springs: 4 }), 0);
+});
+
+test('each exercise says its discipline', () => {
+  const db = openDb(':memory:');
+  const footwork = nameOf(db, 'reformer-footwork-heels');
+  const bike = nameOf(db, 'exercise-bike');
+  addSession(db, 'Séance A', '2026-12-08', [
+    { ex: 'Tractions', reps: 6 },
+    { ex: footwork, reps: 8, springs: 3 },
+    { ex: bike, seconds: 1200 },
+  ]);
+  // a set whose exercise was deleted since reads as strength
+  db.prepare("UPDATE session_sets SET exercise_id = NULL, exercise_name = 'Ancien exo' WHERE exercise_name = 'Tractions'").run();
+  const b = weeklySummary(db, 1, '2026-12-09');
+  assert.deepEqual(Object.fromEntries(b.exercises.map((e) => [e.name, e.discipline])), { 'Ancien exo': 'strength', [footwork]: 'pilates', [bike]: 'cardio' });
 });

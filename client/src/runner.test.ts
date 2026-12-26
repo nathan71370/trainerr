@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildSteps, canLoad, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, setResult, startRun, startSprings, startValue, swapExercise, warmupLines } from './runner';
+import { estimateMinutes } from './format';
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
@@ -644,5 +645,43 @@ describe('Pilates and the bike on the run screen', () => {
     expect(ds[0]).toMatchObject({ targetMin: null, targetMax: null });
     const state = swapExercise(startRun(w.id, T0), dips, ds, 4);
     expect(buildSteps(dips, all, state.swaps)[0]).toMatchObject({ exerciseId: 4, targetMin: 6, targetMax: 10 });
+  });
+});
+
+// Home's « environ N min »: pinned on these strength fixtures before the Pilates and bike rules, it must not move
+describe('estimate of a strength workout', () => {
+  test('stays where it was', () => {
+    expect(estimateMinutes(workout.items, exercises, 90)).toBe(11);
+    expect(estimateMinutes(workout.items, exercises, 60)).toBe(9);
+    const withRests: Workout = { ...workout, items: [
+      { id: 20, exerciseId: 2, position: 0, sets: 2, targetMin: 5, targetMax: 8, weight: 60, restSeconds: 180, note: 'pieds au sol' },
+      { id: 21, exerciseId: 2, position: 1, sets: 1, targetMin: 8, targetMax: 12, weight: 12, implement: 'ez-bar' },
+      { id: 22, exerciseId: 1, position: 2, sets: 1, targetMin: null, targetMax: null, weight: null, restSeconds: 45, note: 'avec un sac lesté' },
+      { id: 23, exerciseId: 3, position: 3, sets: 3, targetMin: 90, targetMax: 90, weight: null, superset: false },
+    ] };
+    expect(estimateMinutes(withRests.items, exercises, 90)).toBe(16);
+  });
+});
+
+describe('estimate of a Pilates or bike workout', () => {
+  const reformer: Exercise = { ...exercises[0], id: 40, name: 'Footwork talons', discipline: 'pilates', load: 'springs', defaultSprings: 3 };
+  const hundred: Exercise = { ...exercises[2], id: 41, name: 'Le hundred', discipline: 'pilates', load: 'springs', defaultSprings: 2 };
+  const bike: Exercise = { ...exercises[2], id: 42, name: 'Vélo d’appartement', discipline: 'cardio', load: 'none' };
+  const all = [...exercises, reformer, hundred, bike];
+  test('a 20 min ride counts 20 min, plus one rest', () => {
+    const items = [{ id: 1, exerciseId: 42, position: 0, sets: 1, targetMin: 1200, targetMax: 1200, weight: null }];
+    expect(estimateMinutes(items, all, 90)).toBe(22);
+  });
+  test('items set to « Enchaîner » add no rest', () => {
+    const items = [
+      { id: 1, exerciseId: 40, position: 0, sets: 4, targetMin: 6, targetMax: 10, weight: null, springs: 3, restSeconds: 0 },
+      { id: 2, exerciseId: 41, position: 1, sets: 1, targetMin: 60, targetMax: 60, weight: null, springs: 2, restSeconds: 0 },
+    ];
+    // 4 × 45 s + the hundred held 60 s, no rest at all
+    expect(estimateMinutes(items, all, 90)).toBe(4);
+  });
+  test('a strength item set to « Enchaîner » adds no rest either', () => {
+    const items = [{ id: 1, exerciseId: 1, position: 0, sets: 4, targetMin: null, targetMax: null, weight: null, restSeconds: 0 }];
+    expect(estimateMinutes(items, all, 90)).toBe(3);
   });
 });

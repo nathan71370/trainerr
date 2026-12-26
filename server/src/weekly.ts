@@ -1,5 +1,6 @@
 /** Weekly review: a plain computation over the recorded sessions, read only. */
 import type { DatabaseSync } from 'node:sqlite';
+import type { Discipline } from './catalog/types.ts';
 
 export type Tendance = 'progression' | 'stable' | 'recul' | 'nouveau' | 'absent';
 /** `charge` = sets with a weight (volume in kg), `reps` = bodyweight, `temps` = timed hold */
@@ -16,6 +17,8 @@ export interface BestSet {
   weight: number | null;
   reps: number | null;
   seconds: number | null;
+  /** only on a set with springs (never `springs: null`): what it was done on, never compared */
+  springs?: number;
 }
 
 export interface WeekSession {
@@ -64,6 +67,8 @@ export interface ExerciseSummary {
   exerciseId: number | null;
   name: string;
   kind: ExerciseKind;
+  /** of the exercise today; an exercise deleted since reads as strength */
+  discipline: Discipline;
   tendance: Tendance;
   week: ExerciseWeek | null;
   previous: ExerciseWeek | null;
@@ -117,11 +122,14 @@ export function delta(current: number, previous: number): Delta {
   return { abs: round(current - previous, 2), pct: previous === 0 ? null : round(((current - previous) / previous) * 100) };
 }
 
-/** A set counts for the "best set" if something was done. */
-export const performed = (s: BestSet) => (s.reps ?? 0) > 0 || (s.seconds ?? 0) > 0;
+/** What decides a best set; springs are not part of it. */
+type Measured = Pick<BestSet, 'weight' | 'reps' | 'seconds'>;
 
-/** Weight first, then repetitions, then duration. > 0 if `a` is better than `b`. */
-export function compareSets(a: BestSet, b: BestSet): number {
+/** A set counts for the "best set" if something was done. */
+export const performed = (s: Measured) => (s.reps ?? 0) > 0 || (s.seconds ?? 0) > 0;
+
+/** Weight first, then repetitions, then duration (springs never: fewer is not worse). > 0 if `a` is better than `b`. */
+export function compareSets(a: Measured, b: Measured): number {
   return (a.weight ?? 0) - (b.weight ?? 0) || (a.reps ?? 0) - (b.reps ?? 0) || (a.seconds ?? 0) - (b.seconds ?? 0);
 }
 
@@ -133,6 +141,8 @@ interface SetRow {
   reps: number | null;
   seconds: number | null;
   weight: number | null;
+  springs: number | null;
+  discipline: Discipline;
 }
 
 interface SessionRow {
@@ -147,9 +157,19 @@ interface SessionRow {
 
 export const keyOf = (r: { exercise_id: number | null; exercise_name: string }) => (r.exercise_id === null ? `n:${r.exercise_name}` : `i:${r.exercise_id}`);
 
-export function bestOf(sets: BestSet[]): BestSet | null {
+/** A set as read from the database; `springs` absent or null on any set that has none. */
+type StoredSet = Measured & { springs?: number | null };
+
+/** The best set as given out: the springs key only when the set has springs (the AI history must not change for strength). */
+export function bestSetOf(s: StoredSet): BestSet {
+  const b: BestSet = { weight: s.weight, reps: s.reps, seconds: s.seconds };
+  if (typeof s.springs === 'number') b.springs = s.springs;
+  return b;
+}
+
+export function bestOf(sets: StoredSet[]): BestSet | null {
   let best: BestSet | null = null;
-  for (const s of sets) if (performed(s) && (!best || compareSets(s, best) > 0)) best = { weight: s.weight, reps: s.reps, seconds: s.seconds };
+  for (const s of sets) if (performed(s) && (!best || compareSets(s, best) > 0)) best = bestSetOf(s);
   return best;
 }
 
@@ -171,6 +191,9 @@ function tendanceOf(week: ExerciseWeek | null, previous: ExerciseWeek | null): T
   return c > 0 ? 'progression' : c < 0 ? 'recul' : 'stable';
 }
 
+/** SQL column of a set's discipline (`e` = its exercise, LEFT JOINed): an exercise deleted since reads as strength */
+const DISCIPLINE = "COALESCE(e.discipline, 'strength') AS discipline";
+
 const TENDANCE_ORDER: Tendance[] = ['progression', 'nouveau', 'stable', 'recul', 'absent'];
 
 export function weeklySummary(db: DatabaseSync, userId: number, date: string): WeeklySummary {
@@ -183,8 +206,8 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
     .all(userId, prev.start, cur.end) as unknown as SessionRow[];
   const sets = db
     .prepare(
-      `SELECT ss.session_id, s.local_date, ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight
-       FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
+      `SELECT ss.session_id, s.local_date, ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight, ss.springs, ${DISCIPLINE}
+       FROM session_sets ss JOIN sessions s ON s.id = ss.session_id LEFT JOIN exercises e ON e.id = ss.exercise_id
        WHERE s.user_id = ? AND s.local_date BETWEEN ? AND ? ORDER BY s.local_date, s.finished_at, ss.id`,
     )
     .all(userId, prev.start, cur.end) as unknown as SetRow[];
@@ -219,12 +242,12 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
   const previous = block(prev);
 
   // ---- per exercise ----
-  const groups = new Map<string, { exerciseId: number | null; name: string; cur: SetRow[]; prev: SetRow[] }>();
+  const groups = new Map<string, { exerciseId: number | null; name: string; discipline: Discipline; cur: SetRow[]; prev: SetRow[] }>();
   for (const s of sets) {
     const k = keyOf(s);
     let g = groups.get(k);
     if (!g) {
-      g = { exerciseId: s.exercise_id, name: (s.exercise_id !== null && names.get(s.exercise_id)) || s.exercise_name, cur: [], prev: [] };
+      g = { exerciseId: s.exercise_id, name: (s.exercise_id !== null && names.get(s.exercise_id)) || s.exercise_name, discipline: s.discipline, cur: [], prev: [] };
       groups.set(k, g);
     }
     (s.local_date >= cur.start ? g.cur : g.prev).push(s);
@@ -238,6 +261,7 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
       exerciseId: g.exerciseId,
       name: g.name,
       kind,
+      discipline: g.discipline,
       tendance: tendanceOf(w, p),
       week: w,
       previous: p,
@@ -261,10 +285,10 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
   // ---- records: best set of the week against everything before the week ----
   const records: WeekRecord[] = [];
   const before = db.prepare(
-    `SELECT ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight
-     FROM session_sets ss JOIN sessions s ON s.id = ss.session_id WHERE s.user_id = ? AND s.local_date < ?`,
+    `SELECT ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight, ss.springs, ${DISCIPLINE}
+     FROM session_sets ss JOIN sessions s ON s.id = ss.session_id LEFT JOIN exercises e ON e.id = ss.exercise_id WHERE s.user_id = ? AND s.local_date < ?`,
   ).all(userId, cur.start) as unknown as SetRow[];
-  const history = new Map<string, BestSet[]>();
+  const history = new Map<string, SetRow[]>();
   for (const s of before) {
     const k = keyOf(s);
     if (!groups.get(k)?.cur.length) continue;
@@ -278,7 +302,7 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
     let top: SetRow | null = null;
     for (const s of g.cur) if (performed(s) && (!top || compareSets(s, top) > 0)) top = s;
     if (top && compareSets(top, previousBest) > 0) {
-      records.push({ exerciseId: g.exerciseId, name: g.name, date: top.local_date, best: { weight: top.weight, reps: top.reps, seconds: top.seconds }, previousBest });
+      records.push({ exerciseId: g.exerciseId, name: g.name, date: top.local_date, best: bestSetOf(top), previousBest });
     }
   }
 

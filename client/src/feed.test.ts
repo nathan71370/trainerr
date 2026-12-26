@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyLike, mergePage, relativeDay } from './feed';
+import { applyLike, mergePage, relativeDay, sessionShape } from './feed';
+import { feedFigures } from './components/FeedCard';
 import type { FeedItem } from './types';
 
 const item = (id: number, over: Partial<FeedItem> = {}): FeedItem => ({
@@ -11,6 +12,8 @@ const item = (id: number, over: Partial<FeedItem> = {}): FeedItem => ({
   durationSeconds: 2400,
   setsDone: 12,
   volume: 1200,
+  exercises: 4,
+  strengthOnly: true,
   xp: 180,
   records: 0,
   likes: 0,
@@ -85,5 +88,27 @@ describe('feed: relative day', () => {
     expect(relativeDay('2026-11-30', '2026-12-01')).toBe('Hier');
     expect(relativeDay('2026-03-28', '2026-03-29')).toBe('Hier');
     expect(relativeDay('2026-10-24', '2026-10-25')).toBe('Hier');
+  });
+});
+
+describe('feed: figures of a card', () => {
+  it('a Pilates session counts its exercises, never kilograms', () => {
+    expect(feedFigures(item(1, { durationSeconds: 2520, setsDone: 8, volume: 0, exercises: 6, strengthOnly: false, xp: 130 }))).toEqual(['42 min', '8 séries', '6 exercices', '+130 XP']);
+  });
+  it('a mixed session shows the kilograms of its strength sets', () => {
+    expect(feedFigures(item(1, { durationSeconds: 2520, setsDone: 4, volume: 400, exercises: 2, strengthOnly: false, xp: 90 }))).toEqual(['42 min', '4 séries', '400 kg', '+90 XP']);
+  });
+  it('a bodyweight strength session is unchanged: no exercise figure', () => {
+    expect(feedFigures(item(1, { durationSeconds: 1800, setsDone: 6, volume: 0, exercises: 2, strengthOnly: true, xp: 110 }))).toEqual(['30 min', '6 séries', '+110 XP']);
+  });
+});
+
+describe('feed: a session opened alone', () => {
+  const s = (exerciseId: number | null, over: object = {}) => ({ exerciseId, exerciseName: `Exo ${exerciseId}`, setIndex: 0, reps: 10, seconds: null, weight: null, springs: null, doneAt: null, ...over });
+  it('counts the kilograms of the strength sets, the exercises, and whether it is strength only', () => {
+    expect(sessionShape([s(1, { weight: 20 }), s(1, { weight: 20 }), s(2, { springs: 3, discipline: 'pilates' }), s(2, { springs: 3, discipline: 'pilates' })])).toEqual({ volume: 400, exercises: 2, strengthOnly: false });
+    expect(sessionShape([s(3, { reps: null, seconds: 1200, discipline: 'cardio' })])).toEqual({ volume: 0, exercises: 1, strengthOnly: false });
+    // an answer cached before the discipline: strength, as before
+    expect(sessionShape([s(1), s(null, { exerciseName: 'Ancien' })])).toEqual({ volume: 0, exercises: 2, strengthOnly: true });
   });
 });

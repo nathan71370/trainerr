@@ -1,7 +1,19 @@
 /** Activity feed: pages, optimistic likes and the day of each card. Pure functions, the screen is in screens/Feed.tsx. */
 import { fmtDay } from './stats';
 import { shiftDate } from './weekly';
-import type { FeedItem } from './types';
+import type { FeedItem, SessionSet } from './types';
+
+/**
+ * The figures of a session read alone (a link): kilograms of the sets with a weight, distinct exercises, and whether
+ * every set is strength (a set without a discipline, cached before Pilates, is strength). Same rules as the server's feed.
+ */
+export function sessionShape(sets: Pick<SessionSet, 'exerciseId' | 'exerciseName' | 'reps' | 'weight' | 'discipline'>[]): Pick<FeedItem, 'volume' | 'exercises' | 'strengthOnly'> {
+  return {
+    volume: Math.round(sets.reduce((n, s) => n + (s.reps ?? 0) * (s.weight ?? 0), 0) * 100) / 100,
+    exercises: new Set(sets.map((s) => (s.exerciseId === null ? `n:${s.exerciseName}` : `i:${s.exerciseId}`))).size,
+    strengthOnly: sets.every((s) => (s.discipline ?? 'strength') === 'strength'),
+  };
+}
 
 /** Next page appended after what is shown; a session already shown (pages that overlap) is not repeated. */
 export function mergePage(items: FeedItem[], page: FeedItem[]): FeedItem[] {

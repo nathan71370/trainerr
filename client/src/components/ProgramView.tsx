@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '../store';
-import { fmtSpec, fmtSprings, plural } from '../format';
+import { fmtSpec, fmtSprings, itemSprings, plural } from '../format';
 import { ofName } from '../account';
 import { programDays } from '../members';
 import type { MemberProgram } from '../types';
@@ -38,7 +38,7 @@ export function ProgramView({ program, detailed = false, sets = false }: { progr
                         </span>
                         <span className="num">
                           {fmtSpec(it, e.mode, e.discipline === 'cardio')}
-                          {e.load === 'springs' && it.springs != null && ` · ${fmtSprings(it.springs)}`}
+                          {e.load === 'springs' && ` · ${fmtSprings(itemSprings(it, e)!)}`}
                         </span>
                       </li>
                     ) : null;

@@ -20,6 +20,14 @@ export function fmtSprings(n: number): string {
   return `${n} ${n > 1 ? 'ressorts' : 'ressort'}`;
 }
 
+/**
+ * The springs an item is done on: its own, else the entry's default (an item saved by an older client has none),
+ * as the editor's stepper shows them. Null when the exercise is not loaded in springs.
+ */
+export function itemSprings(item: { springs?: number | null }, ex: Pick<Exercise, 'load' | 'defaultSprings'>): number | null {
+  return ex.load === 'springs' ? item.springs ?? ex.defaultSprings ?? 0 : null;
+}
+
 /** A duration in whole minutes, at least one: « 20 min ». */
 export function fmtMinutes(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} min`;
@@ -88,9 +96,22 @@ export function fmtShortDate(date: string): { day: string; month: string } {
   return { day: String(d.getDate()), month: MONTHS_SHORT[d.getMonth()] };
 }
 
-/** Rough estimate: 45 s per set + rest. */
-export function estimateMinutes(sets: number, restSeconds: number): number {
-  return Math.round((sets * (45 + restSeconds)) / 60);
+/**
+ * Rough length of a workout: 45 s per set plus the general rest after each one. Off strength, a timed set lasts its
+ * target (a 20 min ride counts 20 min); an item set to « Enchaîner » (rest 0) adds no rest. A strength workout is
+ * estimated exactly as before (its own rests and hold times are not counted). Exercises deleted since count nothing.
+ */
+export function estimateMinutes(items: WorkoutItem[], exercises: Pick<Exercise, 'id' | 'mode' | 'discipline'>[], restSeconds: number): number {
+  const byId = new Map(exercises.map((e) => [e.id, e]));
+  let seconds = 0;
+  for (const it of items) {
+    const ex = byId.get(it.exerciseId);
+    if (!ex) continue;
+    const target = it.targetMax ?? it.targetMin;
+    const work = ex.discipline !== 'strength' && ex.mode === 'time' && target !== null ? target : 45;
+    seconds += it.sets * (work + (it.restSeconds === 0 ? 0 : restSeconds));
+  }
+  return Math.round(seconds / 60);
 }
 
 export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {

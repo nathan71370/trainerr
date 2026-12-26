@@ -1438,6 +1438,31 @@ test('correcting a session can change the springs', async () => {
   cleanup();
 });
 
+test('a session detail tells the discipline of each set', async () => {
+  const { json, db, cleanup } = setup();
+  const slug = (sl: string) => (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(sl) as { id: number }).id;
+  const footwork = slug('reformer-footwork-heels');
+  const bike = slug('exercise-bike');
+  const KG_ID = kgExercise(db);
+  const w = (await json('/api/workouts', post({ name: 'Mixte', items: [
+    { exerciseId: KG_ID, sets: 1, targetMin: 8, targetMax: 12, weight: 20 },
+    { exerciseId: footwork, sets: 1, targetMin: 6, targetMax: 10, weight: null, springs: 3 },
+    { exerciseId: bike, sets: 1, targetMin: 1200, targetMax: 1200, weight: null },
+  ] }))).body;
+  const r = await json('/api/sessions', post({ workoutId: w.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets: [
+    { exerciseId: KG_ID, setIndex: 0, reps: 10, weight: 20 },
+    { exerciseId: footwork, setIndex: 0, reps: 8, springs: 3 },
+    { exerciseId: bike, setIndex: 0, seconds: 1200 },
+  ] }));
+  let sets = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.deepEqual(sets.map((s: Body) => s.discipline), ['strength', 'pilates', 'cardio']);
+  // the exercise deleted since: strength
+  db.prepare('UPDATE session_sets SET exercise_id = NULL WHERE exercise_id = ?').run(footwork);
+  sets = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.deepEqual(sets.map((s: Body) => s.discipline), ['strength', 'strength', 'cardio']);
+  cleanup();
+});
+
 test('a copied programme keeps springs and a rest of 0', async () => {
   const { db, as, cleanup } = setupMembers();
   const ada = as('a', { admin: true });

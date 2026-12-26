@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
-import { fmtDuration, fmtLongDate, fmtShortDate, plural } from '../format';
+import { fmtDuration, fmtLongDate, fmtMinutes, fmtShortDate, plural } from '../format';
 import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange, shiftDate, TENDANCE_LABEL } from '../weekly';
 import { Top } from '../components/ui';
 import type { Delta, WeeklyExercise, WeeklySummary } from '../types';
@@ -114,14 +114,17 @@ function Report({ data, current }: { data: WeeklySummary; current: boolean }) {
         <section className="week-section">
           <h2>{plural(data.records.length, 'record battu', 'records battus')}</h2>
           <ul className="week-records">
-            {data.records.map((r) => (
-              <li key={`${r.exerciseId ?? r.name}`}>
-                <b>{r.name}</b>
-                <span className="num">
-                  {fmtBest(r.best)} <span className="muted">· avant : {fmtBest(r.previousBest)}</span>
-                </span>
-              </li>
-            ))}
+            {data.records.map((r) => {
+              const discipline = data.exercises.find((e) => e.exerciseId === r.exerciseId && e.name === r.name)?.discipline;
+              return (
+                <li key={`${r.exerciseId ?? r.name}`}>
+                  <b>{r.name}</b>
+                  <span className="num">
+                    {fmtBest(r.best, discipline)} <span className="muted">· avant : {fmtBest(r.previousBest, discipline)}</span>
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -191,7 +194,7 @@ function ExerciseRow({ e }: { e: WeeklyExercise }) {
   const w = e.week;
   const p = e.previous;
   const total = (x: NonNullable<WeeklyExercise['week']>) =>
-    e.kind === 'temps' ? `${x.seconds} s tenues` : e.kind === 'charge' ? `${plural(x.reps, 'rep')} · ${fmtNum(x.volumeKg)} kg de volume` : plural(x.reps, 'rep');
+    e.discipline === 'cardio' ? fmtMinutes(x.seconds) : e.kind === 'temps' ? `${x.seconds} s tenues` : e.kind === 'charge' ? `${plural(x.reps, 'rep')} · ${fmtNum(x.volumeKg)} kg de volume` : plural(x.reps, 'rep');
   return (
     <li className={e.tendance}>
       <div className="head">
@@ -200,11 +203,11 @@ function ExerciseRow({ e }: { e: WeeklyExercise }) {
       </div>
       {w ? (
         <p className="num">
-          Meilleure série <b>{fmtBest(w.best)}</b>
-          {p && <span className="muted"> · avant : {fmtBest(p.best)}</span>}
+          Meilleure série <b>{fmtBest(w.best, e.discipline)}</b>
+          {p && <span className="muted"> · avant : {fmtBest(p.best, e.discipline)}</span>}
         </p>
       ) : (
-        <p className="num muted">La semaine d’avant : {fmtBest(p?.best ?? null)}</p>
+        <p className="num muted">La semaine d’avant : {fmtBest(p?.best ?? null, e.discipline)}</p>
       )}
       <p className="num muted">
         {w ? `${plural(w.sets, 'série')} · ${total(w)}` : p ? `${plural(p.sets, 'série')} · ${total(p)}` : ''}

@@ -1817,6 +1817,13 @@ button.equip-item:hover {
   flex: none;
   color: var(--muted);
 }
+/* a set on springs: the « ressorts » unit is wider than « kg » */
+.set-edit.on-springs {
+  grid-template-columns: 1fr 104px 128px;
+}
+.set-edit.on-springs label:last-child small {
+  width: 54px;
+}
 .form-error {
   margin: 10px 0 0;
   color: var(--danger);

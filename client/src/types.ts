@@ -173,6 +173,8 @@ export interface SessionSet {
   weight: number | null;
   /** springs of a set on a reformer; null on any other set */
   springs: number | null;
+  /** of the set's exercise ('strength' when it was deleted since); absent in answers cached before Pilates */
+  discipline?: Discipline;
   /** end of the set (ms); null for sessions from before the timestamps */
   doneAt: number | null;
 }
@@ -198,8 +200,12 @@ export interface FeedItem {
   finishedAt: number;
   durationSeconds: number;
   setsDone: number;
-  /** kg (reps × weight), 0 without weights */
+  /** kg (reps × weight), 0 without weights; springs and the bike never count */
   volume: number;
+  /** distinct exercises of the session */
+  exercises: number;
+  /** no set of a Pilates or cardio exercise */
+  strengthOnly: boolean;
   xp: number;
   records: number;
   likes: number;
@@ -317,6 +323,8 @@ export interface BestSet {
   weight: number | null;
   reps: number | null;
   seconds: number | null;
+  /** weekly review: only on a set done on springs */
+  springs?: number;
 }
 
 export type Tendance = 'progression' | 'stable' | 'recul' | 'nouveau' | 'absent';
@@ -345,6 +353,7 @@ export interface WeeklyExercise {
   exerciseId: number | null;
   name: string;
   kind: 'charge' | 'reps' | 'temps';
+  discipline: Discipline;
   tendance: Tendance;
   week: ExerciseWeek | null;
   previous: ExerciseWeek | null;

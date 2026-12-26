@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Select } from '@azrodorza/inkrr/react';
 import { selectWorkout, useStore } from '../store';
-import { fmtRest, fmtSpec, fmtSprings, fmtWeight, plural } from '../format';
+import { fmtRest, fmtSpec, fmtSprings, fmtWeight, itemSprings, plural } from '../format';
 import { allowsMax, newItem, noFailure, restChoices } from '../editor';
 import { autoImplement, IMPLEMENT_LABELS } from '../plates';
 import { IMPLEMENTS, MAX_SPRINGS, type Implement } from '../types';
@@ -174,7 +174,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
             // the bike: one duration in minutes, kept in seconds (min = max)
             const inMinutes = ex.discipline === 'cardio';
             const onSprings = ex.load === 'springs';
-            const springs = it.springs ?? ex.defaultSprings ?? 0;
+            const springs = itemSprings(it, ex) ?? 0;
             // « Au max » is to failure: strength only, off strength an item always counts a range
             const canMax = allowsMax(ex);
             const isMax = canMax && it.targetMin === null && it.targetMax === null;
@@ -198,7 +198,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                   <span className="muted num small">
                     {fmtSpec({ ...it, id: 0, position: i }, ex.mode, inMinutes)}
                     {it.weight !== null ? ` · ${fmtWeight(it.weight)}` : ''}
-                    {onSprings && it.springs != null ? ` · ${fmtSprings(it.springs)}` : ''}
+                    {onSprings ? ` · ${fmtSprings(springs)}` : ''}
                     {ex.unilateral ? ' · par côté' : ''}
                     {rest === 0 ? ' · enchaîné' : rest !== null ? ` · repos ${fmtRest(rest)}` : ''}
                   </span>

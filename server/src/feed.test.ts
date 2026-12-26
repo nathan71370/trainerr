@@ -48,6 +48,8 @@ test('the feed holds every member’s finished sessions, newest first', async ()
     durationSeconds: 1800,
     setsDone: 2,
     volume: 455,
+    exercises: 1,
+    strengthOnly: true,
     xp: 70,
     records: 1,
     likes: 0,
@@ -173,5 +175,52 @@ test('a session read alone, and the recent sessions, carry their records and the
   assert.deepEqual(one.body.member, { id: 2, name: 'Bob' });
   const recent = (await bob('/api/bootstrap?date=2026-11-06')).body.recentSessions;
   assert.deepEqual(recent.map((s: Body) => [s.records, s.member]), [[1, { id: 2, name: 'Bob' }], [0, { id: 2, name: 'Bob' }]]);
+  cleanup();
+});
+
+// ---- Pilates and the bike: never kilograms ----
+const slugId = (db: { prepare: (q: string) => { get: (...a: unknown[]) => unknown } }, slug: string) => (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(slug) as { id: number }).id;
+
+test('springs add nothing to the volume', async () => {
+  const { db, bob, cleanup } = await world();
+  const footwork = slugId(db, 'reformer-footwork-heels');
+  const w = (await bob('/api/workouts', post({ name: 'Reformer', items: [{ exerciseId: footwork, sets: 3, targetMin: 6, targetMax: 10, weight: null, springs: 3 }] }))).body.id;
+  await bob('/api/sessions', post({
+    workoutId: w, date: dayOf(T), startedAt: T - HOUR / 2, finishedAt: T,
+    sets: [0, 1, 2].map((setIndex) => ({ exerciseId: footwork, setIndex, reps: 8, springs: 3 })),
+  }));
+  const [item] = (await bob('/api/feed')).body.items;
+  assert.deepEqual([item.volume, item.exercises, item.strengthOnly, item.setsDone], [0, 1, false, 3]);
+  cleanup();
+});
+
+test('a mixed session counts its kilogram sets only (Review Focus 5)', async () => {
+  const { db, bob, ex, cleanup } = await world();
+  const footwork = slugId(db, 'reformer-footwork-heels');
+  const w = (await bob('/api/workouts', post({ name: 'Mixte', items: [{ exerciseId: ex, sets: 2 }, { exerciseId: footwork, sets: 2, targetMin: 6, targetMax: 10, weight: null, springs: 3 }] }))).body.id;
+  await bob('/api/sessions', post({
+    workoutId: w, date: dayOf(T), startedAt: T - HOUR / 2, finishedAt: T,
+    sets: [
+      { exerciseId: ex, setIndex: 0, reps: 10, weight: 20 },
+      { exerciseId: ex, setIndex: 1, reps: 10, weight: 20 },
+      // an older client could send a weight on a springs set: it is dropped, never counted
+      { exerciseId: footwork, setIndex: 0, reps: 10, weight: 20, springs: 3 },
+      { exerciseId: footwork, setIndex: 1, reps: 10, springs: 3 },
+    ],
+  }));
+  const [item] = (await bob('/api/feed')).body.items;
+  assert.deepEqual([item.volume, item.exercises, item.strengthOnly], [400, 2, false]);
+  cleanup();
+});
+
+test('a ride on the bike is not strengthOnly; a bodyweight strength session is', async () => {
+  const { db, bob, cleanup } = await world();
+  const bike = slugId(db, 'exercise-bike');
+  const pullup = slugId(db, 'pullup');
+  const w = (await bob('/api/workouts', post({ name: 'Vélo', items: [{ exerciseId: bike, sets: 1, targetMin: 1200, targetMax: 1200 }, { exerciseId: pullup, sets: 2 }] }))).body.id;
+  await bob('/api/sessions', post({ workoutId: w, date: dayOf(T), startedAt: T - HOUR, finishedAt: T - HOUR / 2, sets: [{ exerciseId: pullup, setIndex: 0, reps: 8 }, { exerciseId: pullup, setIndex: 1, reps: 6 }] }));
+  await bob('/api/sessions', post({ workoutId: w, date: dayOf(T), startedAt: T - HOUR / 3, finishedAt: T, sets: [{ exerciseId: bike, setIndex: 0, seconds: 1200 }] }));
+  const items = (await bob('/api/feed')).body.items;
+  assert.deepEqual(items.map((i: Body) => [i.volume, i.exercises, i.strengthOnly]), [[0, 1, false], [0, 1, true]]);
   cleanup();
 });

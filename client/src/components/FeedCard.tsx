@@ -32,9 +32,13 @@ export function useLikes(setItems: Dispatch<SetStateAction<FeedItem[]>>): (id: n
   );
 }
 
-/** « 42 min », « 21 séries », « 3 450 kg », « +260 XP » (no volume without weights), shown joined by « · » */
-export function feedFigures(i: Pick<FeedItem, 'durationSeconds' | 'setsDone' | 'volume' | 'xp'>): string[] {
-  return [fmtDuration(i.durationSeconds), plural(i.setsDone, 'série'), i.volume > 0 ? `${fmtInt(i.volume)} kg` : '', `+${i.xp} XP`].filter(Boolean);
+/**
+ * « 42 min », « 21 séries », « 3 450 kg », « +260 XP », shown joined by « · ». No volume without weights; then a
+ * session with Pilates or the bike says its exercises instead (« 6 exercices »), a strength one nothing.
+ */
+export function feedFigures(i: Pick<FeedItem, 'durationSeconds' | 'setsDone' | 'volume' | 'xp' | 'exercises' | 'strengthOnly'>): string[] {
+  const third = i.volume > 0 ? `${fmtInt(i.volume)} kg` : i.strengthOnly === false ? plural(i.exercises, 'exercice') : '';
+  return [fmtDuration(i.durationSeconds), plural(i.setsDone, 'série'), third, `+${i.xp} XP`].filter(Boolean);
 }
 
 /**

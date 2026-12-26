@@ -32,4 +32,12 @@ describe('weekly review: formatting', () => {
     expect(fmtBest({ weight: null, reps: null, seconds: 40 })).toBe('40 s');
     expect(fmtBest(null)).toBe('–');
   });
+
+  it('off strength: the springs beside the repetitions, the bike in minutes, never kilograms', () => {
+    expect(fmtBest({ weight: null, reps: 8, seconds: null, springs: 3 }, 'pilates')).toBe('8 reps · 3 ressorts');
+    expect(fmtBest({ weight: null, reps: null, seconds: 60, springs: 1 }, 'pilates')).toBe('60 s · 1 ressort');
+    expect(fmtBest({ weight: null, reps: null, seconds: 1200 }, 'cardio')).toBe('20 min');
+    expect(fmtBest({ weight: 10, reps: 8, seconds: null }, 'strength')).toBe('10 kg × 8');
+    expect(fmtBest({ weight: null, reps: 8, seconds: null }, 'pilates')).toBe('8 reps');
+  });
 });

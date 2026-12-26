@@ -179,7 +179,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       ORDER BY ss.exercise_id, ss.set_index`),
     /** any member's session: the feed reads them */
     session: db.prepare('SELECT s.*, u.name AS member_name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?'),
-    sessionSets: db.prepare('SELECT * FROM session_sets WHERE session_id = ? ORDER BY id'),
+    // the discipline of each set's exercise; an exercise deleted since reads as strength
+    sessionSets: db.prepare("SELECT ss.*, COALESCE(e.discipline, 'strength') AS discipline FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id WHERE ss.session_id = ? ORDER BY ss.id"),
   };
 
   const workoutJson = (w: WorkoutRow) => ({
@@ -638,6 +639,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       seconds: r.seconds,
       weight: r.weight,
       springs: r.springs,
+      discipline: r.discipline,
       doneAt: r.done_at,
     }));
     return c.json({ ...sessionSummary({ ...s, sets_done: sets.length }), likes: likeCount(db, id), liked: hasLiked(db, id, me(c)), sets });

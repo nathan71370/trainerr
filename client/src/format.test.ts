@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { disciplineSetsLine, fmtMinutes, fmtSpec, fmtSprings, fmtTarget } from './format';
+import { disciplineSetsLine, fmtMinutes, fmtSpec, fmtSprings, fmtTarget, itemSprings } from './format';
 
 describe('format', () => {
   test('springs, singular up to one', () => {
@@ -52,5 +52,15 @@ describe('format', () => {
     test('a strength exercise: null, the caller keeps its own line', () => {
       expect(disciplineSetsLine([{ reps: 8, seconds: null, weight: 20 }], { mode: 'reps', load: 'kg', discipline: 'strength' })).toBeNull();
     });
+  });
+
+  test('the springs of an item: its own, else the entry\'s default (an item from an older client), never on another load', () => {
+    const springs = { load: 'springs' as const, defaultSprings: 3 };
+    expect(itemSprings({ springs: 1 }, springs)).toBe(1);
+    expect(itemSprings({ springs: 0 }, springs)).toBe(0);
+    expect(itemSprings({ springs: null }, springs)).toBe(3);
+    expect(itemSprings({}, springs)).toBe(3);
+    expect(itemSprings({ springs: null }, { load: 'springs', defaultSprings: null })).toBe(0);
+    expect(itemSprings({ springs: 2 }, { load: 'kg', defaultSprings: null })).toBeNull();
   });
 });

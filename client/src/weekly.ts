@@ -1,6 +1,6 @@
 /** Formatting of the weekly review (the computation is done by the server). */
-import { fmtWeight } from './format';
-import type { BestSet, Delta, Tendance } from './types';
+import { fmtMinutes, fmtSprings, fmtWeight } from './format';
+import type { BestSet, Delta, Discipline, Tendance } from './types';
 
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 
@@ -37,12 +37,14 @@ export function deltaTone(d: Delta): 'up' | 'down' | 'flat' {
   return d.abs > 0 ? 'up' : d.abs < 0 ? 'down' : 'flat';
 }
 
-/** « 10 kg × 8 », « 9 reps », « 40 s » */
-export function fmtBest(b: BestSet | null): string {
+/** « 10 kg × 8 », « 9 reps », « 40 s »; off strength « 8 reps · 3 ressorts », the bike « 20 min » (never kilograms) */
+export function fmtBest(b: BestSet | null, discipline?: Discipline): string {
   if (!b) return '–';
-  if (b.weight !== null && b.weight > 0) return `${fmtWeight(b.weight)} × ${b.reps ?? 0}`;
-  if (b.reps !== null) return `${b.reps} reps`;
-  return `${b.seconds ?? 0} s`;
+  if (discipline === 'cardio' && b.seconds !== null) return fmtMinutes(b.seconds);
+  if (discipline !== 'pilates' && b.weight !== null && b.weight > 0) return `${fmtWeight(b.weight)} × ${b.reps ?? 0}`;
+  const springs = typeof b.springs === 'number' ? ` · ${fmtSprings(b.springs)}` : '';
+  if (b.reps !== null) return `${b.reps} reps${springs}`;
+  return `${b.seconds ?? 0} s${springs}`;
 }
 
 export const TENDANCE_LABEL: Record<Tendance, string> = {
