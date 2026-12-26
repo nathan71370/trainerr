@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from './db.ts';
-import { RENPHO, countMeasures, dayMeasures, deleteMeasures, knownIds, measureOf, saveMeasures } from './bodyMeasures.ts';
+import { RENPHO, countMeasures, dayMeasures, deleteMeasures, knownIds, measureOf, saveMeasures, withoutPersonal } from './bodyMeasures.ts';
 import { listBodyWeights, recordBodyWeight } from './bodyWeight.ts';
 
 const full = {
@@ -16,7 +16,7 @@ const full = {
   smmMass: 31.5,
   water: 57.3,
   bone: 3.1,
-  visceralFat: 6,
+  visfat: 6,
   bmr: 1620,
   bodyage: 31,
   laMuscleMass: 2.9,
@@ -58,6 +58,67 @@ test('a full 8-electrode row maps every column', () => {
   });
 });
 
+/** every field name a real row carries (plan, "Probe result"), with invented values */
+const realRow = {
+  id: '9876543210987654321',
+  timeStamp: 1767686400,
+  timeZone: 'CET',
+  localCreatedAt: '2026-01-06 09:00:00',
+  weight: 72.3,
+  bodyfat: 19.4,
+  sinew: 55.1,
+  sinewRatio: 76.2,
+  muscle: 44.8,
+  smmMass: 32.4,
+  water: 56.1,
+  bone: 3.2,
+  visfat: 7,
+  bmr: 1680,
+  bodyage: 33,
+  bodyScore: 81,
+  whr: 0.86,
+  laMuscleMass: 3.1,
+  raMuscleMass: 3.2,
+  tMuscleMass: 27.9,
+  llMuscleMass: 9.6,
+  rlMuscleMass: 9.7,
+  laBodyFatMass: 0.9,
+  raBodyFatMass: 0.9,
+  tBodyFatMass: 7.4,
+  llBodyFatMass: 2.4,
+  rlBodyFatMass: 2.5,
+  birthday: '1990-01-01',
+  height: 178,
+  gender: 1,
+  mac: 'AA:BB:CC:DD:EE:FF',
+};
+
+test('a row with the field names of a real account fills every column', () => {
+  const m = measureOf(realRow);
+  assert.ok(m);
+  for (const [k, v] of Object.entries(m)) assert.notEqual(v, null, k);
+  assert.equal(m.visceral, 7);
+});
+
+test('withoutPersonal drops birthday, height, gender, mac, measureAge and any name, email or phone key', () => {
+  const kept = withoutPersonal({ ...realRow, measureAge: 36, userName: 'x', nickname: 'x', Email: 'member@example.com', phoneNumber: '0', accountName: 'x' });
+  for (const k of ['birthday', 'height', 'gender', 'mac', 'measureAge', 'userName', 'nickname', 'Email', 'phoneNumber', 'accountName']) assert.ok(!(k in kept), k);
+  assert.equal(kept.visfat, 7);
+  assert.equal(kept.weight, 72.3);
+  assert.equal(kept.id, realRow.id);
+});
+
+test('saveMeasures does not keep the personal fields in raw', () => {
+  const db = openDb(':memory:');
+  const measure = measureOf(realRow);
+  assert.ok(measure);
+  saveMeasures(db, 1, RENPHO, [{ measure, raw: realRow }]);
+  const { raw } = db.prepare('SELECT raw FROM body_measures WHERE user_id = 1').get() as { raw: string };
+  const stored = JSON.parse(raw) as Record<string, unknown>;
+  for (const k of ['birthday', 'height', 'gender', 'mac']) assert.ok(!(k in stored), k);
+  assert.equal(stored.visfat, 7);
+});
+
 test('a classic row leaves the zones null', () => {
   const m = measureOf({ id: '1', timeStamp: 1767600000, weight: 70, bodyfat: 20 });
   assert.ok(m);
@@ -68,7 +129,7 @@ test('a classic row leaves the zones null', () => {
 });
 
 test('strings are read as numbers, garbage is null', () => {
-  const m = measureOf({ id: 42, timeStamp: '1767600000', weight: '70.5', bodyfat: 'abc', water: {}, bone: null, bmr: '', visceralFat: [] });
+  const m = measureOf({ id: 42, timeStamp: '1767600000', weight: '70.5', bodyfat: 'abc', water: {}, bone: null, bmr: '', visfat: [] });
   assert.ok(m);
   assert.equal(m.sourceId, '42');
   assert.equal(m.measuredAt, 1767600000000);
@@ -77,7 +138,7 @@ test('strings are read as numbers, garbage is null', () => {
 });
 
 test('values outside the plausible range are null', () => {
-  const m = measureOf({ id: '1', timeStamp: 1767600000, weight: 70, bodyfat: 80, water: 10, bone: 9, visceralFat: 0, bmr: 100, bodyage: 130, laMuscleMass: 50, laBodyFatMass: -1, tMuscleMass: 2, tBodyFatMass: 90 });
+  const m = measureOf({ id: '1', timeStamp: 1767600000, weight: 70, bodyfat: 80, water: 10, bone: 9, visfat: 0, bmr: 100, bodyage: 130, laMuscleMass: 50, laBodyFatMass: -1, tMuscleMass: 2, tBodyFatMass: 90 });
   assert.ok(m);
   for (const k of ['fatPct', 'waterPct', 'boneKg', 'visceral', 'bmrKcal', 'bodyAge', 'laMuscleKg', 'laFatKg', 'trunkMuscleKg', 'trunkFatKg'] as const) assert.equal(m[k], null, k);
 });

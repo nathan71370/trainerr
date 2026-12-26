@@ -1,6 +1,6 @@
 /**
  * Body-composition measurements imported from a scale cloud. Private: only their member reads them
- * (never in the feed, the member pages or a copied programme). `raw` holds personal fields and never leaves the server.
+ * (never in the feed, the member pages or a copied programme). `raw` keeps the source row without its personal fields and never leaves the server.
  */
 import type { DatabaseSync } from 'node:sqlite';
 import { MAX_BODY_KG, MIN_BODY_KG, RENPHO_SOURCE } from './bodyWeight.ts';
@@ -93,7 +93,7 @@ export function measureOf(raw: Record<string, unknown>): BodyMeasure | null {
     skeletalMuscleKg: within(raw.smmMass, 10, 0.7 * weightKg),
     waterPct: within(raw.water, 20, 85),
     boneKg: within(raw.bone, 0.5, 8),
-    visceral: within(raw.visceralFat, 1, 60),
+    visceral: within(raw.visfat, 1, 60),
     bmrKcal: within(raw.bmr, 500, 6000),
     bodyAge: within(raw.bodyage, 5, 120),
     laMuscleKg: within(raw.laMuscleMass, 0.3, 40),
@@ -117,8 +117,15 @@ const COLUMNS: [column: string, key: keyof BodyMeasure][] = [
   ['la_fat_kg', 'laFatKg'], ['ra_fat_kg', 'raFatKg'], ['trunk_fat_kg', 'trunkFatKg'], ['ll_fat_kg', 'llFatKg'], ['rl_fat_kg', 'rlFatKg'],
 ];
 
+const PERSONAL_KEYS = new Set(['birthday', 'height', 'gender', 'mac', 'measureAge']);
+
+/** the row minus the personal fields the cloud sends along (date of birth, height, gender, the scale's address, names and contacts) */
+export function withoutPersonal(raw: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(raw).filter(([key]) => !PERSONAL_KEYS.has(key) && !/name|email|phone/i.test(key)));
+}
+
 /** inserts what is new (same user, source, sourceId = already known); returns how many were new */
-export function saveMeasures(db: DatabaseSync, userId: number, source: string, rows: { measure: BodyMeasure; raw: unknown }[]): number {
+export function saveMeasures(db: DatabaseSync, userId: number, source: string, rows: { measure: BodyMeasure; raw: Record<string, unknown> }[]): number {
   const insert = db.prepare(
     `INSERT OR IGNORE INTO body_measures (user_id, source, source_id, measured_at, local_date, ${COLUMNS.map((c) => c[0]).join(', ')}, raw)
      VALUES (?, ?, ?, ?, ?, ${COLUMNS.map(() => '?').join(', ')}, ?)`,
@@ -127,7 +134,7 @@ export function saveMeasures(db: DatabaseSync, userId: number, source: string, r
   db.exec('BEGIN');
   try {
     for (const { measure: m, raw } of rows) {
-      const r = insert.run(userId, source, m.sourceId, m.measuredAt, m.date, ...COLUMNS.map(([, key]) => m[key] as number | null), JSON.stringify(raw));
+      const r = insert.run(userId, source, m.sourceId, m.measuredAt, m.date, ...COLUMNS.map(([, key]) => m[key] as number | null), JSON.stringify(withoutPersonal(raw)));
       added += Number(r.changes);
     }
     db.exec('COMMIT');
