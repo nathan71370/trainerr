@@ -2646,6 +2646,14 @@ button.split-row[aria-pressed='true'] {
   white-space: nowrap;
   font-weight: 500;
 }
+.program-sets .program-flow {
+  flex: 0 1 auto;
+  white-space: normal;
+  text-align: right;
+}
+.program-flow > span {
+  white-space: nowrap;
+}
 .exlist.program .spec {
   text-align: right;
 }

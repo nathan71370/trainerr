@@ -6,9 +6,9 @@ import { Top } from '../components/ui';
 import { EquipmentChoice } from '../components/EquipmentChoice';
 import { ProgramView } from '../components/ProgramView';
 import {
-  GOALS, LEVELS, NOTES_MAX, REMARK_MAX, SESSION_MINUTES,
-  KEY_CODES, applyBody, draftProgram, notesProblem, programmeBody, programmeDefaults, weekRows,
-  type ProgrammeForm, type ProgrammeProposal,
+  DISCIPLINE_CHOICES, LEVELS, NOTES_MAX, REMARK_MAX, SESSION_MINUTES,
+  KEY_CODES, applyBody, canPilates, draftProgram, goalsFor, notesProblem, programmeBody, programmeDefaults, weekRows, withDiscipline,
+  type ProgrammeDiscipline, type ProgrammeForm, type ProgrammeProposal,
 } from '../ai';
 
 type Problem = { text: string; code?: string };
@@ -23,7 +23,7 @@ export function AiProgram() {
 
   const [form, setForm] = useState<ProgrammeForm>(() => programmeDefaults(boot.settings.equipment));
   // what the proposal was built for: it is what the apply route checks the draft against
-  const [proposal, setProposal] = useState<{ result: ProgrammeProposal; equipment: ProgrammeForm['equipment'] } | null>(null);
+  const [proposal, setProposal] = useState<{ result: ProgrammeProposal; equipment: ProgrammeForm['equipment']; discipline: ProgrammeDiscipline } | null>(null);
   const [waiting, setWaiting] = useState(false);
   const [applying, setApplying] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -53,6 +53,15 @@ export function AiProgram() {
     setProblem(null);
     setForm((f) => ({ ...f, ...patch }));
   };
+  // the reformer gone from the equipment of the request: back to strength, the only discipline left
+  const setEquipment = (equipment: ProgrammeForm['equipment']) => {
+    setProblem(null);
+    setForm((f) => (f.discipline === 'pilates' && !canPilates(equipment) ? withDiscipline({ ...f, equipment }, 'strength') : { ...f, equipment }));
+  };
+  const setDiscipline = (discipline: ProgrammeDiscipline) => {
+    setProblem(null);
+    setForm((f) => (f.discipline === discipline ? f : withDiscipline(f, discipline)));
+  };
 
   const generate = async (again?: { previous: ProgrammeProposal['draft']; remark: string }) => {
     const bad = notesProblem(form.notes);
@@ -65,7 +74,7 @@ export function AiProgram() {
     try {
       const result = await api.aiProgramme(programmeBody(form, again));
       if (!alive.current) return;
-      setProposal({ result, equipment: form.equipment });
+      setProposal({ result, equipment: form.equipment, discipline: form.discipline });
       setEditing(false);
       setRemarking(false);
       setRemark('');
@@ -82,7 +91,7 @@ export function AiProgram() {
     setApplying(true);
     setProblem(null);
     try {
-      await api.applyAiProgramme(applyBody(proposal.result.draft, mode, proposal.equipment));
+      await api.applyAiProgramme(applyBody(proposal.result.draft, mode, proposal.equipment, proposal.discipline));
     } catch (e) {
       if (alive.current) {
         setProblem(problemOf(e));
@@ -241,10 +250,22 @@ export function AiProgram() {
         )}
       </Top>
       <form className="ai-prog ai-build" onSubmit={(e) => { e.preventDefault(); if (!waiting) void generate(); }}>
+        {canPilates(form.equipment) && (
+          <div className="group">
+            <span id="ai-discipline">Discipline</span>
+            <div className="seg ai-seg ai-seg-2" role="group" aria-labelledby="ai-discipline">
+              {DISCIPLINE_CHOICES.map((d) => (
+                <button key={d.id} type="button" aria-pressed={form.discipline === d.id} disabled={waiting} onClick={() => setDiscipline(d.id)}>
+                  {d.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="group">
           <span id="ai-goal">Objectif</span>
-          <div className="seg ai-seg ai-seg-2" role="group" aria-labelledby="ai-goal">
-            {GOALS.map((g) => (
+          <div className={`seg ai-seg ${form.discipline === 'pilates' ? 'ai-seg-3' : 'ai-seg-2'}`} role="group" aria-labelledby="ai-goal">
+            {goalsFor(form.discipline).map((g) => (
               <button key={g.id} type="button" aria-pressed={form.goal === g.id} disabled={waiting} onClick={() => set({ goal: g.id })}>
                 {g.label}
               </button>
@@ -285,7 +306,7 @@ export function AiProgram() {
         </div>
         <div className="group">
           <span>Matériel pour cette demande</span>
-          <EquipmentChoice value={form.equipment} onChange={(equipment) => !waiting && set({ equipment })} />
+          <EquipmentChoice value={form.equipment} onChange={(equipment) => !waiting && setEquipment(equipment)} />
           <p className="muted ai-hint">Ça ne change pas ton matériel dans les réglages.</p>
         </div>
         <label>

@@ -178,7 +178,7 @@ test('generate: returns the draft and what the preview needs, writes nothing', a
   assert.deepEqual(r.body.draft, draft());
   assert.deepEqual(r.body.exercises.map((e: any) => e.slug).sort(), [REPS.slug, REPS2.slug, TIMED.slug].sort());
   const e = r.body.exercises.find((x: any) => x.slug === TIMED.slug);
-  assert.deepEqual(e, { slug: TIMED.slug, name: TIMED.name, mode: 'time', anim: TIMED.anim });
+  assert.deepEqual(e, { slug: TIMED.slug, name: TIMED.name, mode: 'time', anim: TIMED.anim, load: 'none' });
   assert.deepEqual([count(db, 'SELECT COUNT(*) AS n FROM workouts'), count(db, 'SELECT COUNT(*) AS n FROM workout_items'), count(db, 'SELECT COUNT(*) AS n FROM schedule')], before);
   assert.equal(prompts.length, 1);
   cleanup();
@@ -437,4 +437,180 @@ void openDb;
 test('the strength request is byte-identical to the one before Pilates', () => {
   const frozen = JSON.parse(readFileSync(new URL('./testdata/programme-strength-gym.json', import.meta.url), 'utf8'));
   assert.deepEqual(programmeTask({ goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 45, equipment: GYM, notes: '' }, null), frozen);
+});
+
+// ---- Pilates on a reformer ----
+const REFORMER: EquipmentProfile = { mode: 'home', items: ['reformer'] };
+const REFORMER_BOX: EquipmentProfile = { mode: 'home', items: ['reformer', 'reformer-box'] };
+const pilatesDraft = () => ({
+  explanation: 'Un cours fluide.',
+  workouts: [
+    {
+      name: 'Cours complet', subtitle: 'Du footwork à la sirène', warmup: 'Respiration, bascules du bassin.',
+      items: [
+        { slug: 'reformer-footwork-heels', sets: 1, min: 8, max: 10, springs: 3, rest: 0 },
+        { slug: 'reformer-hundred', sets: 1, min: 60, max: 60, springs: 2, rest: 0 },
+        { slug: 'reformer-mermaid', sets: 2, min: 6, max: 8, springs: 1, rest: 30 },
+      ],
+    },
+  ],
+  schedule: [0, null, 0, null, null, null, null],
+});
+const pilatesForm = (over: Record<string, unknown> = {}) => form({ discipline: 'pilates', goal: 'tone', sessionsPerWeek: 2, equipment: REFORMER, ...over });
+const catalogueLines = (user: string) => user.split('Available exercises')[1].split('\n').slice(1).filter((l) => l.includes(' | '));
+const BY = new Map(CATALOG.map((e) => [e.slug, e]));
+
+test('a Pilates form offers only Pilates entries the equipment allows', () => {
+  const f = parseForm(pilatesForm()) as any;
+  assert.equal(f.discipline, 'pilates');
+  const task = programmeTask(f, null);
+  const lines = catalogueLines(task.user);
+  assert.ok(lines.length > 10);
+  for (const l of lines) {
+    assert.ok(l.startsWith('reformer-'), l);
+    assert.equal(BY.get(l.split(' | ')[0])!.equipment.includes('reformer-box'), false, l);
+  }
+  assert.match(task.user, /Available exercises \(slug \| name \| group \| muscles \| mode \| usual springs\):/);
+  assert.ok(lines.includes('reformer-footwork-heels | Footwork talons | quadriceps | ' + BY.get('reformer-footwork-heels')!.muscles + ' | reps | 3'));
+  assert.match(task.user, /- goal: tone and posture/);
+  assert.match(task.system, /^You are a Pilates teacher building a weekly reformer programme for one person\./);
+  assert.match(task.system, /never add springs to make an exercise progress/);
+  const item = (task.schema as any).properties.workouts.items.properties.items.items;
+  assert.deepEqual(item.required, ['slug', 'sets', 'min', 'max', 'springs', 'rest']);
+  assert.deepEqual([item.properties.springs, item.properties.rest], [{ type: 'integer' }, { type: 'integer' }]);
+  const withBox = catalogueLines(programmeTask(parseForm(pilatesForm({ equipment: REFORMER_BOX })) as any, null).user);
+  assert.ok(withBox.some((l) => l.startsWith('reformer-swan |')), 'with the box its exercises appear');
+  const gym = catalogueLines(programmeTask(parseForm(pilatesForm({ equipment: { mode: 'gym', extras: ['reformer', 'reformer-box', 'exercise-bike'] } })) as any, null).user);
+  assert.equal(gym.some((l) => l.startsWith('exercise-bike')), false, 'never the bike');
+  assert.equal(withBox.some((l) => l.startsWith('exercise-bike')), false);
+  for (const [goal, text] of [['mobility', 'mobility'], ['core', 'core strength']]) {
+    assert.ok(programmeTask(parseForm(pilatesForm({ goal })) as any, null).user.includes(`- goal: ${text}\n`));
+  }
+});
+
+test('the strength form of a member who owns a reformer offers no Pilates entry', () => {
+  for (const equipment of [REFORMER_BOX, { mode: 'gym', extras: ['reformer', 'reformer-box', 'exercise-bike'] }]) {
+    const f = parseForm(form({ equipment })) as any;
+    assert.equal(f.discipline, 'strength');
+    const lines = catalogueLines(programmeTask(f, null).user);
+    assert.ok(lines.length > 10);
+    for (const l of lines) assert.equal(l.startsWith('reformer-') || l.startsWith('exercise-bike'), false, l);
+  }
+});
+
+test('springs and rest are checked', () => {
+  const badP = (mutate: (d: any) => void) => {
+    const d: any = pilatesDraft();
+    mutate(d);
+    assert.throws(() => cleanProgramme(d, REFORMER, 2, 'pilates'), (e: unknown) => e instanceof AiFailure && e.code === 'invalid_answer');
+  };
+  badP((d) => { d.workouts[0].items[0].springs = 6; });
+  badP((d) => { d.workouts[0].items[0].springs = 1.5; });
+  badP((d) => { d.workouts[0].items[0].springs = -1; });
+  badP((d) => { delete d.workouts[0].items[0].springs; });
+  badP((d) => { d.workouts[0].items[0].rest = 5; });
+  badP((d) => { d.workouts[0].items[0].rest = 601; });
+  badP((d) => { delete d.workouts[0].items[0].rest; });
+  const d: any = pilatesDraft();
+  d.workouts[0].items[0].springs = 0;
+  d.workouts[0].items[0].weight = 20;
+  const c = cleanProgramme(d, REFORMER, 2, 'pilates');
+  assert.deepEqual(c.workouts[0].items[0], { slug: 'reformer-footwork-heels', sets: 1, min: 8, max: 10, springs: 0, rest: 0 });
+  assert.deepEqual(c.workouts[0].items[2], { slug: 'reformer-mermaid', sets: 2, min: 6, max: 8, springs: 1, rest: 30 });
+  // a strength draft keeps its exact shape: springs and rest a model would add are dropped
+  const s: any = draft();
+  s.workouts[0].items[0].springs = 2;
+  s.workouts[0].items[0].rest = 0;
+  assert.deepEqual(cleanProgramme(s, HOME, 3), draft());
+});
+
+test('a strength slug in a Pilates answer is refused, and the reverse', () => {
+  const p: any = pilatesDraft();
+  p.workouts[0].items[0].slug = REPS.slug;
+  assert.throws(() => cleanProgramme(p, REFORMER, 2, 'pilates'), AiFailure);
+  const s: any = draft();
+  s.workouts[0].items[0].slug = 'reformer-footwork-heels';
+  assert.throws(() => cleanProgramme(s, REFORMER, 3), AiFailure);
+  assert.throws(() => cleanProgramme(s, REFORMER, 3, 'strength'), AiFailure);
+  // a box exercise without the box
+  const box: any = pilatesDraft();
+  box.workouts[0].items[0].slug = 'reformer-swan';
+  assert.throws(() => cleanProgramme(box, REFORMER, 2, 'pilates'), AiFailure);
+  assert.equal(cleanProgramme(box, REFORMER_BOX, 2, 'pilates').workouts[0].items[0].slug, 'reformer-swan');
+  // the bike is never a Pilates exercise
+  const bike: any = pilatesDraft();
+  bike.workouts[0].items[0].slug = 'exercise-bike';
+  assert.throws(() => cleanProgramme(bike, { mode: 'home', items: ['reformer', 'exercise-bike'] }, 2, 'pilates'), AiFailure);
+});
+
+test('Pilates without a reformer is refused by the form', async () => {
+  for (const equipment of [HOME, GYM, { mode: 'home', items: ['reformer-box'] }, { mode: 'gym', extras: ['exercise-bike'] }]) {
+    assert.equal(parseForm(pilatesForm({ equipment })), 'Il te faut un reformer pour un programme Pilates.');
+  }
+  assert.equal(typeof parseForm(pilatesForm({ equipment: { mode: 'gym', extras: ['reformer'] } })), 'object');
+  const { ada, cleanup, prompts } = await members(pilatesDraft());
+  const r = await ada('/api/ai/programme', post(pilatesForm({ equipment: GYM })));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'Il te faut un reformer pour un programme Pilates.');
+  assert.equal(prompts.length, 0);
+  cleanup();
+});
+
+test('a Pilates goal on a strength form is refused', () => {
+  assert.equal(parseForm(form({ goal: 'tone' })), 'Choisis un objectif.');
+  assert.equal(parseForm(form({ discipline: 'strength', goal: 'core', equipment: REFORMER })), 'Choisis un objectif.');
+  assert.equal(parseForm(pilatesForm({ goal: 'muscle' })), 'Choisis un objectif.');
+  assert.equal(typeof parseForm(form({ discipline: 'cardio' })), 'string');
+});
+
+test('a body without discipline is a strength form', async () => {
+  const f = parseForm(form()) as any;
+  assert.equal(f.discipline, 'strength');
+  const { ada, cleanup, prompts } = await members();
+  const r = await ada('/api/ai/programme', post(form()));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.draft, draft());
+  assert.match(prompts[0].system, /^You are a strength-training coach/);
+  assert.equal((await apply(ada, { draft: draft(), mode: 'add', equipment: HOME })).status, 201);
+  cleanup();
+});
+
+test('a Pilates generation: the answer is checked as Pilates, its exercises say they are on springs', async () => {
+  const { ada, cleanup, prompts } = await members(pilatesDraft());
+  const r = await ada('/api/ai/programme', post(pilatesForm()));
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.draft, pilatesDraft());
+  assert.deepEqual(r.body.exercises.find((e: any) => e.slug === 'reformer-mermaid'), { slug: 'reformer-mermaid', name: 'Sirène', mode: 'reps', anim: 'reformer-mermaid', load: 'springs' });
+  assert.match(prompts[0].system, /Pilates teacher/);
+  // regenerating sends the previous Pilates draft back, checked as Pilates
+  const again = await ada('/api/ai/programme', post(pilatesForm({ previous: pilatesDraft(), remark: 'Plus de gainage' })));
+  assert.equal(again.status, 200);
+  assert.ok(prompts[1].user.includes('Plus de gainage'));
+  cleanup();
+  // a strength member's answer exercises carry their load too
+  const s = await members();
+  const sr = await s.ada('/api/ai/programme', post(form()));
+  assert.equal(sr.body.exercises.find((e: any) => e.slug === REPS.slug).load, 'none');
+  s.cleanup();
+});
+
+test('apply writes springs and a rest of 0', async () => {
+  const { ada, cleanup, db } = await members();
+  const r = await apply(ada, { draft: pilatesDraft(), mode: 'replace', equipment: REFORMER, discipline: 'pilates' });
+  assert.equal(r.status, 201);
+  const rows = db.prepare(
+    'SELECT e.slug, i.sets, i.target_min, i.target_max, i.springs, i.rest_seconds, i.weight FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE i.workout_id = ? ORDER BY i.position',
+  ).all(r.body.workouts[0]) as any[];
+  assert.deepEqual(rows.map((x) => ({ ...x })), [
+    { slug: 'reformer-footwork-heels', sets: 1, target_min: 8, target_max: 10, springs: 3, rest_seconds: 0, weight: null },
+    { slug: 'reformer-hundred', sets: 1, target_min: 60, target_max: 60, springs: 2, rest_seconds: 0, weight: null },
+    { slug: 'reformer-mermaid', sets: 2, target_min: 6, target_max: 8, springs: 1, rest_seconds: 30, weight: null },
+  ]);
+  const s = (await program(ada)).schedule;
+  assert.deepEqual(s, [r.body.workouts[0], null, r.body.workouts[0], null, null, null, null]);
+  // without the discipline the draft is read as strength: its Pilates slugs are refused
+  assert.equal((await apply(ada, { draft: pilatesDraft(), mode: 'add', equipment: REFORMER })).status, 400);
+  assert.equal((await apply(ada, { draft: pilatesDraft(), mode: 'add', equipment: REFORMER, discipline: 'yoga' })).status, 400);
+  assert.equal((await apply(ada, { draft: draft(), mode: 'add', equipment: REFORMER, discipline: 'pilates' })).status, 400);
+  cleanup();
 });

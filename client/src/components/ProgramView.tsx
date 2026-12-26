@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore } from '../store';
-import { fmtSpec, fmtSprings, itemSprings, plural } from '../format';
+import { fmtRest, fmtSpec, fmtSprings, itemSprings, plural } from '../format';
 import { ofName } from '../account';
 import { programDays } from '../members';
 import type { MemberProgram } from '../types';
@@ -36,10 +36,16 @@ export function ProgramView({ program, detailed = false, sets = false }: { progr
                           {place === 'first' && <span className="ss-label">Superset</span>}
                           {e.name}
                         </span>
-                        <span className="num">
-                          {fmtSpec(it, e.mode, e.discipline === 'cardio')}
-                          {e.load === 'springs' && ` · ${fmtSprings(itemSprings(it, e)!)}`}
-                        </span>
+                        {e.discipline === 'strength' ? (
+                          <span className="num">{fmtSpec(it, e.mode)}</span>
+                        ) : (
+                          // off strength: springs and the rest (part of the flow of the class) follow, each piece wrapping as a whole on a phone
+                          <span className="num program-flow">
+                            <span>{fmtSpec(it, e.mode, e.discipline === 'cardio')}</span>
+                            {e.load === 'springs' && <> <span>· {fmtSprings(itemSprings(it, e)!)}</span></>}
+                            {typeof it.restSeconds === 'number' && <> <span>· {it.restSeconds === 0 ? 'enchaîné' : `repos ${fmtRest(it.restSeconds)}`}</span></>}
+                          </span>
+                        )}
                       </li>
                     ) : null;
                   })}

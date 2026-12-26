@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { allDoneText, changesLabel, pendingOf, reportTitle, reviewBody, reviewChanged, reviewErrorLine, REVIEW_HOURS, REVIEW_MODES, type ReviewSettings, addressChanged, ADDRESS_NEEDS_KEY, switchProvider, AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, draftProgram, formFromSaved, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
+import { allDoneText, changesLabel, pendingOf, reportTitle, reviewBody, reviewChanged, reviewErrorLine, REVIEW_HOURS, REVIEW_MODES, type ReviewSettings, addressChanged, ADDRESS_NEEDS_KEY, switchProvider, AI_DEFAULT_MODEL, analysisDate, FINDING_TAGS, orderedSuggestions, type Suggestion, applyBody, canPilates, draftProgram, formFromSaved, goalsFor, GOALS, PILATES_GOALS, withDiscipline, formProblem, keyPlaceholder, notesProblem, programmeBody, programmeDefaults, requestBody, weekRows, type AiForm, type AiSettings, type DraftExercise, type ProgrammeDraft } from './ai';
 
 const KEY = 'sk-test-0123456789abcdefghij';
 const saved: AiSettings = { provider: 'anthropic', keyLast4: '1234', baseUrl: null, model: null };
@@ -68,33 +68,64 @@ const draft: ProgrammeDraft = {
   schedule: [0, null, 1, null, 0, null, null],
 };
 const exercises: DraftExercise[] = [
-  { slug: 'push-up', name: 'Pompes', mode: 'reps', anim: 'push-up' },
-  { slug: 'plank', name: 'Gainage', mode: 'time', anim: null },
-  { slug: 'squat', name: 'Squat', mode: 'reps', anim: null },
+  { slug: 'push-up', name: 'Pompes', mode: 'reps', anim: 'push-up', load: 'none' },
+  { slug: 'plank', name: 'Gainage', mode: 'time', anim: null, load: 'none' },
+  { slug: 'squat', name: 'Squat', mode: 'reps', anim: null, load: 'none' },
 ];
 
 describe('programmeDefaults', () => {
   test('takes the saved equipment, gym when never chosen', () => {
     expect(programmeDefaults({ mode: 'home', items: ['dumbbells'] }).equipment).toEqual({ mode: 'home', items: ['dumbbells'] });
     expect(programmeDefaults(null).equipment).toEqual({ mode: 'gym' });
-    expect(programmeDefaults(null)).toMatchObject({ goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 60, notes: '' });
+    expect(programmeDefaults(null)).toMatchObject({ discipline: 'strength', goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 60, notes: '' });
   });
 });
 
 describe('programmeBody', () => {
   const f = { ...programmeDefaults(null), notes: '  genou fragile  ' };
   test('first request: the form, trimmed notes, no remark nor previous', () => {
-    expect(programmeBody(f)).toEqual({ goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 60, equipment: { mode: 'gym' }, notes: 'genou fragile' });
+    expect(programmeBody(f)).toEqual({ discipline: 'strength', goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 60, equipment: { mode: 'gym' }, notes: 'genou fragile' });
   });
   test('regeneration: previous draft and the trimmed remark, an empty remark is left out', () => {
     expect(programmeBody(f, { previous: draft, remark: ' plus court ' })).toMatchObject({ previous: draft, remark: 'plus court' });
     expect(programmeBody(f, { previous: draft, remark: '  ' })).not.toHaveProperty('remark');
   });
+  test('carries the discipline', () => {
+    const p = withDiscipline({ ...f, equipment: { mode: 'home', items: ['reformer'] } }, 'pilates');
+    expect(programmeBody(p)).toMatchObject({ discipline: 'pilates', goal: 'tone', equipment: { mode: 'home', items: ['reformer'] } });
+  });
+});
+
+describe('the Pilates discipline', () => {
+  test('goalsFor: the goals of each discipline', () => {
+    expect(goalsFor('strength')).toBe(GOALS);
+    expect(goalsFor('pilates')).toBe(PILATES_GOALS);
+    expect(PILATES_GOALS).toEqual([
+      { id: 'tone', label: 'Tonus et posture' },
+      { id: 'mobility', label: 'Mobilité' },
+      { id: 'core', label: 'Gainage' },
+    ]);
+  });
+  test('withDiscipline resets the goal to the first of its list, the rest of the form is kept', () => {
+    const f = { ...programmeDefaults({ mode: 'gym', extras: ['reformer'] }), goal: 'fat_loss' as const, minutes: 45, notes: 'dos' };
+    const p = withDiscipline(f, 'pilates');
+    expect(p).toEqual({ ...f, discipline: 'pilates', goal: 'tone' });
+    expect(withDiscipline({ ...p, goal: 'core' }, 'strength')).toEqual({ ...f, discipline: 'strength', goal: 'muscle' });
+  });
+  test('canPilates: only with a reformer', () => {
+    expect(canPilates({ mode: 'gym' })).toBe(false);
+    expect(canPilates({ mode: 'gym', extras: ['exercise-bike'] })).toBe(false);
+    expect(canPilates({ mode: 'gym', extras: ['reformer'] })).toBe(true);
+    expect(canPilates({ mode: 'home', items: ['dumbbells'] })).toBe(false);
+    expect(canPilates({ mode: 'home', items: ['reformer-box'] })).toBe(false);
+    expect(canPilates({ mode: 'home', items: ['reformer'] })).toBe(true);
+  });
 });
 
 describe('applyBody', () => {
-  test('draft, mode and the equipment it was built for', () => {
-    expect(applyBody(draft, 'add', { mode: 'gym' })).toEqual({ draft, mode: 'add', equipment: { mode: 'gym' } });
+  test('draft, mode, the equipment and the discipline it was built for', () => {
+    expect(applyBody(draft, 'add', { mode: 'gym' }, 'strength')).toEqual({ draft, mode: 'add', equipment: { mode: 'gym' }, discipline: 'strength' });
+    expect(applyBody(draft, 'replace', { mode: 'home', items: ['reformer'] }, 'pilates')).toMatchObject({ discipline: 'pilates' });
   });
 });
 
@@ -107,6 +138,23 @@ describe('draftProgram', () => {
     expect(p.exercises[1].mode).toBe('time');
     expect(p.workouts[0].items[1]).toMatchObject({ sets: 2, targetMin: 30, targetMax: 45, weight: null });
     expect(p.schedule).toEqual([p.workouts[0].id, null, p.workouts[1].id, null, p.workouts[0].id, null, null]);
+  });
+  test('keeps springs and rest of a Pilates draft; a strength draft keeps the general rest', () => {
+    const pilates: ProgrammeDraft = {
+      explanation: 'Un cours.',
+      workouts: [{ name: 'Cours', subtitle: '', warmup: '', items: [{ slug: 'reformer-footwork-heels', sets: 1, min: 8, max: 10, springs: 3, rest: 0 }, { slug: 'reformer-mermaid', sets: 2, min: 6, max: 8, springs: 1, rest: 30 }] }],
+      schedule: [0, null, null, null, null, null, null],
+    };
+    const p = draftProgram(pilates, [
+      { slug: 'reformer-footwork-heels', name: 'Footwork talons', mode: 'reps', anim: 'reformer-footwork-heels', load: 'springs' },
+      { slug: 'reformer-mermaid', name: 'Sirène', mode: 'reps', anim: 'reformer-mermaid', load: 'springs' },
+    ]);
+    expect(p.workouts[0].items.map((i) => [i.springs, i.restSeconds])).toEqual([[3, 0], [1, 30]]);
+    expect(p.exercises[0]).toMatchObject({ load: 'springs', discipline: 'pilates' });
+    const s = draftProgram(draft, exercises);
+    expect(s.exercises[0]).toMatchObject({ load: 'none', discipline: 'strength' });
+    expect(s.workouts[0].items[0]).not.toHaveProperty('springs');
+    expect(s.workouts[0].items[0]).not.toHaveProperty('restSeconds');
   });
   test('an exercise the server did not describe is left out', () => {
     expect(draftProgram(draft, exercises.slice(0, 2)).workouts[1].items).toEqual([]);

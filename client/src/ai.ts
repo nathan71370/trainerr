@@ -1,5 +1,6 @@
 // The member's AI service settings and the programme builder: pure helpers shared by Settings and the AI screens.
-import { WEEKDAYS, type EquipmentProfile, type Exercise, type MemberProgram, type Mode } from './types';
+import { available } from './equipment';
+import { WEEKDAYS, type EquipmentProfile, type Exercise, type LoadKind, type MemberProgram, type Mode, type WorkoutItem } from './types';
 
 export type AiProvider = 'anthropic' | 'openai';
 
@@ -78,15 +79,27 @@ export const keyPlaceholder = (saved: AiSettings | null, provider: AiProvider): 
 
 // ---------- programme builder ----------
 
-export type Goal = 'muscle' | 'strength' | 'fat_loss' | 'fitness';
+/** What a programme can be built for: the strength catalogue, or Pilates on a reformer (same list as the server). */
+export type ProgrammeDiscipline = 'strength' | 'pilates';
+export type Goal = 'muscle' | 'strength' | 'fat_loss' | 'fitness' | 'tone' | 'mobility' | 'core';
 export type Level = 'beginner' | 'intermediate' | 'advanced';
 
+export const DISCIPLINE_CHOICES: { id: ProgrammeDiscipline; label: string }[] = [
+  { id: 'strength', label: 'Musculation' },
+  { id: 'pilates', label: 'Pilates reformer' },
+];
 export const GOALS: { id: Goal; label: string }[] = [
   { id: 'muscle', label: 'Prendre du muscle' },
   { id: 'strength', label: 'Gagner en force' },
   { id: 'fat_loss', label: 'Perdre du gras' },
   { id: 'fitness', label: 'Rester en forme' },
 ];
+export const PILATES_GOALS: { id: Goal; label: string }[] = [
+  { id: 'tone', label: 'Tonus et posture' },
+  { id: 'mobility', label: 'Mobilité' },
+  { id: 'core', label: 'Gainage' },
+];
+export const goalsFor = (discipline: ProgrammeDiscipline): { id: Goal; label: string }[] => (discipline === 'pilates' ? PILATES_GOALS : GOALS);
 export const LEVELS: { id: Level; label: string }[] = [
   { id: 'beginner', label: 'Débutant' },
   { id: 'intermediate', label: 'Intermédiaire' },
@@ -99,7 +112,8 @@ export const REMARK_MAX = 300;
 /** The draft as the server returns and takes it back; `schedule`: 7 entries, Monday first, an index into `workouts` or null. */
 export interface ProgrammeDraft {
   explanation: string;
-  workouts: { name: string; subtitle: string; warmup: string; items: { slug: string; sets: number; min: number; max: number }[] }[];
+  /** `springs` and `rest` (seconds after each set, 0 = straight on): in a Pilates draft only */
+  workouts: { name: string; subtitle: string; warmup: string; items: { slug: string; sets: number; min: number; max: number; springs?: number; rest?: number }[] }[];
   schedule: (number | null)[];
 }
 /** What the server says about each exercise of the draft. */
@@ -108,6 +122,8 @@ export interface DraftExercise {
   name: string;
   mode: Mode;
   anim: string | null;
+  /** absent from a server of before Pilates: read as 'none' */
+  load?: LoadKind;
 }
 export interface ProgrammeProposal {
   draft: ProgrammeDraft;
@@ -115,6 +131,7 @@ export interface ProgrammeProposal {
 }
 
 export interface ProgrammeForm {
+  discipline: ProgrammeDiscipline;
   goal: Goal;
   level: Level;
   sessionsPerWeek: number;
@@ -125,6 +142,7 @@ export interface ProgrammeForm {
 
 /** Equipment is pre-filled from the profile (the full gym when the member never chose); changes stay local to the request. */
 export const programmeDefaults = (equipment: EquipmentProfile | null): ProgrammeForm => ({
+  discipline: 'strength',
   goal: 'muscle',
   level: 'beginner',
   sessionsPerWeek: 3,
@@ -133,6 +151,12 @@ export const programmeDefaults = (equipment: EquipmentProfile | null): Programme
   notes: '',
 });
 
+/** Another discipline: the goal goes back to the first of its list, the rest of the form is kept. */
+export const withDiscipline = (f: ProgrammeForm, discipline: ProgrammeDiscipline): ProgrammeForm => ({ ...f, discipline, goal: goalsFor(discipline)[0].id });
+
+/** Pilates is offered only with a reformer in the equipment of the request. */
+export const canPilates = (equipment: EquipmentProfile): boolean => available(['reformer'], equipment);
+
 export const notesProblem = (notes: string): string | null => (notes.trim().length > NOTES_MAX ? `Tes limites et envies font ${NOTES_MAX} caractères au plus.` : null);
 
 /** Body of `POST /api/ai/programme`; `previous` and `remark` only when regenerating (an empty remark is left out). */
@@ -140,6 +164,7 @@ export type ProgrammeBody = ProgrammeForm & { previous?: ProgrammeDraft; remark?
 export function programmeBody(f: ProgrammeForm, again?: { previous: ProgrammeDraft; remark: string }): ProgrammeBody {
   const remark = again?.remark.trim();
   return {
+    discipline: f.discipline,
     goal: f.goal,
     level: f.level,
     sessionsPerWeek: f.sessionsPerWeek,
@@ -151,20 +176,22 @@ export function programmeBody(f: ProgrammeForm, again?: { previous: ProgrammeDra
   };
 }
 
-/** Body of `POST /api/ai/programme/apply`: the equipment is the one the draft was built for. */
+/** Body of `POST /api/ai/programme/apply`: the equipment and the discipline are the ones the draft was built for. */
 export interface ApplyBody {
   draft: ProgrammeDraft;
   mode: 'replace' | 'add';
   equipment: EquipmentProfile;
+  discipline: ProgrammeDiscipline;
 }
-export const applyBody = (draft: ProgrammeDraft, mode: 'replace' | 'add', equipment: EquipmentProfile): ApplyBody => ({ draft, mode, equipment });
+export const applyBody = (draft: ProgrammeDraft, mode: 'replace' | 'add', equipment: EquipmentProfile, discipline: ProgrammeDiscipline): ApplyBody => ({ draft, mode, equipment, discipline });
 
 /** The draft in the shape `ProgramView` draws (ids are only local to the preview). */
 export function draftProgram(draft: ProgrammeDraft, described: DraftExercise[]): MemberProgram {
   const bySlug = new Map(described.map((e, i) => [e.slug, { id: i + 1, e }]));
+  // only strength and Pilates are built by the AI: an exercise on springs is a Pilates one
   const exercises: Exercise[] = described.map((e, i) => ({
     id: i + 1, name: e.name, muscles: '', mode: e.mode, weighted: false, unilateral: false, notes: '', media: null, anim: e.anim,
-    builtin: true, slug: e.slug, group: null, equipment: [], discipline: 'strength', load: 'none', defaultSprings: null,
+    builtin: true, slug: e.slug, group: null, equipment: [], discipline: e.load === 'springs' ? 'pilates' : 'strength', load: e.load ?? 'none', defaultSprings: null,
   }));
   const workouts = draft.workouts.map((w, wi) => ({
     id: wi + 1,
@@ -173,7 +200,11 @@ export function draftProgram(draft: ProgrammeDraft, described: DraftExercise[]):
     warmup: w.warmup,
     items: w.items.flatMap((it, position) => {
       const known = bySlug.get(it.slug);
-      return known ? [{ id: wi * 100 + position + 1, exerciseId: known.id, position, sets: it.sets, targetMin: it.min, targetMax: it.max, weight: null }] : [];
+      if (!known) return [];
+      const item: WorkoutItem = { id: wi * 100 + position + 1, exerciseId: known.id, position, sets: it.sets, targetMin: it.min, targetMax: it.max, weight: null };
+      if (it.springs !== undefined) item.springs = it.springs;
+      if (it.rest !== undefined) item.restSeconds = it.rest;
+      return [item];
     }),
   }));
   return { workouts, exercises, schedule: draft.schedule.map((d) => (d === null ? null : d + 1)) };
