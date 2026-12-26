@@ -57,18 +57,27 @@ interface PendingRow {
 /** One sync per member, created on first use and kept. */
 export type GarminFor = (userId: number) => GarminSync;
 
+/**
+ * Garmin only gets strength: a set whose exercise is strength, or was deleted since (`ss`, `e` = its exercise, LEFT JOINed).
+ * A session of Pilates or the bike alone is neither sent nor counted, and says nothing; a session with no set at all
+ * (stored before sets were required) is sent as it always was.
+ */
+const STRENGTH_SET = "COALESCE(e.discipline, 'strength') = 'strength'";
+const setOf = (where: string) => `EXISTS (SELECT 1 FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id WHERE ss.session_id = s.id AND ${where})`;
+const HAS_STRENGTH = `(${setOf(STRENGTH_SET)} OR NOT ${setOf('1')})`;
+
 export function createGarminSync({ db, bridge, userId, timeZone = process.env.TRAINERR_TZ ?? 'Europe/Paris', now = () => Date.now() }: { db: DatabaseSync; bridge: GarminBridge; userId: number; timeZone?: string; now?: () => number }) {
   const q = {
-    counts: db.prepare('SELECT COUNT(*) AS total, COALESCE(SUM(garmin_activity_id IS NOT NULL AND garmin_sets_ok = 1), 0) AS sent FROM sessions WHERE user_id = ?'),
+    counts: db.prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(s.garmin_activity_id IS NOT NULL AND s.garmin_sets_ok = 1), 0) AS sent FROM sessions s WHERE s.user_id = ? AND ${HAS_STRENGTH}`),
     pending: db.prepare(`
       SELECT s.id, s.workout_name, COALESCE(w.subtitle, '') AS subtitle, s.local_date, s.started_at, s.finished_at, s.garmin_activity_id
       FROM sessions s LEFT JOIN workouts w ON w.id = s.workout_id
-      WHERE s.user_id = ? AND (s.garmin_activity_id IS NULL OR s.garmin_sets_ok = 0)
+      WHERE s.user_id = ? AND (s.garmin_activity_id IS NULL OR s.garmin_sets_ok = 0) AND ${HAS_STRENGTH}
       ORDER BY s.started_at, s.id`),
     sets: db.prepare(`
       SELECT ss.exercise_name, e.anim, e.garmin_category, e.garmin_name, e.slug, ss.reps, ss.seconds, ss.weight, ss.done_at
       FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id
-      WHERE ss.session_id = ? ORDER BY ss.id`),
+      WHERE ss.session_id = ? AND ${STRENGTH_SET} ORDER BY ss.id`),
     link: db.prepare('UPDATE sessions SET garmin_activity_id = ?, garmin_error = NULL WHERE id = ? AND user_id = ?'),
     confirm: db.prepare('UPDATE sessions SET garmin_sets_ok = 1, garmin_error = NULL WHERE id = ? AND user_id = ?'),
     fail: db.prepare('UPDATE sessions SET garmin_error = ? WHERE id = ? AND user_id = ?'),
@@ -176,6 +185,7 @@ export function createGarminSync({ db, bridge, userId, timeZone = process.env.TR
         const sets = (q.sets.all(row.id) as unknown as { exercise_name: string; anim: string | null; garmin_category: string | null; garmin_name: string | null; slug: string | null; reps: number | null; seconds: number | null; weight: number | null; done_at: number | null }[]).map(
           (r): SyncSet => ({ exerciseName: r.exercise_name, anim: r.anim, garminCategory: r.garmin_category, garminName: r.garmin_name, catalogue: r.slug !== null, reps: r.reps, seconds: r.seconds, weight: r.weight, doneAt: r.done_at }),
         );
+        // the strength sets only; the activity above is still the whole session, and Garmin's count is checked against these
         const payload = buildExerciseSets(s, sets);
         const sent = await session.send({ cmd: 'sets', activityId, payload });
         if (!sent.ok) return refuse(sent);

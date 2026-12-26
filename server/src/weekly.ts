@@ -34,7 +34,7 @@ export interface WeekSession {
 export interface WeekTotals {
   sets: number;
   reps: number;
-  /** seconds held on timed exercises */
+  /** seconds held on timed exercises (never the bike's) */
   seconds: number;
   /** sum of weight × reps; sets without a weight do not count */
   volumeKg: number;
@@ -228,6 +228,8 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
       setsDone: st.filter((x) => x.session_id === s.id).length,
     }));
     const t = exerciseWeek(st);
+    // « Temps tenu »: holds only, a ride on the bike is not one
+    const held = st.reduce((n, s) => n + (s.discipline === 'cardio' ? 0 : s.seconds ?? 0), 0);
     return {
       start: b.start,
       end: b.end,
@@ -235,7 +237,7 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
       sessionsPlanned: planned,
       xp: list.reduce((n, s) => n + s.xp, 0),
       sessions: list,
-      totals: { sets: t.sets, reps: t.reps, seconds: t.seconds, volumeKg: t.volumeKg, durationSeconds: list.reduce((n, s) => n + s.durationSeconds, 0) },
+      totals: { sets: t.sets, reps: t.reps, seconds: held, volumeKg: t.volumeKg, durationSeconds: list.reduce((n, s) => n + s.durationSeconds, 0) },
     };
   };
   const week = block(cur);
@@ -297,6 +299,8 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
     else history.set(k, [s]);
   }
   for (const [k, g] of groups) {
+    // more repetitions or a longer ride off strength is not a record
+    if (g.discipline !== 'strength') continue;
     const previousBest = bestOf(history.get(k) ?? []);
     if (!previousBest) continue;
     let top: SetRow | null = null;

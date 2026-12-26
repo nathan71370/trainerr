@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { allowsMax, newItem, noFailure, restChoices } from './editor';
+import { allowsMax, FLOW_RANGE, newItem, noFailure, restChoices } from './editor';
+import { FLOW_RANGE as SERVER_FLOW_RANGE } from '../../server/src/programme.ts';
 import type { Exercise } from './types';
 
 const ex = (patch: Partial<Exercise>): Exercise => ({
@@ -62,4 +63,8 @@ describe('"Au max" (to failure) is for strength only', () => {
     expect(noFailure(item, ex({}))).toBe(item);
     expect(noFailure(item, hundred)).toBe(item);
   });
+});
+
+test('the flowing range is the same on the client and on the server', () => {
+  expect([FLOW_RANGE.targetMin, FLOW_RANGE.targetMax]).toEqual([SERVER_FLOW_RANGE.min, SERVER_FLOW_RANGE.max]);
 });

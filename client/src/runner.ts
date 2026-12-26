@@ -265,8 +265,11 @@ export function startSprings(step: Pick<Step, 'springs'>, exercise: Pick<Exercis
   return Math.min(MAX_SPRINGS, Math.max(0, Math.round(n)));
 }
 
-/** Value shown at the start of a set (reps or seconds), before any manual adjustment. */
-export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMax'> & { setCount?: number }, mode: Mode, last: LastSets): number {
+/**
+ * Value shown at the start of a set (reps or seconds), before any manual adjustment.
+ * `progress` false (Pilates, the bike): a timed set aims at the target of the item, never at a longer hold of last time.
+ */
+export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMax'> & { setCount?: number }, mode: Mode, last: LastSets, progress = true): number {
   const target = step.targetMax ?? step.targetMin ?? null;
   // same set as last time; a set added since starts from the last one done
   const previous = last?.sets[step.setIndex] ?? last?.sets.at(-1);
@@ -274,6 +277,7 @@ export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMa
     // the timer counts down to a target: it is not lowered to a shorter hold
     const held = previous?.seconds ?? null;
     if (target === null) return held ?? 30;
+    if (!progress) return target;
     // the top of the range held on every set last time: the timer asks for a little more (see adviceFor)
     if (step.setCount !== undefined && toppedOut(last?.sets ?? [], mode, step.setCount, step.targetMax)) return nextHold(last?.sets ?? []);
     return Math.max(target, held ?? 0);
@@ -281,6 +285,9 @@ export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMa
   // reps start from what was done, not from the top of the range
   return previous?.reps ?? target ?? 8;
 }
+
+/** The bike counts whole minutes (at least one): the duration shown by its stepper is the one saved. */
+export const rideSeconds = (seconds: number) => Math.max(1, Math.round(seconds / 60)) * 60;
 
 /**
  * Bodyweight exercises that take an added load well (belt, vest, backpack, a dumbbell held or between the feet).
@@ -333,11 +340,13 @@ export type Advice =
   /** timed, top of the range held on every set: hold `seconds` */
   | { kind: 'longer'; seconds: number };
 
+/** The next step earned last time; never off strength (no progression of any kind on Pilates or the bike). */
 export function adviceFor(
-  exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug'>,
+  exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug' | 'discipline'>,
   target: Pick<Step, 'setCount' | 'targetMin' | 'targetMax'>,
   last: LastSets,
 ): Advice | null {
+  if (exercise.discipline !== 'strength') return null;
   const sets = last?.sets ?? [];
   if (sets.length === 0 || sets.length < target.setCount) return null;
   const topped = toppedOut(sets, exercise.mode, target.setCount, target.targetMax);

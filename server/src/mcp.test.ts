@@ -120,7 +120,7 @@ test('the tools read the real data: review, sessions, program, history of an exe
   const recent = (await call('get_recent_sessions', { limit: 1 })).data;
   assert.equal(recent.length, 1);
   assert.deepEqual([recent[0].workoutName, recent[0].date, recent[0].durationSeconds, recent[0].sets.length], ['Séance A', '2026-12-08', 2400, 3]);
-  assert.deepEqual(recent[0].sets[2], { exerciseId: curl, exerciseName: 'Curl haltères debout', setIndex: 0, reps: 10, seconds: null, weightKg: 9 });
+  assert.deepEqual(recent[0].sets[2], { exerciseId: curl, exerciseName: 'Curl haltères debout', setIndex: 0, reps: 10, seconds: null, weightKg: 9, springs: null, discipline: 'strength' });
   assert.equal((await call('get_recent_sessions')).data.length, 2);
 
   const prog = (await call('get_program')).data;
@@ -129,7 +129,7 @@ test('the tools read the real data: review, sessions, program, history of an exe
   ]);
   assert.equal(prog.workouts.length, 3);
   assert.deepEqual(prog.workouts[0].items[0], {
-    exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null,
+    exerciseId: pull, exerciseName: 'Tractions', mode: 'reps', sets: 3, targetMin: 3, targetMax: 5, weightKg: null, springs: null,
     restSeconds: 90, restIsGeneral: true, note: '', implement: 'none', supersetWithNext: false,
   });
   // the curl is a dumbbell exercise of the catalogue: a pair, unless the workout says otherwise
@@ -144,8 +144,8 @@ test('the tools read the real data: review, sessions, program, history of an exe
   const byName = (await call('get_exercise_history', { exerciseName: 'curl haltères' })).data;
   assert.equal(byName.exercise.id, curl);
   assert.deepEqual(byName.sessions.map((s: { date: string; sets: unknown[] }) => [s.date, s.sets]), [
-    ['2026-12-08', [{ setIndex: 0, reps: 10, seconds: null, weightKg: 9 }]],
-    ['2026-12-03', [{ setIndex: 0, reps: 10, seconds: null, weightKg: 8 }]],
+    ['2026-12-08', [{ setIndex: 0, reps: 10, seconds: null, weightKg: 9, springs: null }]],
+    ['2026-12-03', [{ setIndex: 0, reps: 10, seconds: null, weightKg: 8, springs: null }]],
   ]);
   const byId = (await call('get_exercise_history', { exerciseId: pull, limit: 1 })).data;
   assert.deepEqual([byId.exercise.name, byId.sessions.length, byId.sessions[0].sets.length], ['Tractions', 1, 2]);
@@ -334,5 +334,52 @@ test('get_body_composition: days out of range is refused', async () => {
     const { result, error } = await rpc('tools/call', { name: 'get_body_composition', arguments: { days } });
     assert.ok(error !== undefined || result?.isError === true, String(days));
   }
+  cleanup();
+});
+
+test('sets and programme items show springs', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, call, json, cleanup } = setup();
+  await json('/api/bootstrap?date=2026-12-08');
+  const footwork = (db.prepare("SELECT id, name FROM exercises WHERE slug = 'reformer-footwork-heels'").get() as { id: number; name: string });
+  const bike = (db.prepare("SELECT id, name FROM exercises WHERE slug = 'exercise-bike'").get() as { id: number; name: string });
+  const w = (await json('/api/workouts', { method: 'POST', body: JSON.stringify({ name: 'Reformer', items: [
+    { exerciseId: footwork.id, sets: 1, targetMin: 6, targetMax: 10, weight: null, springs: 3, restSeconds: 0 },
+    { exerciseId: bike.id, sets: 1, targetMin: 1200, targetMax: 1200, weight: null },
+  ] }) })).body;
+  const startedAt = Date.parse('2026-12-07T18:00:00Z');
+  await json('/api/sessions', { method: 'POST', body: JSON.stringify({ workoutId: w.id, date: '2026-12-07', startedAt, finishedAt: startedAt + 1_800_000, sets: [
+    { exerciseId: footwork.id, setIndex: 0, reps: 8, springs: 2 },
+    { exerciseId: bike.id, setIndex: 0, seconds: 1200 },
+  ] }) });
+
+  const recent = (await call('get_recent_sessions', { limit: 1 })).data;
+  assert.deepEqual(recent[0].sets, [
+    { exerciseId: footwork.id, exerciseName: footwork.name, setIndex: 0, reps: 8, seconds: null, weightKg: null, springs: 2, discipline: 'pilates' },
+    { exerciseId: bike.id, exerciseName: bike.name, setIndex: 0, reps: null, seconds: 1200, weightKg: null, springs: null, discipline: 'cardio' },
+  ]);
+
+  const prog = (await call('get_program')).data;
+  const items = prog.workouts.find((x: { name: string }) => x.name === 'Reformer').items;
+  assert.deepEqual(items.map((i: { springs: number | null; weightKg: number | null }) => [i.springs, i.weightKg]), [[3, null], [null, null]]);
+  const ex = (id: number) => prog.exercises.find((e: { id: number }) => e.id === id);
+  assert.deepEqual([ex(footwork.id).discipline, ex(footwork.id).load], ['pilates', 'springs']);
+  assert.deepEqual([ex(bike.id).discipline, ex(bike.id).load], ['cardio', 'none']);
+  const pull = prog.exercises.find((e: { name: string }) => e.name === 'Tractions');
+  assert.deepEqual([pull.discipline, pull.load], ['strength', 'none']);
+
+  const hist = (await call('get_exercise_history', { exerciseId: footwork.id })).data;
+  assert.deepEqual([hist.exercise.discipline, hist.exercise.load], ['pilates', 'springs']);
+  assert.deepEqual(hist.sessions[0].sets, [{ setIndex: 0, reps: 8, seconds: null, weightKg: null, springs: 2 }]);
+
+  cleanup();
+});
+
+test('the descriptions say a load is kilograms or a number of springs', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { rpc, cleanup } = setup();
+  const { result } = await rpc('tools/list');
+  const of = (name: string) => result.tools.find((t: { name: string }) => t.name === name).description as string;
+  for (const name of ['get_recent_sessions', 'get_program', 'get_exercise_history']) assert.match(of(name), /charge en kg ou nombre de ressorts/);
   cleanup();
 });

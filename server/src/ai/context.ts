@@ -51,8 +51,13 @@ export function historySummary(db: DatabaseSync, userId: number, today: string):
   return weeks.some((w) => w.sessions > 0) ? weeks : null;
 }
 
-export type HistorySet = { reps: number | null; seconds: number | null; weight: number | null };
-export type HistoryDetail = { ref: string; name: string; sessions: { date: string; sets: HistorySet[] }[] };
+/** A strength set; a Pilates one reads its springs, never a weight; a ride on the bike its minutes. */
+export type HistorySet =
+  | { reps: number | null; seconds: number | null; weight: number | null }
+  | { reps: number | null; seconds: number | null; springs: number | null }
+  | { minutes: number };
+/** `discipline` only off strength: a strength exercise keeps exactly the keys it always had. */
+export type HistoryDetail = { ref: string; name: string; discipline?: 'pilates' | 'cardio'; sessions: { date: string; sets: HistorySet[] }[] };
 
 /**
  * Per exercise, every session of the same 8 weeks with its sets (reps or seconds, weight), oldest first.
@@ -62,20 +67,28 @@ export function exerciseDetail(db: DatabaseSync, userId: number, today: string):
   if (!isValidDate(today)) throw new RangeError('date invalide (YYYY-MM-DD attendu)');
   const firstStart = addDays(weekBounds(today).start, -7 * (HISTORY_WEEKS - 1));
   const rows = db.prepare(
-    `SELECT s.id AS session_id, s.local_date, ss.exercise_id, e.slug, ss.exercise_name, ss.reps, ss.seconds, ss.weight
+    `SELECT s.id AS session_id, s.local_date, ss.exercise_id, e.slug, e.discipline, ss.exercise_name, ss.reps, ss.seconds, ss.weight, ss.springs
      FROM session_sets ss JOIN sessions s ON s.id = ss.session_id JOIN exercises e ON e.id = ss.exercise_id
      WHERE s.user_id = ? AND s.local_date BETWEEN ? AND ? AND (ss.reps IS NOT NULL OR ss.seconds IS NOT NULL)
      ORDER BY s.local_date, s.id, ss.set_index`,
-  ).all(userId, firstStart, weekBounds(today).end) as { session_id: number; local_date: string; exercise_id: number; slug: string | null; exercise_name: string; reps: number | null; seconds: number | null; weight: number | null }[];
+  ).all(userId, firstStart, weekBounds(today).end) as {
+    session_id: number; local_date: string; exercise_id: number; slug: string | null; discipline: string; exercise_name: string;
+    reps: number | null; seconds: number | null; weight: number | null; springs: number | null;
+  }[];
   const out = new Map<number, HistoryDetail & { last: number }>();
   for (const r of rows) {
+    const off = r.discipline === 'pilates' || r.discipline === 'cardio' ? r.discipline : null;
     let d = out.get(r.exercise_id);
-    if (!d) out.set(r.exercise_id, (d = { ref: exerciseRef({ id: r.exercise_id, slug: r.slug }), name: r.exercise_name, sessions: [], last: -1 }));
+    if (!d) out.set(r.exercise_id, (d = { ref: exerciseRef({ id: r.exercise_id, slug: r.slug }), name: r.exercise_name, ...(off ? { discipline: off } : {}), sessions: [], last: -1 }));
     if (d.last !== r.session_id) {
       d.sessions.push({ date: r.local_date, sets: [] });
       d.last = r.session_id;
     }
-    d.sessions[d.sessions.length - 1].sets.push({ reps: r.reps, seconds: r.seconds, weight: r.weight });
+    d.sessions[d.sessions.length - 1].sets.push(
+      off === 'cardio' ? { minutes: Math.round((r.seconds ?? 0) / 60) }
+      : off === 'pilates' ? { reps: r.reps, seconds: r.seconds, springs: r.springs }
+      : { reps: r.reps, seconds: r.seconds, weight: r.weight },
+    );
   }
   return [...out.values()].map(({ last: _last, ...d }) => d);
 }

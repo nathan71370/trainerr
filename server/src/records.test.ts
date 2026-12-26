@@ -127,3 +127,30 @@ test('a fresh database has the column and the migration marked as done', () => {
   assert.ok((db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]).some((c) => c.name === 'records'));
   assert.ok(db.prepare("SELECT 1 FROM settings WHERE key = 'migrated:session-records'").get());
 });
+
+const bySlug = (db: DatabaseSync, slug: string) => (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(slug) as { id: number }).id;
+
+test('more reps on a Pilates exercise is not a record', () => {
+  const { db } = fixture();
+  const footwork = bySlug(db, 'reformer-footwork-heels');
+  const bike = bySlug(db, 'exercise-bike');
+  addSession(db, 1, 1_000_000, [{ ex: footwork, reps: 8 }, { ex: bike, seconds: 1200 }]);
+  const id = addSession(db, 1, 2_000_000, [{ ex: footwork, reps: 10 }, { ex: bike, seconds: 1800 }]);
+  assert.equal(sessionRecords(db, id), 0);
+});
+
+test('a mixed session counts its strength record only', () => {
+  const { db, a } = fixture();
+  const footwork = bySlug(db, 'reformer-footwork-heels');
+  addSession(db, 1, 1_000_000, [{ ex: a, reps: 8, weight: 20 }, { ex: footwork, reps: 8 }]);
+  const id = addSession(db, 1, 2_000_000, [{ ex: a, reps: 9, weight: 20 }, { ex: footwork, reps: 10 }]);
+  assert.equal(sessionRecords(db, id), 1);
+});
+
+test('a set whose exercise was deleted since still counts as strength', () => {
+  const { db, a } = fixture();
+  addSession(db, 1, 1_000_000, [{ ex: a, reps: 8, weight: 20 }]);
+  const id = addSession(db, 1, 2_000_000, [{ ex: a, reps: 9, weight: 20 }]);
+  db.prepare("UPDATE session_sets SET exercise_id = NULL, exercise_name = 'Ancien exo'").run();
+  assert.equal(sessionRecords(db, id), 1);
+});

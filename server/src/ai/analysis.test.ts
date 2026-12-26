@@ -26,10 +26,10 @@ const view = (): ProgrammeView => [
   {
     id: 7, name: 'Push',
     items: [
-      { ref: W1.slug, name: W1.name, mode: 'reps', weighted: true, sets: 3, min: 8, max: 12, weight: 60, restSeconds: null, note: '', implement: 'none' },
-      { ref: B1.slug, name: B1.name, mode: 'reps', weighted: false, sets: 3, min: 10, max: 15, weight: null, restSeconds: null, note: '', implement: 'none' },
-      { ref: TIMED.slug, name: TIMED.name, mode: 'time', weighted: false, sets: 3, min: 30, max: 60, weight: null, restSeconds: null, note: '', implement: 'none' },
-      { ref: 'own-99', name: 'Mon tirage', mode: 'reps', weighted: false, sets: 3, min: 8, max: 10, weight: null, restSeconds: null, note: '', implement: 'none' },
+      { ref: W1.slug, name: W1.name, mode: 'reps', weighted: true, sets: 3, min: 8, max: 12, weight: 60, restSeconds: null, note: '', implement: 'none', discipline: 'strength', springs: null },
+      { ref: B1.slug, name: B1.name, mode: 'reps', weighted: false, sets: 3, min: 10, max: 15, weight: null, restSeconds: null, note: '', implement: 'none', discipline: 'strength', springs: null },
+      { ref: TIMED.slug, name: TIMED.name, mode: 'time', weighted: false, sets: 3, min: 30, max: 60, weight: null, restSeconds: null, note: '', implement: 'none', discipline: 'strength', springs: null },
+      { ref: 'own-99', name: 'Mon tirage', mode: 'reps', weighted: false, sets: 3, min: 8, max: 10, weight: null, restSeconds: null, note: '', implement: 'none', discipline: 'strength', springs: null },
     ],
   },
 ];
@@ -934,8 +934,8 @@ const FIXED = {
     {
       id: 3, name: 'Haut du corps',
       items: [
-        { ref: 'pullup', name: 'Tractions', mode: 'reps', weighted: false, sets: 4, min: 5, max: 8, weight: null, restSeconds: 150, note: '', implement: 'none' },
-        { ref: 'barbell-bench-press', name: 'Développé couché', mode: 'reps', weighted: true, sets: 3, min: 6, max: 10, weight: 50, restSeconds: null, note: 'Omoplates serrées.', implement: 'barbell' },
+        { ref: 'pullup', name: 'Tractions', mode: 'reps', weighted: false, sets: 4, min: 5, max: 8, weight: null, restSeconds: 150, note: '', implement: 'none', discipline: 'strength', springs: null },
+        { ref: 'barbell-bench-press', name: 'Développé couché', mode: 'reps', weighted: true, sets: 3, min: 6, max: 10, weight: 50, restSeconds: null, note: 'Omoplates serrées.', implement: 'barbell', discipline: 'strength', springs: null },
       ],
     },
   ] as ProgrammeView,
@@ -966,4 +966,90 @@ const FIXED = {
 test('the strength request is byte-identical to the one before Pilates', () => {
   const frozen = JSON.parse(readFileSync(new URL('./testdata/analysis-strength-gym.json', import.meta.url), 'utf8'));
   assert.deepEqual(analysisTask(FIXED), frozen);
+});
+
+// ---- Pilates and cardio: never a load, never across disciplines ----
+const PILATES_RULE = 'Exercises marked "pilates" or "cardio" are not strength work: their resistance is a number of reformer springs (0 to 5, fewer is often harder) or a duration in minutes. Never suggest a "weight" change or any progression by load on them, and never present more springs or a longer ride as better.';
+const REFORMER: EquipmentProfile = { mode: 'home', items: ['reformer', 'exercise-bike'] };
+const FOOTWORK = CATALOG.find((e) => e.slug === 'reformer-footwork-heels')!;
+const TOES = CATALOG.find((e) => e.slug === 'reformer-footwork-toes')!;
+const BIKE = CATALOG.find((e) => e.slug === 'exercise-bike')!;
+/** A strength workout (7, from view()) and a Pilates one (8) with the footwork on 3 springs and the bike. */
+const mixedView = (): ProgrammeView => [
+  ...view(),
+  {
+    id: 8, name: 'Reformer',
+    items: [
+      { ref: FOOTWORK.slug, name: FOOTWORK.name, mode: 'reps', weighted: false, sets: 1, min: 6, max: 10, weight: null, restSeconds: 0, note: '', implement: 'none', discipline: 'pilates', springs: 3 },
+      { ref: BIKE.slug, name: BIKE.name, mode: 'time', weighted: false, sets: 1, min: 1200, max: 1200, weight: null, restSeconds: null, note: '', implement: 'none', discipline: 'cardio', springs: null },
+    ],
+  },
+];
+
+test('the request of a strength-only member is unchanged', () => {
+  const frozen = JSON.parse(readFileSync(new URL('./testdata/analysis-strength-gym.json', import.meta.url), 'utf8'));
+  assert.deepEqual(analysisTask(FIXED), frozen);
+  assert.equal(analysisTask(FIXED).user.includes(PILATES_RULE), false);
+});
+
+test('Pilates and cardio are listed with springs and minutes and the rule line', () => {
+  const detail = [
+    { ref: 'push-up', name: 'Pompes', sessions: [{ date: '2026-11-05', sets: [{ reps: 12, seconds: null, weight: null }] }] },
+    { ref: FOOTWORK.slug, name: FOOTWORK.name, discipline: 'pilates', sessions: [{ date: '2026-11-05', sets: [{ reps: 10, seconds: null, springs: 3 }] }] },
+    { ref: BIKE.slug, name: BIKE.name, discipline: 'cardio', sessions: [{ date: '2026-11-05', sets: [{ minutes: 20 }] }] },
+  ] as HistoryDetail[];
+  const t = analysisTask({ programme: mixedView(), history: null, detail, profile: REFORMER, today: '2026-11-06' });
+  const lines = t.user.split('\n');
+  const programme = JSON.parse(lines[lines.indexOf(lines.find((l) => l.startsWith('Current programme'))!) + 1]);
+  // strength items keep exactly today's keys
+  assert.deepEqual(Object.keys(programme[0].exercises[0]), ['ref', 'name', 'mode', 'weighted', 'sets', 'min', 'max', 'weight', 'implement', 'restSeconds', 'note']);
+  assert.deepEqual([programme[1].exercises[0].discipline, programme[1].exercises[0].springs], ['pilates', 3]);
+  assert.equal(programme[1].exercises[1].discipline, 'cardio');
+  assert.equal('springs' in programme[1].exercises[1], false);
+  // the history as given, then the rule right after it
+  const at = lines.indexOf(JSON.stringify(detail));
+  assert.ok(at > 0);
+  assert.equal(lines[at + 1], PILATES_RULE);
+  assert.equal(t.user.split(PILATES_RULE).length, 2, 'the rule once');
+  // the available list says the discipline of non-strength lines only
+  assert.ok(lines.some((l) => l.startsWith(`${FOOTWORK.slug} | `) && l.endsWith(' | reps | pilates')));
+  assert.ok(lines.some((l) => l.startsWith(`${BIKE.slug} | `) && l.endsWith(' | time | cardio')));
+  assert.ok(lines.some((l) => l.startsWith(`${B1.slug} | `) && l.endsWith(' | reps')));
+  // a Pilates exercise in the history alone is enough for the rule
+  const onlyHistory = analysisTask({ programme: view(), history: null, detail, profile: REFORMER, today: '2026-11-06' });
+  assert.equal(onlyHistory.user.split(PILATES_RULE).length, 2);
+});
+
+test('a weight suggestion on a Pilates item is dropped', () => {
+  const v = mixedView();
+  // even an item that would read as weighted
+  v[1].items[0].weighted = true;
+  const weight = S({ workoutId: 8, ref: FOOTWORK.slug, weight: 5 });
+  assert.equal(cleanAnalysis(answer([weight]), v, REFORMER).suggestions.length, 0);
+  assert.equal(cleanAnalysis(answer([S({})]), v, REFORMER).suggestions.length, 1, 'strength still gets it');
+});
+
+test('a swap across disciplines is dropped, inside the discipline kept', () => {
+  const swap = (workoutId: number, ref: string, to: string) => S({ kind: 'swap', workoutId, ref, weight: null, to });
+  const add = (workoutId: number, to: string) => S({ kind: 'add', workoutId, ref: null, weight: null, to, sets: 1, min: 6, max: 10 });
+  const n = (s: unknown) => cleanAnalysis(answer([s]), mixedView(), REFORMER).suggestions.length;
+  assert.equal(n(swap(8, FOOTWORK.slug, TOES.slug)), 1);
+  assert.equal(n(swap(8, FOOTWORK.slug, B2.slug)), 0, 'Pilates for strength');
+  assert.equal(n(swap(7, B1.slug, TOES.slug)), 0, 'strength for Pilates');
+  assert.equal(n(swap(7, B1.slug, B2.slug)), 1);
+  assert.equal(n(add(8, TOES.slug)), 1);
+  assert.equal(n(add(8, B2.slug)), 0, 'a strength exercise into the Pilates workout');
+  assert.equal(n(add(7, TOES.slug)), 0, 'a Pilates exercise into the strength workout');
+  assert.equal(n(add(7, B2.slug)), 1);
+});
+
+test('applying a swap whose exercise changed discipline since is outdated', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w, kind: 'swap', ref: B1.slug, weight: null, to: B2.slug })]);
+  db.prepare("UPDATE exercises SET discipline = 'pilates' WHERE slug = ?").run(B1.slug);
+  const snapshot = JSON.stringify(items(db, wid));
+  const r = await suggestion(ada, 1, 'apply');
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error, 'outdated');
+  assert.equal(JSON.stringify(items(db, wid)), snapshot);
+  cleanup();
 });

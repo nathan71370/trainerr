@@ -5,7 +5,7 @@ import { disciplineSetsLine, fmtClock, fmtDuration, fmtSprings, fmtTarget, fmtWe
 import { finalBeep, primeAudio, tick } from '../sound';
 import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
 import { SwapSheet } from '../components/SwapSheet';
-import { adviceFor, canLoad, earnedXp, prepFor, setMarks, setResult, startSprings, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
+import { adviceFor, canLoad, earnedXp, prepFor, rideSeconds, setMarks, setResult, startSprings, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
 import { platesFor, platesLine } from '../plates';
 import { MAX_SPRINGS, type Exercise, type Gear, type Implement, type PerformedSet } from '../types';
 
@@ -418,7 +418,13 @@ interface WorkProps {
 
 function WorkView({ step, exercise, exerciseName, mode, unilateral, weighted, loadable, platesOf, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, superset, insteadOf, hasNext }: WorkProps) {
   const lastSame = lastSets?.sets[step.setIndex];
-  const [value, setValue] = useState(() => startValue(step, mode, lastSets));
+  // the bike: a duration in minutes, the clock still mm:ss
+  const cardio = exercise.discipline === 'cardio';
+  // off strength, no progression: the timer aims at the item's own target; the bike in whole minutes
+  const [value, setValue] = useState(() => {
+    const v = startValue(step, mode, lastSets, exercise.discipline === 'strength');
+    return cardio && mode === 'time' ? rideSeconds(v) : v;
+  });
   const [weight, setWeight] = useState<number>(
     // the weight follows what was really lifted: the previous set, otherwise the last session, otherwise the program
     previousInRun.at(-1)?.weight ?? lastSame?.weight ?? lastSets?.sets.at(-1)?.weight ?? step.weight ?? 0,
@@ -431,8 +437,6 @@ function WorkView({ step, exercise, exerciseName, mode, unilateral, weighted, lo
   // a reformer: springs in place of kilograms, from the last set done of that exercise
   const onSprings = exercise.load === 'springs';
   const [springs, setSprings] = useState(() => startSprings(step, exercise, previousInRun, lastSets));
-  // the bike: a duration in minutes, the clock still mm:ss
-  const cardio = exercise.discipline === 'cardio';
 
   // timer for timed exercises
   const [timerStart, setTimerStart] = useState<number | null>(null);
@@ -510,7 +514,7 @@ function WorkView({ step, exercise, exerciseName, mode, unilateral, weighted, lo
 
         <div className="steppers">
           {mode === 'time' && cardio ? (
-            <Stepper label="Durée" value={Math.max(1, Math.round(value / 60))} step={1} min={1} unit="min" onChange={(v) => { setValue(v * 60); setTimerStart(null); timerDone.current = false; }} />
+            <Stepper label="Durée" value={value / 60} step={1} min={1} unit="min" onChange={(v) => { setValue(v * 60); setTimerStart(null); timerDone.current = false; }} />
           ) : mode === 'time' ? (
             <Stepper label="Objectif" value={value} step={5} min={5} unit="s" onChange={(v) => { setValue(v); setTimerStart(null); timerDone.current = false; }} />
           ) : (
@@ -527,7 +531,7 @@ function WorkView({ step, exercise, exerciseName, mode, unilateral, weighted, lo
             className="big"
             onClick={() =>
               onDone(
-                setResult(exercise, mode === 'time' ? Math.round(timerStart === null ? value : elapsedT) : value, {
+                setResult(exercise, mode !== 'time' ? value : cardio ? rideSeconds(timerStart === null ? value : elapsedT) : Math.round(timerStart === null ? value : elapsedT), {
                   weight: weighted ? weight : loadable && lestOpen && lest > 0 ? lest : null,
                   springs,
                 }),

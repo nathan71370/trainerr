@@ -1476,3 +1476,14 @@ test('a copied programme keeps springs and a rest of 0', async () => {
   assert.deepEqual([copy.items[0].springs, copy.items[0].restSeconds], [2, 0]);
   cleanup();
 });
+
+test('a Pilates session of 8 sets earns 130 XP', async () => {
+  const { json, db, cleanup } = setup();
+  const footwork = (db.prepare("SELECT id FROM exercises WHERE slug = 'reformer-footwork-heels'").get() as { id: number }).id;
+  const w = (await json('/api/workouts', post({ name: 'Reformer', items: [{ exerciseId: footwork, sets: 8, targetMin: 6, targetMax: 10, weight: null, springs: 3, restSeconds: 0 }] }))).body;
+  const sets = Array.from({ length: 8 }, (_, i) => ({ exerciseId: footwork, setIndex: i, reps: 8, springs: 3 }));
+  const r = await json('/api/sessions', post({ workoutId: w.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets }));
+  assert.equal(r.status, 201);
+  assert.equal((db.prepare('SELECT xp FROM sessions WHERE id = ?').get(r.body.id) as { xp: number }).xp, 130);
+  cleanup();
+});

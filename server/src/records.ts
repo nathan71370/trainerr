@@ -5,21 +5,28 @@ import { bestOf, compareSets, keyOf, type BestSet } from './weekly.ts';
 interface SetRow extends BestSet {
   exercise_id: number | null;
   exercise_name: string;
+  discipline: string;
 }
 
 /**
  * Number of exercises of the session whose best performed set beats the member's best on that exercise
  * over all their sessions finished earlier (by finished_at, then id for sessions finished at the same time).
- * An exercise with no earlier history is not a record. Read only.
+ * An exercise with no earlier history is not a record, nor is one of Pilates or cardio (an exercise deleted since counts
+ * as strength). Read only.
  */
 export function sessionRecords(db: DatabaseSync, sessionId: number): number {
   const s = db.prepare('SELECT user_id, finished_at FROM sessions WHERE id = ?').get(sessionId) as { user_id: number; finished_at: number } | undefined;
   if (!s) return 0;
   const sets = db
-    .prepare('SELECT exercise_id, exercise_name, reps, seconds, weight FROM session_sets WHERE session_id = ?')
+    .prepare(
+      `SELECT ss.exercise_id, ss.exercise_name, ss.reps, ss.seconds, ss.weight, COALESCE(e.discipline, 'strength') AS discipline
+       FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id WHERE ss.session_id = ?`,
+    )
     .all(sessionId) as unknown as SetRow[];
   const groups = new Map<string, SetRow[]>();
   for (const r of sets) {
+    // more repetitions or a longer ride off strength is not a step forward
+    if (r.discipline !== 'strength') continue;
     const k = keyOf(r);
     const list = groups.get(k);
     if (list) list.push(r);

@@ -257,3 +257,24 @@ test('each exercise says its discipline', () => {
   const b = weeklySummary(db, 1, '2026-12-09');
   assert.deepEqual(Object.fromEntries(b.exercises.map((e) => [e.name, e.discipline])), { 'Ancien exo': 'strength', [footwork]: 'pilates', [bike]: 'cardio' });
 });
+
+test('the week\'s records count strength only: more reps on Pilates or a longer ride is never one', () => {
+  const db = openDb(':memory:');
+  const footwork = nameOf(db, 'reformer-footwork-heels');
+  const bike = nameOf(db, 'exercise-bike');
+  addSession(db, 'Séance A', '2026-11-30', [{ ex: 'Tractions', reps: 5 }, { ex: footwork, reps: 8, springs: 3 }, { ex: bike, seconds: 1200 }]);
+  addSession(db, 'Séance A', '2026-12-08', [{ ex: 'Tractions', reps: 6 }, { ex: footwork, reps: 10, springs: 2 }, { ex: bike, seconds: 1800 }]);
+  const b = weeklySummary(db, 1, '2026-12-09');
+  assert.deepEqual(b.records.map((r) => r.name), ['Tractions']);
+});
+
+test('« Temps tenu » counts holds only, never the bike\'s minutes', () => {
+  const db = openDb(':memory:');
+  const bike = nameOf(db, 'exercise-bike');
+  addSession(db, 'Séance A', '2026-12-08', [{ ex: 'Gainage', seconds: 45 }, { ex: bike, seconds: 1200 }]);
+  const b = weeklySummary(db, 1, '2026-12-09');
+  assert.equal(b.week.totals.seconds, 45);
+  assert.equal(b.week.totals.sets, 2);
+  // the bike keeps its own duration on its line
+  assert.equal(b.exercises.find((e) => e.name === bike)!.week!.seconds, 1200);
+});

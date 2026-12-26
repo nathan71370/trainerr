@@ -1,18 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from '../db.ts';
-import { exerciseRef, historySummary } from './context.ts';
+import { exerciseDetail, exerciseRef, historySummary } from './context.ts';
 
 type Db = ReturnType<typeof openDb>;
 
 const slugId = (db: Db, slug: string) => (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(slug) as { id: number }).id;
 
-function addSession(db: Db, userId: number, date: string, sets: { exerciseId: number; name: string; reps?: number; seconds?: number; weight?: number }[]) {
+function addSession(db: Db, userId: number, date: string, sets: { exerciseId: number; name: string; reps?: number; seconds?: number; weight?: number; springs?: number }[]) {
   const start = Date.parse(`${date}T18:00:00Z`);
   const id = Number(db.prepare('INSERT INTO sessions (workout_id, workout_name, local_date, started_at, finished_at, xp, user_id) VALUES (NULL, ?, ?, ?, ?, 50, ?)')
     .run('Séance', date, start, start + 1_800_000, userId).lastInsertRowid);
-  const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  sets.forEach((s, i) => ins.run(id, s.exerciseId, s.name, i, s.reps ?? null, s.seconds ?? null, s.weight ?? null));
+  const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight, springs) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+  sets.forEach((s, i) => ins.run(id, s.exerciseId, s.name, i, s.reps ?? null, s.seconds ?? null, s.weight ?? null, s.springs ?? null));
 }
 
 test('no session in the last 8 weeks: null', () => {
@@ -57,4 +57,21 @@ test("another member's sessions are not read", () => {
 test('exerciseRef: the slug, else own-<id>', () => {
   assert.equal(exerciseRef({ id: 5, slug: 'push-up' }), 'push-up');
   assert.equal(exerciseRef({ id: 5, slug: null }), 'own-5');
+});
+
+test('exerciseDetail: strength keeps its keys, Pilates reads springs, the bike minutes, each with its discipline', () => {
+  const db = openDb(':memory:');
+  addSession(db, 1, '2026-12-14', [
+    { exerciseId: slugId(db, 'push-up'), name: 'Pompes', reps: 12, weight: 10 },
+    { exerciseId: slugId(db, 'reformer-footwork-heels'), name: 'Footwork talons', reps: 10, springs: 3 },
+    { exerciseId: slugId(db, 'reformer-hundred'), name: 'Le hundred', seconds: 60, springs: 2 },
+    { exerciseId: slugId(db, 'exercise-bike'), name: 'Vélo', seconds: 1200 },
+  ]);
+  const d = exerciseDetail(db, 1, '2026-12-14');
+  assert.deepEqual(d, [
+    { ref: 'push-up', name: 'Pompes', sessions: [{ date: '2026-12-14', sets: [{ reps: 12, seconds: null, weight: 10 }] }] },
+    { ref: 'reformer-footwork-heels', name: 'Footwork talons', discipline: 'pilates', sessions: [{ date: '2026-12-14', sets: [{ reps: 10, seconds: null, springs: 3 }] }] },
+    { ref: 'reformer-hundred', name: 'Le hundred', discipline: 'pilates', sessions: [{ date: '2026-12-14', sets: [{ reps: null, seconds: 60, springs: 2 }] }] },
+    { ref: 'exercise-bike', name: 'Vélo', discipline: 'cardio', sessions: [{ date: '2026-12-14', sets: [{ minutes: 20 }] }] },
+  ]);
 });

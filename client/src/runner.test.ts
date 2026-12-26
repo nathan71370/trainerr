@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { buildSteps, canLoad, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, setResult, startRun, startSprings, startValue, swapExercise, warmupLines } from './runner';
+import { buildSteps, canLoad, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, rideSeconds, setResult, startRun, startSprings, startValue, swapExercise, warmupLines } from './runner';
 import { estimateMinutes } from './format';
+import { progressionHints } from './store';
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
@@ -280,7 +281,7 @@ describe('added load on a bodyweight exercise', () => {
 describe('adviceFor', () => {
   const set = (reps: number, weight: number | null = null) => ({ reps, seconds: null, weight });
   const held = (seconds: number) => ({ reps: null, seconds, weight: null });
-  const body = (slug: string | null) => ({ mode: 'reps' as const, weighted: false, slug });
+  const body = (slug: string | null) => ({ mode: 'reps' as const, weighted: false, slug, discipline: 'strength' as const });
   const free = { setCount: 4, targetMin: null, targetMax: null };
   const range = (setCount: number, targetMin: number, targetMax: number) => ({ setCount, targetMin, targetMax });
 
@@ -311,17 +312,52 @@ describe('adviceFor', () => {
   });
 
   test('with a load: heavier once every set is at the top of the range', () => {
-    const press = { mode: 'reps' as const, weighted: true, slug: 'incline-press' };
+    const press = { mode: 'reps' as const, weighted: true, slug: 'incline-press', discipline: 'strength' as const };
     expect(adviceFor(press, range(3, 8, 12), { sets: [set(12, 27), set(12, 27), set(12, 27)] })).toEqual({ kind: 'raise', restartAt: 8 });
     expect(adviceFor(press, range(3, 8, 12), { sets: [set(12, 27), set(12, 27), set(9, 27)] })).toBeNull();
     expect(adviceFor(press, free, { sets: [set(30, 5), set(30, 5), set(30, 5), set(30, 5)] })).toBeNull();
   });
 
   test('timed: one step over the shortest hold once the range is held everywhere', () => {
-    const plank = { mode: 'time' as const, weighted: false, slug: 'long-plank' };
+    const plank = { mode: 'time' as const, weighted: false, slug: 'long-plank', discipline: 'strength' as const };
     expect(adviceFor(plank, range(3, 30, 45), { sets: [held(45), held(45), held(45)] })).toEqual({ kind: 'longer', seconds: 50 });
     expect(adviceFor(plank, range(3, 30, 45), { sets: [held(50), held(50), held(47)] })).toEqual({ kind: 'longer', seconds: 50 });
     expect(adviceFor(plank, range(3, 30, 45), { sets: [held(45), held(45), held(40)] })).toBeNull();
+  });
+
+  test('no advice on a Pilates or a cardio exercise', () => {
+    const footwork = { mode: 'reps' as const, weighted: false, slug: 'reformer-footwork-heels', discipline: 'pilates' as const };
+    const hundred = { mode: 'time' as const, weighted: false, slug: 'reformer-hundred', discipline: 'pilates' as const };
+    const bike = { mode: 'time' as const, weighted: false, slug: 'exercise-bike', discipline: 'cardio' as const };
+    const reps = { sets: [set(10), set(10)] };
+    const holds = { sets: [held(60), held(60)] };
+    const ride = { sets: [held(1200)] };
+    expect(adviceFor(footwork, range(2, 6, 10), reps)).toBeNull();
+    expect(adviceFor(hundred, range(2, 60, 60), holds)).toBeNull();
+    expect(adviceFor(bike, range(1, 1200, 1200), ride)).toBeNull();
+    // the same sets on strength still earn their step
+    expect(adviceFor({ ...footwork, slug: 'pullup', discipline: 'strength' }, range(2, 6, 10), reps)).toEqual({ kind: 'beyond' });
+    expect(adviceFor({ ...hundred, slug: 'long-plank', discipline: 'strength' }, range(2, 60, 60), holds)).toEqual({ kind: 'longer', seconds: 65 });
+  });
+
+  test("the bike's timer is not raised after a full ride", () => {
+    const ride = { sets: [held(1200)] };
+    const step = { setIndex: 0, setCount: 1, targetMin: 1200, targetMax: 1200 };
+    expect(startValue(step, 'time', ride)).toBe(1205);
+    expect(startValue(step, 'time', ride, false)).toBe(1200);
+  });
+
+  test('off strength the timer is the target of the item, never last time\'s longer hold', () => {
+    const step = { setIndex: 0, setCount: 1, targetMin: 60, targetMax: 60 };
+    expect(startValue(step, 'time', { sets: [held(70)] }, false)).toBe(60);
+    expect(startValue({ ...step, targetMin: null, targetMax: null }, 'time', { sets: [held(70)] }, false)).toBe(70);
+    expect(startValue({ ...step, targetMin: null, targetMax: null }, 'time', undefined, false)).toBe(30);
+  });
+
+  test('the bike counts whole minutes: what the stepper shows is what is saved', () => {
+    expect(rideSeconds(1205)).toBe(1200);
+    expect(rideSeconds(1230)).toBe(1260);
+    expect(rideSeconds(20)).toBe(60);
   });
 
   test('the timer starts from that longer hold, on every set', () => {
@@ -683,5 +719,20 @@ describe('estimate of a Pilates or bike workout', () => {
   test('a strength item set to « Enchaîner » adds no rest either', () => {
     const items = [{ id: 1, exerciseId: 1, position: 0, sets: 4, targetMin: null, targetMax: null, weight: null, restSeconds: 0 }];
     expect(estimateMinutes(items, all, 90)).toBe(3);
+  });
+});
+
+describe('the summary off strength', () => {
+  const hundred: Exercise = { ...exercises[2], id: 20, name: 'Le hundred', slug: 'reformer-hundred', discipline: 'pilates', load: 'springs', defaultSprings: 2 };
+  const plank: Exercise = { ...exercises[2], id: 21, name: 'Gainage' };
+  const w: Workout = { ...workout, items: [
+    { id: 30, exerciseId: 20, position: 0, sets: 1, targetMin: 60, targetMax: 60, weight: null },
+    { id: 31, exerciseId: 21, position: 1, sets: 1, targetMin: 60, targetMax: 60, weight: null },
+  ] };
+  const held = (exerciseId: number) => ({ exerciseId, setIndex: 0, reps: null, seconds: 60, weight: null, springs: null, doneAt: T0 });
+
+  test('no « vise 65 s » on the hundred; the plank held the same way still gets it', () => {
+    const run = { ...startRun(w.id, T0), log: [held(20), held(21)] };
+    expect(progressionHints(w, [hundred, plank], run)).toEqual(['Gainage : objectif tenu sur toutes les séries, vise 65 s la prochaine fois.']);
   });
 });

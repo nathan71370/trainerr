@@ -42,7 +42,10 @@ export function parisDate(ms: number): string {
 
 type Row = Record<string, unknown>;
 
-const setJson = (r: Row) => ({ exerciseId: r.exercise_id, exerciseName: r.exercise_name, setIndex: r.set_index, reps: r.reps, seconds: r.seconds, weightKg: r.weight });
+// a set on a reformer reads its springs, never kilograms; discipline: of its exercise (one deleted since reads as strength)
+const setJson = (r: Row) => ({ exerciseId: r.exercise_id, exerciseName: r.exercise_name, setIndex: r.set_index, reps: r.reps, seconds: r.seconds, weightKg: r.weight, springs: r.springs, discipline: r.discipline });
+/** What an exercise is loaded with: kg, springs (a reformer) or none; a member's own exercise has no load_kind stored. */
+const loadOf = (r: Row) => (r.load_kind as string | null) ?? (r.weighted === 1 ? 'kg' : 'none');
 const sessionJson = (r: Row) => ({
   id: r.id,
   workoutName: r.workout_name,
@@ -52,7 +55,10 @@ const sessionJson = (r: Row) => ({
 });
 
 function recentSessions(db: DatabaseSync, userId: number, limit: number) {
-  const sets = db.prepare('SELECT exercise_id, exercise_name, set_index, reps, seconds, weight FROM session_sets WHERE session_id = ? ORDER BY id');
+  const sets = db.prepare(
+    `SELECT ss.exercise_id, ss.exercise_name, ss.set_index, ss.reps, ss.seconds, ss.weight, ss.springs, COALESCE(e.discipline, 'strength') AS discipline
+     FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id WHERE ss.session_id = ? ORDER BY ss.id`,
+  );
   return (db.prepare('SELECT id, workout_name, local_date, started_at, finished_at, xp FROM sessions WHERE user_id = ? ORDER BY finished_at DESC LIMIT ?').all(userId, limit) as Row[]).map((s) => ({
     ...sessionJson(s),
     sets: (sets.all(s.id as number) as Row[]).map(setJson),
@@ -64,7 +70,7 @@ function program(db: DatabaseSync, userId: number) {
   const exercises = (
     db
       .prepare(
-        `SELECT id, name, muscles, mode, weighted, unilateral FROM exercises
+        `SELECT id, name, muscles, mode, weighted, unilateral, discipline, load_kind FROM exercises
          WHERE user_id = ?1
             OR (user_id IS NULL AND (id IN (SELECT i.exercise_id FROM workout_items i JOIN workouts w ON w.id = i.workout_id WHERE w.user_id = ?1)
                                   OR id IN (SELECT ss.exercise_id FROM session_sets ss JOIN sessions s ON s.id = ss.session_id WHERE s.user_id = ?1)))
@@ -78,11 +84,14 @@ function program(db: DatabaseSync, userId: number) {
     mode: e.mode,
     weighted: e.weighted === 1,
     unilateral: e.unilateral === 1,
+    // strength, pilates (a reformer) or cardio; load: kg, springs or none
+    discipline: e.discipline,
+    load: loadOf(e),
   }));
   const rest = db.prepare("SELECT value FROM user_settings WHERE user_id = ? AND key = 'restSeconds'").get(userId) as { value: string } | undefined;
   const generalRest = Number(rest?.value ?? 90);
   const items = db.prepare(
-    `SELECT i.exercise_id, e.name, e.mode, e.equipment, i.sets, i.target_min, i.target_max, i.weight, i.rest_seconds, i.note, i.implement, i.superset
+    `SELECT i.exercise_id, e.name, e.mode, e.equipment, i.sets, i.target_min, i.target_max, i.weight, i.springs, i.rest_seconds, i.note, i.implement, i.superset
      FROM workout_items i JOIN exercises e ON e.id = i.exercise_id WHERE i.workout_id = ? ORDER BY i.position, i.id`,
   );
   const workouts = (db.prepare('SELECT id, name, subtitle, warmup FROM workouts WHERE user_id = ? ORDER BY position, id').all(userId) as Row[]).map((w) => ({
@@ -99,6 +108,8 @@ function program(db: DatabaseSync, userId: number) {
       targetMin: i.target_min,
       targetMax: i.target_max,
       weightKg: i.weight,
+      // on a reformer: the springs planned (0 to 5, fewer is often harder), never kilograms; null on any other exercise
+      springs: i.springs,
       // the rest after each set of this exercise; restIsGeneral: nothing set on the exercise, the general rest applies
       restSeconds: (i.rest_seconds as number | null) ?? generalRest,
       restIsGeneral: i.rest_seconds === null,
@@ -124,7 +135,7 @@ function listed(list: { id: number; name: string }[]): string {
 }
 
 function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?: number; exerciseName?: string; limit: number }) {
-  const all = db.prepare('SELECT id, name, mode, weighted FROM exercises WHERE user_id IS NULL OR user_id = ? ORDER BY id').all(userId) as { id: number; name: string; mode: string; weighted: number }[];
+  const all = db.prepare('SELECT id, name, mode, weighted, discipline, load_kind FROM exercises WHERE user_id IS NULL OR user_id = ? ORDER BY id').all(userId) as { id: number; name: string; mode: string; weighted: number; discipline: string; load_kind: string | null }[];
   let ex: (typeof all)[number] | undefined;
   if (input.exerciseId !== undefined) {
     ex = all.find((e) => e.id === input.exerciseId);
@@ -142,7 +153,7 @@ function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?:
     const close = want ? all.filter((e) => e.name.toLowerCase().includes(want)) : [];
     throw new ToolError(close.length ? `Exercice inconnu. Les plus proches : ${listed(close)}.` : 'Aucun exercice de ce nom ni approchant. Chercher avec un mot plus court, ou donner exerciseId (voir get_program).');
   }
-  const sets = db.prepare('SELECT set_index, reps, seconds, weight FROM session_sets WHERE session_id = ? AND exercise_id = ? ORDER BY id');
+  const sets = db.prepare('SELECT set_index, reps, seconds, weight, springs FROM session_sets WHERE session_id = ? AND exercise_id = ? ORDER BY id');
   const sessions = db
     .prepare(
       `SELECT s.id, s.workout_name, s.local_date FROM sessions s
@@ -151,12 +162,12 @@ function exerciseHistory(db: DatabaseSync, userId: number, input: { exerciseId?:
     )
     .all(userId, ex.id, input.limit) as Row[];
   return {
-    exercise: { id: ex.id, name: ex.name, mode: ex.mode, weighted: ex.weighted === 1 },
+    exercise: { id: ex.id, name: ex.name, mode: ex.mode, weighted: ex.weighted === 1, discipline: ex.discipline, load: loadOf(ex) },
     sessions: sessions.map((s) => ({
       sessionId: s.id,
       workoutName: s.workout_name,
       date: s.local_date,
-      sets: (sets.all(s.id as number, ex.id) as Row[]).map((r) => ({ setIndex: r.set_index, reps: r.reps, seconds: r.seconds, weightKg: r.weight })),
+      sets: (sets.all(s.id as number, ex.id) as Row[]).map((r) => ({ setIndex: r.set_index, reps: r.reps, seconds: r.seconds, weightKg: r.weight, springs: r.springs })),
     })),
   };
 }
@@ -178,20 +189,20 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
 
   server.registerTool('get_recent_sessions', {
     title: 'Dernières séances',
-    description: 'Les dernières séances faites, de la plus récente à la plus ancienne, avec chaque série (exercice, répétitions ou secondes, charge en kg).',
+    description: 'Les dernières séances faites, de la plus récente à la plus ancienne, avec chaque série (exercice, répétitions ou secondes, charge en kg ou nombre de ressorts — weightKg ou springs —, discipline : strength, pilates ou cardio). Des ressorts ne sont jamais des kilos : en Pilates, moins de ressorts est souvent plus dur.',
     inputSchema: { limit: z.number().int().min(1).max(50).optional().describe('Nombre de séances (défaut 5, max 50)') },
     annotations: readOnly,
   }, ({ limit }) => run(() => recentSessions(db, userId, limit ?? 5)));
 
   server.registerTool('get_program', {
     title: 'Programme d’entraînement',
-    description: 'Le programme : planning de la semaine (quelle séance quel jour, null = repos), séances avec leurs exercices (séries, fourchette visée, charge réglée, repos après chaque série — restIsGeneral quand c’est le repos général —, consigne libre, matériel chargé : barbell, ez-bar, dumbbells, dumbbell ou none), liste des exercices et temps de repos général.',
+    description: 'Le programme : planning de la semaine (quelle séance quel jour, null = repos), séances avec leurs exercices (séries, fourchette visée, charge en kg ou nombre de ressorts — weightKg ou springs —, repos après chaque série — restIsGeneral quand c’est le repos général —, consigne libre, matériel chargé : barbell, ez-bar, dumbbells, dumbbell ou none), liste des exercices (avec leur discipline : strength, pilates ou cardio, et leur load : kg, springs ou none) et temps de repos général.',
     annotations: readOnly,
   }, () => run(() => program(db, userId)));
 
   server.registerTool('get_exercise_history', {
     title: 'Historique d’un exercice',
-    description: 'Les séries d’un exercice, séance par séance, de la plus récente à la plus ancienne. Désigner l’exercice par son id ou par son nom (entier ou partiel, sans tenir compte de la casse).',
+    description: 'Les séries d’un exercice (répétitions ou secondes, charge en kg ou nombre de ressorts — weightKg ou springs), séance par séance, de la plus récente à la plus ancienne. Désigner l’exercice par son id ou par son nom (entier ou partiel, sans tenir compte de la casse).',
     inputSchema: {
       exerciseId: z.number().int().optional().describe('Id de l’exercice (voir get_program)'),
       exerciseName: z.string().optional().describe('Nom de l’exercice, entier ou partiel (ex. « tractions »)'),
