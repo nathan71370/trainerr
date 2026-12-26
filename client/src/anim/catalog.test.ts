@@ -469,6 +469,52 @@ describe('reformer and bike', () => {
     expect(b.neck[1] - b.hip[1]).toBeGreaterThan(30);
   });
 
+  test('seated and kneeling arm work: a strap in the hand, the trunk upright', () => {
+    for (const slug of ['reformer-rowing-front', 'reformer-rowing-back', 'reformer-chest-expansion', 'reformer-biceps-curl', 'reformer-triceps-press', 'reformer-hug-a-tree', 'reformer-side-arm-pull']) {
+      const a = figure(slug);
+      expect(strapsTo(a, 'haL').length, `${slug}: a strap to the hand`).toBeGreaterThan(0);
+      const p = a.poses[0];
+      expect(Math.abs(p.neck[0] - p.hip[0]), `${slug}: upright in pose A`).toBeLessThan(Math.abs(p.neck[1] - p.hip[1]));
+    }
+  });
+
+  test('kneeling ones kneel', () => {
+    for (const slug of ['reformer-chest-expansion', 'reformer-side-arm-pull']) {
+      for (const [i, pose] of figure(slug).poses.entries()) {
+        expect(Math.abs(pose.knL[1] - REFORMER_DECK_Y), `${slug} pose ${'AB'[i]}: the knee on the carriage`).toBeLessThanOrEqual(6);
+        expect(REFORMER_DECK_Y - pose.hip[1], `${slug} pose ${'AB'[i]}: the hip up`).toBeGreaterThan(30);
+      }
+    }
+  });
+
+  test('stomach massage: seated at the front, feet on the bar', () => {
+    const trunkDeg = (p: Pose) => (Math.atan2(p.neck[1] - p.hip[1], p.neck[0] - p.hip[0]) * 180) / Math.PI;
+    const [round, flat] = [figure('reformer-stomach-massage-round'), figure('reformer-stomach-massage-flat')];
+    for (const a of [round, flat]) {
+      // the foot end of the carriage: the left end of its deck (the first carriage shape)
+      const footEnds = roleShapes(a, 'carriage').map((s) => Math.min(...shapePoints(s[0]).map(([x]) => x)));
+      for (const [i, pose] of a.poses.entries()) {
+        expect(dist(pose.ftL, REFORMER_FOOTBAR), `${a.slug} pose ${'AB'[i]}: near foot on the bar`).toBeLessThanOrEqual(3);
+        expect(dist(pose.ftR, REFORMER_FOOTBAR), `${a.slug} pose ${'AB'[i]}: far foot on the bar`).toBeLessThanOrEqual(3);
+        expect(pose.hip[0] - footEnds[i], `${a.slug} pose ${'AB'[i]}: seated at the front of the carriage`).toBeLessThanOrEqual(20);
+      }
+      expect(a.poses[1].hip[0] - a.poses[0].hip[0], `${a.slug}: the legs push the carriage out`).toBeGreaterThan(20);
+    }
+    for (const i of [0, 1]) expect(Math.abs(trunkDeg(round.poses[i]) - trunkDeg(flat.poses[i])), `pose ${'AB'[i]}`).toBeGreaterThan(10);
+  });
+
+  test('mermaid bends sideways, teaser balances in a V', () => {
+    const [ma, mb] = figure('reformer-mermaid').poses;
+    for (const pose of [ma, mb]) expect(dist(pose.haL, REFORMER_FOOTBAR), 'mermaid: a hand on the footbar').toBeLessThanOrEqual(4);
+    expect(Math.abs(ma.neck[0] - ma.hip[0]), 'mermaid: upright in pose A').toBeLessThan(10);
+    expect(mb.hip[0] - mb.neck[0], 'mermaid: bends towards the footbar in pose B').toBeGreaterThan(20);
+    expect(mb.haR[1], 'mermaid: the other arm over the head').toBeLessThan(mb.head[1]);
+    const b = figure('reformer-teaser').poses[1];
+    expect(b.head[1], 'teaser: the head above the hip').toBeLessThan(b.hip[1]);
+    expect(b.ftL[1], 'teaser: the feet above the hip').toBeLessThan(b.hip[1]);
+    expect(strapsTo(figure('reformer-teaser'), 'haL').length, 'teaser: a strap to the hand').toBeGreaterThan(0);
+  });
+
   test('pulling straps: prone on the long box, a strap in each drawn hand, the hands travel towards the hips', () => {
     const a = figure('reformer-pulling-straps');
     const straps = (a.parts ?? []).filter((p) => reformerRole(p) === 'strap');
