@@ -118,11 +118,11 @@
   /** removes the measures of a source and the body_weights rows of that source */
   export function deleteMeasures(db, userId: number, source: string): void;
   ```
-- `measureOf` rules: number or numeric string accepted, anything else NULL; `timeStamp` seconds (ms when above 1e11); `date` is the local day in the row's `timeZone` when `Intl` knows it, else from `localCreatedAt` when it parses, else UTC. Plausible ranges (outside → NULL): weight 20–400 kg, fat 2–75 %, water 20–85 %, bone 0.5–8 kg, visceral 1–60, bmr 500–6000, body age 5–120, each limb muscle 0.3–40 kg and limb fat 0–40 kg, trunk muscle 5–80 kg, trunk fat 0–80 kg. Muscle mass in kg: take the one of `sinew` / `muscle` that lies between 15 and 0.9 × weight; both or neither in range → NULL. `skeletalMuscleKg` is `smmMass` (10–0.7 × weight). Adjust this paragraph to the probe result of Task 2 before writing code.
+- `measureOf` rules: number or numeric string accepted, anything else NULL; `timeStamp` seconds (ms when above 1e11); `date` is the local day in the row's `timeZone` when `Intl` knows it, else from `localCreatedAt` when it parses, else UTC. Plausible ranges (outside → NULL): weight 20–400 kg, fat 2–75 %, water 20–85 %, bone 0.5–8 kg, visceral 1–60, bmr 500–6000, body age 5–120, each limb muscle 0.3–40 kg and limb fat 0–40 kg, trunk muscle 5–80 kg, trunk fat 0–80 kg. Settled by the probe: `muscleKg` is `sinew` (15 to 0.9 x weight), `skeletalMuscleKg` is `smmMass` (10 to 0.7 x weight); `muscle` is the skeletal muscle percentage and is not stored in a column. Limb columns come from `{la,ra,t,ll,rl}MuscleMass` and `{la,ra,t,ll,rl}BodyFatMass`. The local day is the date part of `localCreatedAt` (`YYYY-MM-DD hh:mm:ss`) when it parses, else the day of `timeStamp` in `timeZone` when `Intl` knows it (it is an abbreviation such as `CET`), else UTC.
 - `recordBodyWeight` priority: rank `manual` 3, `renpho` 2, anything else 1; a write happens only when its rank is at least the stored one. Keep it one SQL statement (a `CASE` on both sources).
 
 - [ ] **Step 1: Write the failing tests.**
-  - `bodyMeasures.test.ts`: `a full 8-electrode row maps every column` (invented values, assert each); `a classic row leaves the zones null`; `strings are read as numbers, garbage is null`; `no id, no time or no weight gives null`; `muscle in kg is picked by magnitude` (sinew 52 / muscle 46.1 at 66 kg → 52; swapped → 52; both in range → null); `a weigh-in at 00:30 in Europe/Paris stored as UTC 23:30 belongs to the Paris day`; `dayMeasures keeps the first of two measures of a day`; `saveMeasures twice inserts once`; `deleteMeasures removes the renpho weights and leaves manual and google-health ones`.
+  - `bodyMeasures.test.ts`: `a full 8-electrode row maps every column` (invented values, assert each); `a classic row leaves the zones null`; `strings are read as numbers, garbage is null`; `no id, no time or no weight gives null`; `muscle in kg is sinew, never muscle` (sinew 52, muscle 46.1 at 66 kg → 52; sinew missing → null; sinew 70 at 66 kg → null); `a weigh-in at 00:30 local time (localCreatedAt) whose timeStamp is 23:30 UTC the day before belongs to the local day`; `without localCreatedAt the day comes from timeZone CET`; `dayMeasures keeps the first of two measures of a day`; `saveMeasures twice inserts once`; `deleteMeasures removes the renpho weights and leaves manual and google-health ones`.
   - `bodyWeight.test.ts`: `renpho replaces google-health`, `google-health does not replace renpho`, `manual replaces renpho`, `renpho does not replace manual`, existing tests untouched.
 - [ ] **Step 2: Run both files** — FAIL.
 - [ ] **Step 3: Implement.**
@@ -154,6 +154,9 @@
 - Routes: `GET /api/renpho`, `POST /api/renpho/connect {email, password}` (400 on empty or over 200 characters), `POST /api/renpho/sync`, `DELETE /api/renpho` (`?data=1`). Service absent: `GET` answers `{available:false,…}`, the others 404.
 - Import rule: body-composition pages newest first, then each classic table; stop a store at the first page with no unknown id or an empty page; at most 50 pages per store per run. A row whose id is in both stores keeps the body-composition copy. After saving, write the day weight of each touched day through `recordBodyWeight(…, RENPHO)` using `dayMeasures`.
 - Session rule: reuse the sealed token; on `token`, log in once with the sealed credentials and retry the call once. On `credentials`: set `login_cipher` and `token_cipher` to NULL, `last_error` "Renpho a refusé l’identifiant ou le mot de passe : reconnecte ta balance." and never try again until `connect`. On `rate`: store `retry_after`, and `sync`/`tick` do nothing before it. Other kinds: `last_error` "Renpho n’a pas répondu. Nouvel essai plus tard." / "Renpho a répondu quelque chose d’inattendu. Nouvel essai plus tard."
+- Before anything else in this task, narrow `credentials` in `renphoCloud.ts` (with tests in `renphoCloud.test.ts`): a login answered with code 106, 140, 1004, 1009, 20001, 20004 or 50005 is `credentials`; any other non-101 code is `refused` (a protocol change must show "unexpected answer", never unlink members). The real cloud answers 106 to an unknown e-mail.
+- Keep one `RenphoSession` object for a whole import run (the client caches the table list per session object).
+- The classic store is oldest first by observation: for a classic table, read every page while a page brings at least one unknown id, starting from the page `floor(known rows of that table / page size) + 1`; never stop at a first page that is already known. An error of the body-composition store does not prevent the classic tables from being read, and the reverse; the first error is what `last_error` shows.
 - One import per member at a time (a second call returns the current status). Before each write, re-read that the row still has `login_cipher`; if not, stop without writing.
 - `tick`: members with `login_cipher` whose `last_try_at` is older than `SYNC_EVERY_MS`, one after the other.
 
@@ -278,4 +281,12 @@
 
 ## Probe result
 
-(Filled in at the gate of Task 2.)
+Run by the owner on 2026-12-26 against a MorphoScan Nova account created in Europe.
+
+- Login works with `areaCode: 'US'`, `platform: web`, appVersion 7.0.0, once `deviceTypes` is not empty (an empty list gives HTTP 500).
+- The body-composition store holds the measurements; the account's classic table exists and is empty.
+- Field names are the spec's: `{la,ra,t,ll,rl}MuscleMass`, `{la,ra,t,ll,rl}BodyFatMass` in kg, `smmMass`, `sinewRatio`, `bodyScore`, `whr`, `visfat`, `bodyage`, `bmr`, `bone`, `water`, `bodyfat`, `weight`.
+- `sinew` is the muscle mass in kg (`sinewRatio` is its share of the weight); `muscle` is the skeletal muscle percentage (`smmMass` over the weight).
+- `timeStamp` is in seconds; `timeZone` is an abbreviation (`CET`); `localCreatedAt` is `YYYY-MM-DD hh:mm:ss` local time.
+- The row also carries personal fields (`birthday`, `height`, `gender`, `mac`): they stay in `raw` only and must never leave the server.
+- Whether the phone app stays signed in: not answered yet.
