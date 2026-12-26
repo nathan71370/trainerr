@@ -125,7 +125,7 @@ test('arms is null when one arm is missing', () => {
   const s = bodySummary(db, 1, { to: '2026-12-10' });
   const arms = s.zones.find((z) => z.zone === 'arms')!;
   assert.equal(arms.latestKg, null);
-  assert.deepEqual([arms.left, arms.right], [3, null]);
+  assert.deepEqual([arms.left, arms.right], [null, null]); // a side alone is not shown
   assert.ok(arms.weeks.every((w) => w.muscleKg === null));
   assert.equal(s.zones.find((z) => z.zone === 'trunk')!.latestKg, 25);
   db.close();
@@ -145,5 +145,52 @@ test('the summary never carries the raw column or personal fields', () => {
   save(db, 1, range('2026-12-01', 5).map((d) => measure(d, { fatPct: 15, trunkMuscleKg: 25 })));
   const text = JSON.stringify(bodySummary(db, 1, { to: '2026-12-10' }));
   assert.ok(!/secret|birthday|height|gender|mac/i.test(text));
+  db.close();
+});
+
+test('sets cover whole weeks: a first week cut by from and a last week cut by to', () => {
+  const db = openDb(':memory:');
+  save(db, 1, range('2026-11-25', 30).map((d) => measure(d, { trunkMuscleKg: 25 })));
+  const chest = exOf(db, 'chest');
+  const own = Number(db.prepare("INSERT INTO exercises (name, created_at, user_id) VALUES ('Mine', 0, 1)").run().lastInsertRowid);
+  addSets(db, 1, '2026-12-01', chest, 2); // Monday, before from
+  addSets(db, 1, '2026-12-02', chest, 1); // Tuesday, before from
+  addSets(db, 1, '2026-12-04', chest, 4); // Friday, inside
+  addSets(db, 1, '2026-12-01', own, 3); // uncounted, before from
+  addSets(db, 1, '2026-12-18', chest, 5); // Friday after to, same week as to
+  addSets(db, 1, '2026-12-18', own, 1); // uncounted, after to
+  addSets(db, 1, '2026-12-21', chest, 9); // next week: outside
+  addSets(db, 1, '2026-11-27', own, 8); // previous week: outside
+  const s = bodySummary(db, 1, { from: '2026-12-03', to: '2026-12-16' });
+  const trunk = s.zones.find((z) => z.zone === 'trunk')!;
+  assert.deepEqual(trunk.weeks.map((w) => [w.start, w.sets]), [['2026-11-30', 7], ['2026-12-07', 0], ['2026-12-14', 5]]);
+  assert.equal(trunk.weeks[2].muscleKg, 25); // the trend at `to`
+  assert.equal(s.uncountedSets, 4);
+  db.close();
+});
+
+test('left and right come from the last measure that has them, and zones need one in the period', () => {
+  const db = openDb(':memory:');
+  save(db, 1, [
+    measure('2026-12-01', { laMuscleKg: 3, raMuscleKg: 3.2, llMuscleKg: 9, rlMuscleKg: 9.1 }),
+    measure('2026-12-02', { laMuscleKg: 3.1, raMuscleKg: 3.3, llMuscleKg: 9.2, rlMuscleKg: 9.3 }),
+    measure('2026-12-03', { fatPct: 15 }), // a classic weigh-in after the segmental ones
+  ]);
+  const s = bodySummary(db, 1, { to: '2026-12-05' });
+  const arms = s.zones.find((z) => z.zone === 'arms')!;
+  assert.deepEqual([arms.left, arms.right], [3.1, 3.3]);
+  const legs = s.zones.find((z) => z.zone === 'legs')!;
+  assert.deepEqual([legs.left, legs.right], [9.2, 9.3]);
+  // a zone measure only in the 6 days before the period is no zone data of the period
+  assert.deepEqual(bodySummary(db, 1, { from: '2026-12-04', to: '2026-12-06' }).zones, []);
+  db.close();
+});
+
+test('from absent with body measures but no body weight starts at the first measure', () => {
+  const db = openDb(':memory:');
+  save(db, 1, range('2026-12-05', 3).map((d) => measure(d, { fatPct: 15 })));
+  const s = bodySummary(db, 1, { to: '2026-12-26' });
+  assert.equal(s.from, '2026-12-05');
+  assert.equal(s.metrics.fat.values.length, 3);
   db.close();
 });

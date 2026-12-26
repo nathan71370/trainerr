@@ -80,7 +80,7 @@ export interface BodySummary {
   metrics: Record<Metric, MetricSummary>;
   /** [] when no measure has zones */
   zones: ZoneSummary[];
-  /** sets of exercises with no muscle group, in the period */
+  /** sets of exercises with no muscle group, in the listed weeks (whole Monday-to-Sunday weeks) */
   uncountedSets: number;
   lastMeasureAt: number | null;
 }
@@ -110,7 +110,7 @@ const valuesOf = (days: BodyMeasure[], pick: (m: BodyMeasure) => number | null):
   return out;
 };
 
-/** Sets done in the period, per zone and week (`start` = the Monday), and those whose exercise has no muscle group. */
+/** Sets done from `from` to `to`, per zone and week (`start` = the Monday), and those whose exercise has no muscle group. */
 function setsByZone(db: DatabaseSync, userId: number, from: string, to: string) {
   const rows = db
     .prepare(
@@ -174,9 +174,10 @@ export function bodySummary(db: DatabaseSync, userId: number, o: { from?: string
     };
   }
 
-  const hasZones = days.some((m) => ZONES.some((z) => ZONE_MUSCLE[z](m).total !== null || ZONE_MUSCLE[z](m).left !== null || ZONE_MUSCLE[z](m).right !== null));
-  const { perWeek, uncounted } = setsByZone(db, userId, from, to);
-  const latestDay = days.filter((m) => m.date >= from).pop();
+  const periodDays = days.filter((m) => m.date >= from);
+  const hasZones = periodDays.some((m) => ZONES.some((z) => { const d = ZONE_MUSCLE[z](m); return d.total !== null || d.left !== null || d.right !== null; }));
+  // the weeks are listed whole: their sets (and so the uncounted ones) run from the first Monday to the last Sunday
+  const { perWeek, uncounted } = setsByZone(db, userId, weekBounds(from).start, weekBounds(to).end);
   const zones: ZoneSummary[] = hasZones
     ? ZONES.map((zone) => {
         const series = valuesOf(days, (m) => ZONE_MUSCLE[zone](m).total);
@@ -186,7 +187,7 @@ export function bodySummary(db: DatabaseSync, userId: number, o: { from?: string
           const end = addDays(start, 6);
           weeks.push({ start, muscleKg: trendAt(series, end < to ? end : to), sets: perWeek.get(start)?.[zone] ?? 0 });
         }
-        const side = latestDay ? ZONE_MUSCLE[zone](latestDay) : null;
+        const side = periodDays.map((m) => ZONE_MUSCLE[zone](m)).filter((d) => d.left !== null && d.right !== null).pop();
         return {
           zone,
           latestKg: trend.length > 0 ? trend[trend.length - 1].value : null,
