@@ -145,3 +145,24 @@ test('privacy: another member never reads, changes or deletes a body weight', as
   assert.equal(JSON.stringify(own.body).includes('"bodyKg":61.7'), true);
   cleanup();
 });
+
+test('recordBodyWeight: manual beats renpho beats any other import', () => {
+  const db = openDb(':memory:');
+  const day = '2026-11-02';
+  const kgOf = () => listBodyWeights(db, 1)[0];
+  assert.equal(recordBodyWeight(db, 1, day, 71, 'google-health', 1), true);
+  // renpho replaces google-health
+  assert.equal(recordBodyWeight(db, 1, day, 70.5, 'renpho', 2), true);
+  assert.deepEqual(kgOf(), { date: day, kg: 70.5, source: 'renpho' });
+  // google-health does not replace renpho
+  assert.equal(recordBodyWeight(db, 1, day, 72, 'google-health', 3), false);
+  assert.deepEqual(kgOf(), { date: day, kg: 70.5, source: 'renpho' });
+  // renpho replaces renpho
+  assert.equal(recordBodyWeight(db, 1, day, 70.2, 'renpho', 4), true);
+  // manual replaces renpho
+  assert.equal(recordBodyWeight(db, 1, day, 70, 'manual', 5), true);
+  assert.deepEqual(kgOf(), { date: day, kg: 70, source: 'manual' });
+  // renpho does not replace manual
+  assert.equal(recordBodyWeight(db, 1, day, 69, 'renpho', 6), false);
+  assert.deepEqual(kgOf(), { date: day, kg: 70, source: 'manual' });
+});

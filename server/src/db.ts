@@ -185,6 +185,30 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       created_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, local_date)
     );
+    -- Renpho link of a member: login and token sealed like the AI keys (login NULL = access lost, the reason is in last_error)
+    CREATE TABLE IF NOT EXISTS renpho (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      login_cipher BLOB,
+      token_cipher BLOB,
+      connected_at INTEGER NOT NULL,
+      last_sync_at INTEGER, last_try_at INTEGER, retry_after INTEGER,
+      last_error TEXT
+    );
+    -- Body-composition measurements, every one kept; raw is the measurement as received (never leaves the server)
+    CREATE TABLE IF NOT EXISTS body_measures (
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      source TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      measured_at INTEGER NOT NULL,
+      local_date TEXT NOT NULL,
+      weight_kg REAL, fat_pct REAL, muscle_kg REAL, skeletal_muscle_kg REAL,
+      water_pct REAL, bone_kg REAL, visceral REAL, bmr_kcal REAL, body_age REAL,
+      la_muscle_kg REAL, ra_muscle_kg REAL, trunk_muscle_kg REAL,
+      ll_muscle_kg REAL, rl_muscle_kg REAL,
+      la_fat_kg REAL, ra_fat_kg REAL, trunk_fat_kg REAL, ll_fat_kg REAL, rl_fat_kg REAL,
+      raw TEXT NOT NULL,
+      PRIMARY KEY (user_id, source, source_id)
+    );
     -- Google Health link of a member: the refresh token sealed like the AI keys (NULL = access lost, the reason is in last_error)
     CREATE TABLE IF NOT EXISTS google_health (
       user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

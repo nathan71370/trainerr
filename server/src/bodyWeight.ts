@@ -9,6 +9,11 @@ export const MIN_BODY_KG = 20;
 export const MAX_BODY_KG = 400;
 /** `source` of a value typed by the member; anything else is the name of an import. */
 export const MANUAL = 'manual';
+/** `source` of the weights imported from the Renpho scale cloud: they rank under `manual` and over any other import. */
+export const RENPHO_SOURCE = 'renpho';
+
+/** SQL rank of a source: typed by hand 3, Renpho 2, any other import 1. */
+const rank = (col: string) => `CASE ${col} WHEN '${MANUAL}' THEN 3 WHEN '${RENPHO_SOURCE}' THEN 2 ELSE 1 END`;
 
 export interface BodyWeight {
   /** local YYYY-MM-DD */
@@ -25,8 +30,8 @@ export function cleanBodyKg(v: unknown): number | undefined {
 }
 
 /**
- * Stores the body weight of a day. A value typed by the member (`manual`) replaces anything;
- * an import replaces an import, never a value typed by the member. Returns true when the value was written.
+ * Stores the body weight of a day. Sources rank: typed by the member (`manual`), then `renpho`, then any other import;
+ * a value replaces the stored one only when its source ranks at least as high. Returns true when the value was written.
  * Throws a RangeError on an invalid date, weight or source.
  */
 export function recordBodyWeight(db: DatabaseSync, userId: number, date: string, kg: number, source: string, now: number = Date.now()): boolean {
@@ -39,7 +44,7 @@ export function recordBodyWeight(db: DatabaseSync, userId: number, date: string,
     .prepare(
       `INSERT INTO body_weights (user_id, local_date, kg, source, created_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(user_id, local_date) DO UPDATE SET kg = excluded.kg, source = excluded.source, created_at = excluded.created_at
-       WHERE excluded.source = '${MANUAL}' OR body_weights.source <> '${MANUAL}'`,
+       WHERE ${rank('excluded.source')} >= ${rank('body_weights.source')}`,
     )
     .run(userId, date, clean, from, now);
   return Number(r.changes) > 0;
