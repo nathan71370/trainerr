@@ -1,6 +1,6 @@
 /**
  * Animated figures: the public entry. The model and the helpers live in core.ts, the static scenes in
- * scenes.ts, the base poses in poses.ts, and the figures themselves in sets/ (one file per muscle group).
+ * scenes.ts, the base poses in poses.ts, and the figures themselves in sets/ (one file per muscle group, then one for Pilates and one for cardio).
  */
 import type { Anim } from './core';
 import { LEGACY_ANIMS } from './sets/legacy';
@@ -16,6 +16,8 @@ import { HAMSTRINGS_ANIMS } from './sets/hamstrings';
 import { GLUTES_ANIMS } from './sets/glutes';
 import { CALVES_ANIMS } from './sets/calves';
 import { FULL_BODY_ANIMS } from './sets/full-body';
+import { PILATES_ANIMS } from './sets/pilates';
+import { CARDIO_ANIMS } from './sets/cardio';
 
 export { FAR_SEGMENTS, JOINTS, SEGMENTS, pointsOf } from './core';
 export type { Anchor, Anim, Joint, Part, Pose, Prop, Pt, SceneEl } from './core';
@@ -35,6 +37,8 @@ export const ANIM_SETS: Record<string, Anim[]> = {
   glutes: GLUTES_ANIMS,
   calves: CALVES_ANIMS,
   'full-body': FULL_BODY_ANIMS,
+  pilates: PILATES_ANIMS,
+  cardio: CARDIO_ANIMS,
 };
 
 export const ANIM_LIST: Anim[] = Object.values(ANIM_SETS).flat();

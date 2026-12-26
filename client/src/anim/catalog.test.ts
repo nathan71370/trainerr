@@ -303,7 +303,110 @@ describe('animation sets', () => {
       expect(entry, `${a.slug} has a catalogue entry of the same slug`).toBeDefined();
       expect(entry?.anim, `${a.slug}: its entry points to it`).toBe(a.slug);
       expect(entry?.name, `${a.slug}: the label is the French name of the exercise`).toBe(a.label);
-      expect(entry?.group === set || (set === 'full-body' && entry?.group === 'full-body'), `${a.slug} is in the set of its group (${entry?.group})`).toBe(true);
+      // set `pilates` holds the Pilates figures, set `cardio` the cardio ones, every other set the strength figures of its group
+      const discipline = entry?.discipline ?? 'strength';
+      const home = discipline === 'strength' ? entry?.group : discipline;
+      expect(home, `${a.slug} is in the set of its ${discipline === 'strength' ? 'group' : 'discipline'} (${home})`).toBe(set);
     }
+  });
+});
+
+/* ---------- the reformer and the bike ---------- */
+
+import { BIKE, BIKE_CRANK, BIKE_HANDLEBAR, BIKE_PEDAL_R, BIKE_SADDLE, REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, reformerRole } from './scenes';
+import type { Part } from './core';
+
+describe('reformer and bike', () => {
+  const pilates = CATALOG.filter((e) => e.discipline === 'pilates');
+  const figure = (slug: string) => ANIMS[slug];
+  const dist = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  /** the shapes of the parts of one role, in pose A and pose B */
+  const roleShapes = (a: Anim, role: 'carriage' | 'box' | 'strap') => {
+    const parts = (a.parts ?? []).filter((p) => reformerRole(p) === role);
+    const only = { ...a, parts, props: [] };
+    return [0, 1].map((i) => { const s = shapesOf(only, a.poses[i], i as 0 | 1); return [...s.back, ...s.front]; });
+  };
+
+  test('every Pilates figure stands on the reformer', () => {
+    expect(pilates.length).toBeGreaterThan(0);
+    for (const e of pilates) {
+      const a = figure(e.slug);
+      expect(a.scene, e.slug).toBe(REFORMER);
+      expect((a.parts ?? []).some((p) => reformerRole(p) === 'carriage'), `${e.slug} has a carriage`).toBe(true);
+      expect(a.view, e.slug).toBe(e.slug === 'reformer-side-splits' ? 'front' : 'side');
+    }
+  });
+
+  test('a figure has the box if and only if its entry needs it', () => {
+    for (const e of pilates) {
+      const hasBox = (figure(e.slug).parts ?? []).some((p) => reformerRole(p) === 'box');
+      expect(hasBox, e.slug).toBe(e.equipment.includes('reformer-box'));
+    }
+  });
+
+  test('no two Pilates figures are the same drawing', () => {
+    const drawings = pilates.map((e) => { const a = figure(e.slug); return JSON.stringify({ view: a.view, poses: a.poses, props: a.props, parts: a.parts }); });
+    expect(new Set(drawings).size).toBe(drawings.length);
+  });
+
+  test('a part not made by the reformer helpers has no role', () => {
+    const plain: Part = { kind: 'line', a: [0, 0], b: [10, 10] };
+    expect(reformerRole(plain)).toBeUndefined();
+  });
+
+  test('footwork: the feet stay on the footbar and the carriage carries the hips', () => {
+    const a = figure('reformer-footwork-heels');
+    const [p, q] = a.poses;
+    expect(p.ftL).toEqual(q.ftL);
+    expect(dist(p.ftL, REFORMER_FOOTBAR)).toBeLessThanOrEqual(3);
+    const dx = q.hip[0] - p.hip[0];
+    expect(Math.abs(dx)).toBeGreaterThan(20);
+    expect(Math.abs(q.hip[1] - p.hip[1])).toBeLessThanOrEqual(2);
+    const [sa, sb] = roleShapes(a, 'carriage');
+    expect(sa.length).toBeGreaterThan(0);
+    for (const [i, s] of sa.entries()) {
+      const [from, to] = [shapePoints(s), shapePoints(sb[i])];
+      for (const k of [0, 1]) {
+        expect(Math.abs(to[k][0] - from[k][0] - dx), `carriage shape ${i}`).toBeLessThanOrEqual(1);
+        expect(to[k][1], `carriage shape ${i} stays on the rails`).toBe(from[k][1]);
+      }
+    }
+  });
+
+  test('pulling straps: prone on the long box, a strap in each drawn hand, the hands travel towards the hips', () => {
+    const a = figure('reformer-pulling-straps');
+    const straps = (a.parts ?? []).filter((p) => reformerRole(p) === 'strap');
+    expect(straps.some((p) => p.kind === 'cable' && p.to === 'haL')).toBe(true);
+    for (const pose of a.poses) {
+      const lift = REFORMER_DECK_Y - pose.hip[1];
+      expect(lift, 'the hip lies on the box').toBeGreaterThanOrEqual(REFORMER_BOX_H);
+      expect(lift).toBeLessThanOrEqual(REFORMER_BOX_H + 8);
+      // face down: the head is the end of the body nearest the risers, at the hip's height or above
+      expect(pose.head[0]).toBeGreaterThan(pose.hip[0]);
+    }
+    const [p, q] = a.poses;
+    expect(Math.abs(p.haL[0] - p.hip[0]) - Math.abs(q.haL[0] - q.hip[0])).toBeGreaterThan(20);
+    const [ca, cb] = roleShapes(a, 'carriage');
+    expect(shapePoints(cb[0])[0][0], 'the carriage moves towards the risers').toBeGreaterThan(shapePoints(ca[0])[0][0]);
+    // the box is long: along the carriage, longer than it is high
+    const [box] = roleShapes(a, 'box');
+    const xs = box.flatMap((s) => shapePoints(s).map(([x]) => x));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(REFORMER_BOX_H * 2);
+  });
+
+  test('the bike: seated, hands on the handlebar, the feet turn around the crank', () => {
+    const a = figure('exercise-bike');
+    expect(a.scene).toBe(BIKE);
+    expect(a.view).toBe('side');
+    for (const pose of a.poses) {
+      expect(dist(pose.hip, BIKE_SADDLE)).toBeLessThanOrEqual(4);
+      expect(dist(pose.haL, BIKE_HANDLEBAR)).toBeLessThanOrEqual(4);
+      for (const ft of [pose.ftL, pose.ftR]) expect(Math.abs(dist(ft, BIKE_CRANK) - BIKE_PEDAL_R)).toBeLessThanOrEqual(2);
+      // opposite sides: the crank is about halfway between the two feet
+      expect(dist([(pose.ftL[0] + pose.ftR[0]) / 2, (pose.ftL[1] + pose.ftR[1]) / 2], BIKE_CRANK)).toBeLessThanOrEqual(3);
+    }
+    const [p, q] = a.poses;
+    expect(dist(p.ftL, q.ftR)).toBeLessThanOrEqual(2);
+    expect(dist(p.ftR, q.ftL)).toBeLessThanOrEqual(2);
   });
 });

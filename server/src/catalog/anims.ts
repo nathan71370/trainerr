@@ -165,4 +165,9 @@ export const KNOWN_ANIMS: readonly string[] = [
   'turkish-get-up',
   'renegade-row',
   'bear-crawl',
+  // pilates
+  'reformer-footwork-heels',
+  'reformer-pulling-straps',
+  // cardio
+  'exercise-bike',
 ];

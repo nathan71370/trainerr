@@ -4,7 +4,7 @@
  * Every scene must stay readable at 44 px wide: few, bold lines.
  * Side view: the figure looks to the LEFT. The floor is y = 198; side-view feet stand at y = 196.
  */
-import type { Pt, SceneEl } from './core';
+import type { Joint, Part, Pt, SceneEl } from './core';
 
 /** Just the floor. */
 export const FLOOR: SceneEl[] = [{ t: 'floor' }];
@@ -273,4 +273,126 @@ export const LANDMINE_PIVOT: Pt = [188, 192];
 export const LANDMINE: SceneEl[] = [
   { t: 'floor' },
   { t: 'circle', cx: LANDMINE_PIVOT[0], cy: LANDMINE_PIVOT[1], r: 5, fill: true },
+];
+
+/* ---------- the Pilates reformer and the exercise bike ---------- */
+
+/*
+ * The reformer, side view: a long low frame on short feet, the footbar at the LEFT end, the risers (the posts the straps
+ * run from) at the RIGHT end. The carriage slides along the frame between them; it is not part of the scene but a set of
+ * moving parts built by `carriage(a, b)`, so that it can travel with the body. A lying body rests on the carriage with
+ * its joints at REFORMER_DECK_Y - 4 (the limbs are 7 px thick), its head at the riser end, against the shoulder rests.
+ */
+
+/** Top of the carriage: a body lying on it has its joints at REFORMER_DECK_Y - 4. */
+export const REFORMER_DECK_Y = 164;
+/** Height of the box above the carriage: a body lying on the box has its joints at REFORMER_DECK_Y - REFORMER_BOX_H - 4. */
+export const REFORMER_BOX_H = 24;
+/** Top of the footbar (the bar seen end-on): where the heels, the toes or the hands press. */
+export const REFORMER_FOOTBAR: Pt = [20, 144];
+/** The pulley at the top of the risers: where the straps leave the frame. */
+export const REFORMER_RISER: Pt = [192, 140];
+/** Static part of the reformer: floor, frame on its feet, footbar, risers. Combine with carriage(), and reformerBox() or strap() when needed. */
+export const REFORMER: SceneEl[] = [
+  { t: 'floor' },
+  // the frame (the rails the carriage rolls on) and its two feet
+  { t: 'line', x1: 6, y1: 178, x2: 194, y2: 178, w: 7, tone: 'dim' },
+  { t: 'line', x1: 12, y1: 181, x2: 12, y2: 196, w: 5, tone: 'dim' },
+  { t: 'line', x1: 188, y1: 181, x2: 188, y2: 196, w: 5, tone: 'dim' },
+  // the footbar: its arm leaning out over the end of the frame (yellow: at 44 px it is what says "reformer"), the bar itself end-on
+  { t: 'line', x1: 32, y1: 178, x2: REFORMER_FOOTBAR[0], y2: REFORMER_FOOTBAR[1], w: 5, tone: 'ember' },
+  { t: 'circle', cx: REFORMER_FOOTBAR[0], cy: REFORMER_FOOTBAR[1], r: 5, fill: true },
+  // the risers, with the pulley the straps leave from
+  { t: 'line', x1: REFORMER_RISER[0], y1: 178, x2: REFORMER_RISER[0], y2: REFORMER_RISER[1], w: 6, tone: 'dim' },
+  { t: 'circle', cx: REFORMER_RISER[0], cy: REFORMER_RISER[1], r: 4, fill: true },
+];
+
+/** Length of the carriage, from its head end (the risers' side) to its foot end. */
+const CARRIAGE_LEN = 96;
+/** The shoulder rests stand this far in from the head end of the carriage: put the head end this far right of the neck. */
+export const REFORMER_REST_INSET = 24;
+/** Long box: its length; short box (across the carriage): its width, the length it shows in side view. */
+const BOX_LEN = { long: 70, short: 34 } as const;
+
+/** What the reformer helpers made each part for (see reformerRole). */
+const ROLES = new WeakMap<Part, 'carriage' | 'box' | 'strap'>();
+function tag<P extends Part>(role: 'carriage' | 'box' | 'strap', parts: P[]): P[] {
+  for (const p of parts) ROLES.set(p, role);
+  return parts;
+}
+/** A line that slides along the frame: x0, x1 are measured from the head end of the carriage, which is at x = a in pose A and x = b in pose B. */
+const sliding = (a: number, b: number, x0: number, y0: number, x1: number, y1: number, w: number): Part => ({
+  kind: 'line',
+  a: { per: [[a + x0, y0], [b + x0, y0]] },
+  b: { per: [[a + x1, y1], [b + x1, y1]] },
+  w,
+});
+
+/**
+ * The carriage: its deck and the shoulder rests (one post: in side view the two overlap), its head end at x = a in pose A
+ * and x = b in pose B (a === b: it does not move). For a body lying on it with the shoulders against the rests, the head
+ * end is REFORMER_REST_INSET to the right of the neck, and b - a is how far the hips travel:
+ *   parts: carriage(150, 182)  // the carriage slides 32 px towards the risers from pose A to pose B
+ */
+export function carriage(a: number, b: number): Part[] {
+  return tag('carriage', [
+    sliding(a, b, -CARRIAGE_LEN, REFORMER_DECK_Y + 4, 0, REFORMER_DECK_Y + 4, 8),
+    sliding(a, b, -REFORMER_REST_INSET, REFORMER_DECK_Y, -REFORMER_REST_INSET, REFORMER_DECK_Y - 16, 6),
+  ]);
+}
+
+/**
+ * The box on the carriage, against the shoulder rests, along the carriage ('long') or across it ('short'); same a and b as
+ * the carriage, so that it rides with it. Its top is REFORMER_BOX_H above the deck.
+ */
+export function reformerBox(a: number, b: number, way: 'long' | 'short'): Part[] {
+  const end = -REFORMER_REST_INSET - 5;
+  const start = end - BOX_LEN[way];
+  const top = REFORMER_DECK_Y - REFORMER_BOX_H + 3.5;
+  return tag('box', [
+    sliding(a, b, start, top, end, top, 7),
+    sliding(a, b, start, top, start, REFORMER_DECK_Y, 5),
+    sliding(a, b, end, top, end, REFORMER_DECK_Y, 5),
+  ]);
+}
+
+/** A strap from the pulley of the risers to a hand or a foot (for both hands: strap('haL'), strap('haR')). */
+export function strap(to: Joint): Part {
+  const part: Part = { kind: 'cable', from: REFORMER_RISER, to };
+  ROLES.set(part, 'strap');
+  return part;
+}
+
+/** What a part made by carriage(), reformerBox() or strap() is; undefined for any other part (a copy such as { ...part } has no role). */
+export function reformerRole(p: Part): 'carriage' | 'box' | 'strap' | undefined {
+  return ROLES.get(p);
+}
+
+/*
+ * The upright exercise bike, side view, the rider looking left: the handlebar at the left, the saddle at the right, the
+ * crank between them low down. The crank arms are parts from BIKE_CRANK to each foot, so they turn with the pedals.
+ */
+
+/** Where the hip sits on the saddle. */
+export const BIKE_SADDLE: Pt = [118, 104];
+/** Where the hands hold the handlebar. */
+export const BIKE_HANDLEBAR: Pt = [62, 76];
+/** Axle of the crank; the feet (the pedals) turn around it at BIKE_PEDAL_R. */
+export const BIKE_CRANK: Pt = [98, 164];
+export const BIKE_PEDAL_R = 16;
+/** The exercise bike: floor, base, frame, saddle, handlebar, flywheel, crank axle. Crank arms (the feet push them): { kind: 'line', a: BIKE_CRANK, b: 'ftL', w: 5 }. */
+export const BIKE: SceneEl[] = [
+  { t: 'floor' },
+  // the base on the floor, and the flywheel at the front
+  { t: 'line', x1: 34, y1: 194, x2: 166, y2: 194, w: 7, tone: 'dim' },
+  { t: 'circle', cx: 56, cy: 164, r: 20, w: 7, tone: 'dim' },
+  // the frame: front column up to the handlebar, down tube through the crank to the seat post
+  { t: 'line', x1: 60, y1: 192, x2: 60, y2: 82, w: 7, tone: 'dim' },
+  { t: 'line', x1: 60, y1: 144, x2: BIKE_CRANK[0], y2: BIKE_CRANK[1], w: 7, tone: 'dim' },
+  { t: 'line', x1: BIKE_CRANK[0], y1: BIKE_CRANK[1], x2: 140, y2: 192, w: 7, tone: 'dim' },
+  { t: 'line', x1: 128, y1: 176, x2: 120, y2: 112, w: 7, tone: 'dim' },
+  { t: 'circle', cx: BIKE_CRANK[0], cy: BIKE_CRANK[1], r: 4, fill: true },
+  // what the body touches: the saddle and the handlebar
+  { t: 'line', x1: 106, y1: 111, x2: 130, y2: 111, w: 7, tone: 'ember' },
+  { t: 'line', x1: 58, y1: 78, x2: 72, y2: 72, w: 7, tone: 'ember' },
 ];

@@ -5,7 +5,7 @@
  * Each one fits the scene named in its comment and keeps the reference proportions (PROPORTIONS in core.ts).
  * Side-view feet stand at y = 196, front-view feet at y = 198.
  */
-import type { Half } from './core';
+import type { Half, Pt } from './core';
 
 /* ---------- side view (looks left) ---------- */
 
@@ -75,3 +75,28 @@ export const HANG_FRONT: Half = { head: [100, 81], neck: [100, 95], hip: [100, 1
 
 /** Bottom of a squat, knees open over the feet, FLOOR (from the goblet squat, arms hanging). */
 export const SQUAT_FRONT: Half = { head: [100, 88], neck: [100, 102], hip: [100, 160], sh: [80, 108], el: [74, 134], ha: [74, 160], kn: [64, 164], ft: [80, 198] };
+
+/* ---------- helper ---------- */
+
+/**
+ * The middle joint of a two-segment limb (a knee, an elbow) whose ends are `a` and `c`, segments `l1` (from a) and `l2`
+ * (to c), on the side of `toward` (the two possible joints mirror each other across a→c). Rounded to 0.5. When a and c
+ * are too far apart the limb is straight, pointing at c. Keeps the reference lengths exact while the ends are where the
+ * exercise needs them (feet on a bar, hands on a handlebar):
+ *   kn: bend(hip, ft, 40, 38, [hip[0], 0])  // the knee up
+ */
+export function bend(a: Pt, c: Pt, l1: number, l2: number, toward: Pt): Pt {
+  const round = (v: number) => Math.round(v * 2) / 2;
+  const dx = c[0] - a[0];
+  const dy = c[1] - a[1];
+  const d = Math.hypot(dx, dy);
+  const ux = dx / d;
+  const uy = dy / d;
+  if (d >= l1 + l2) return [round(a[0] + ux * l1), round(a[1] + uy * l1)];
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+  const off = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const mid: Pt = [a[0] + ux * along, a[1] + uy * along];
+  const [p, q]: Pt[] = [[mid[0] - uy * off, mid[1] + ux * off], [mid[0] + uy * off, mid[1] - ux * off]];
+  const closer = Math.hypot(p[0] - toward[0], p[1] - toward[1]) <= Math.hypot(q[0] - toward[0], q[1] - toward[1]) ? p : q;
+  return [round(closer[0]), round(closer[1])];
+}

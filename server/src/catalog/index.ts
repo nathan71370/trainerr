@@ -2,6 +2,7 @@ import { BY_ANIM } from '../garmin.ts';
 import { KNOWN_ANIMS } from './anims.ts';
 import { BACK_ENTRIES } from './entries/back.ts';
 import { BICEPS_ENTRIES } from './entries/biceps.ts';
+import { CARDIO_ENTRIES } from './entries/cardio.ts';
 import { CALVES_ENTRIES } from './entries/calves.ts';
 import { CHEST_ENTRIES } from './entries/chest.ts';
 import { CORE_ENTRIES } from './entries/core.ts';
@@ -10,6 +11,7 @@ import { FULL_BODY_ENTRIES } from './entries/full-body.ts';
 import { GLUTES_ENTRIES } from './entries/glutes.ts';
 import { HAMSTRINGS_ENTRIES } from './entries/hamstrings.ts';
 import { LEGACY_ENTRIES } from './entries/legacy.ts';
+import { PILATES_ENTRIES } from './entries/pilates.ts';
 import { QUADRICEPS_ENTRIES } from './entries/quadriceps.ts';
 import { SHOULDERS_ENTRIES } from './entries/shoulders.ts';
 import { TRICEPS_ENTRIES } from './entries/triceps.ts';
@@ -17,8 +19,11 @@ import { DISCIPLINES, disciplineOf, EQUIPMENT, LOAD_KINDS, loadOf, MAX_SPRINGS, 
 
 export type { CatalogEntry } from './types.ts';
 
-/** Every built-in exercise: all the entries files, concatenated. */
-export const CATALOG: CatalogEntry[] = [...LEGACY_ENTRIES, ...CHEST_ENTRIES, ...BACK_ENTRIES, ...SHOULDERS_ENTRIES, ...BICEPS_ENTRIES, ...TRICEPS_ENTRIES, ...FOREARMS_ENTRIES, ...CORE_ENTRIES, ...QUADRICEPS_ENTRIES, ...HAMSTRINGS_ENTRIES, ...GLUTES_ENTRIES, ...CALVES_ENTRIES, ...FULL_BODY_ENTRIES];
+/** Every built-in exercise: all the entries files, concatenated (strength by muscle group, then Pilates, then cardio). */
+export const CATALOG: CatalogEntry[] = [
+  ...LEGACY_ENTRIES, ...CHEST_ENTRIES, ...BACK_ENTRIES, ...SHOULDERS_ENTRIES, ...BICEPS_ENTRIES, ...TRICEPS_ENTRIES, ...FOREARMS_ENTRIES, ...CORE_ENTRIES,
+  ...QUADRICEPS_ENTRIES, ...HAMSTRINGS_ENTRIES, ...GLUTES_ENTRIES, ...CALVES_ENTRIES, ...FULL_BODY_ENTRIES, ...PILATES_ENTRIES, ...CARDIO_ENTRIES,
+];
 
 const SLUG = /^[a-z0-9-]{2,48}$/;
 const MIN_NOTES = 60;

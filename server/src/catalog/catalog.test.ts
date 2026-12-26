@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG, validateCatalog } from './index.ts';
 import { LEGACY_ENTRIES } from './entries/legacy.ts';
+import { PILATES_ENTRIES } from './entries/pilates.ts';
+import { CARDIO_ENTRIES } from './entries/cardio.ts';
 import { disciplineOf, loadOf, MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
 import { SEED_EXERCISES } from '../seed.ts';
 import { BY_ANIM } from '../garmin.ts';
@@ -44,8 +46,8 @@ test('validateCatalog reports each kind of problem', () => {
   assert.deepEqual(problemsOf([entry({ garmin: ['ROW', null], anim: null }), entry({ slug: 'no-garmin', name: 'Sans Garmin', garmin: null })]), []);
 });
 
-test('every existing entry is strength, loaded in kg when weighted, else none', () => {
-  for (const e of CATALOG) {
+test('every entry outside the Pilates and cardio lists is strength, loaded in kg when weighted, else none', () => {
+  for (const e of CATALOG.filter((x) => !PILATES_ENTRIES.includes(x) && !CARDIO_ENTRIES.includes(x))) {
     assert.equal(disciplineOf(e), 'strength', e.slug);
     assert.equal(loadOf(e), e.weighted ? 'kg' : 'none', e.slug);
   }
@@ -117,4 +119,38 @@ test('a Pilates entry without the reformer is a problem', () => {
   assert.deepEqual(problemsOf([pilates({ equipment: ['reformer', 'reformer-box'] })]), []);
   hasProblem([pilates({ equipment: ['bodyweight'] })], /reformer/i);
   hasProblem([pilates({ equipment: ['reformer-box'] })], /reformer/i);
+});
+
+/** The repertoire of the plan, row by row: slug, group, needs the box, mode, default springs, unilateral. Each task appends its rows. */
+const PILATES_EXPECTED: [slug: string, group: CatalogEntry['group'], box: boolean, mode: CatalogEntry['mode'], defaultSprings: number, unilateral: boolean][] = [
+  ['reformer-footwork-heels', 'quadriceps', false, 'reps', 3, false],
+  ['reformer-pulling-straps', 'back', true, 'reps', 1, false],
+];
+
+test('every listed Pilates entry has its values', () => {
+  for (const [slug, group, box, mode, defaultSprings, unilateral] of PILATES_EXPECTED) {
+    const e = CATALOG.find((x) => x.slug === slug);
+    assert.ok(e, `${slug} is in the catalogue`);
+    assert.deepEqual(
+      { group: e.group, equipment: e.equipment, mode: e.mode, defaultSprings: e.defaultSprings, unilateral: e.unilateral, discipline: e.discipline, load: e.load, weighted: e.weighted, garmin: e.garmin, anim: e.anim },
+      { group, equipment: box ? ['reformer', 'reformer-box'] : ['reformer'], mode, defaultSprings, unilateral, discipline: 'pilates', load: 'springs', weighted: false, garmin: null, anim: slug },
+      slug,
+    );
+  }
+});
+
+test('the Pilates entries are exactly the listed ones, in order', () => {
+  assert.deepEqual(PILATES_ENTRIES.map((e) => e.slug), PILATES_EXPECTED.map(([slug]) => slug));
+  assert.deepEqual(CATALOG.filter((e) => disciplineOf(e) === 'pilates'), PILATES_ENTRIES);
+});
+
+test('the bike is the one cardio entry', () => {
+  const cardio = CATALOG.filter((e) => disciplineOf(e) === 'cardio');
+  assert.deepEqual(cardio, CARDIO_ENTRIES);
+  assert.equal(cardio.length, 1);
+  const [bike] = cardio;
+  assert.deepEqual(
+    { slug: bike.slug, name: bike.name, group: bike.group, equipment: bike.equipment, mode: bike.mode, load: bike.load, weighted: bike.weighted, unilateral: bike.unilateral, garmin: bike.garmin, anim: bike.anim },
+    { slug: 'exercise-bike', name: 'Vélo d’appartement', group: 'quadriceps', equipment: ['exercise-bike'], mode: 'time', load: 'none', weighted: false, unilateral: false, garmin: null, anim: 'exercise-bike' },
+  );
 });
