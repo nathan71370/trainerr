@@ -192,7 +192,9 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       token_cipher BLOB,
       connected_at INTEGER NOT NULL,
       last_sync_at INTEGER, last_try_at INTEGER, retry_after INTEGER,
-      last_error TEXT
+      last_error TEXT,
+      -- JSON: classic table name -> rows read so far (the classic store comes oldest first, reading resumes there)
+      classic_rows TEXT
     );
     -- Body-composition measurements, every one kept; raw is the measurement as received (never leaves the server)
     CREATE TABLE IF NOT EXISTS body_measures (
@@ -256,6 +258,9 @@ function migrateSchema(db: DatabaseSync): void {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_by_garmin ON sessions (garmin_activity_id)');
   const setCols = (db.prepare('PRAGMA table_info(session_sets)').all() as { name: string }[]).map((c) => c.name);
   if (!setCols.includes('done_at')) db.exec('ALTER TABLE session_sets ADD COLUMN done_at INTEGER');
+  // Renpho link: how far each classic table was read.
+  const renphoCols = (db.prepare('PRAGMA table_info(renpho)').all() as { name: string }[]).map((c) => c.name);
+  if (!renphoCols.includes('classic_rows')) db.exec('ALTER TABLE renpho ADD COLUMN classic_rows TEXT');
 
   // Accounts: member 1 is the local member and owns everything that exists before.
   db.prepare("INSERT OR IGNORE INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (?, NULL, 'Membre', 0, ?)").run(LOCAL_USER_ID, Date.now());

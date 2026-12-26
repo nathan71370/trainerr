@@ -1,0 +1,360 @@
+/**
+ * Body composition from a Renpho scale, read from the Renpho cloud (unofficial protocol, see renphoCloud.ts): the member
+ * gives their Renpho login once, then their weigh-ins arrive by themselves. Private like the body weight itself: only
+ * its member reads any of it.
+ *
+ * There is no OAuth at Renpho: the login itself (e-mail and password) is kept, sealed with the server's key box
+ * (SECRET_KEY) like the AI keys, and so is the session token, reused until the cloud says it is dead. A password or a
+ * token is never logged, never returned, never in an error.
+ */
+import type { Context, Hono } from 'hono';
+import type { DatabaseSync } from 'node:sqlite';
+import type { KeyBox } from './ai/keyBox.ts';
+import { recordBodyWeight } from './bodyWeight.ts';
+import { RENPHO, countMeasures, dayMeasures, deleteMeasures, knownIds, measureOf, saveMeasures, type BodyMeasure } from './bodyMeasures.ts';
+import { createRenphoCloud, PAGE_SIZE, RenphoError, type RawMeasure, type RenphoErrorKind, type RenphoSession } from './renphoCloud.ts';
+
+/** a connected member is imported at most this often by the background beat */
+export const SYNC_EVERY_MS = 6 * 3_600_000;
+/** pages read per store and per import: a long history comes in over several imports */
+const MAX_PAGES = 50;
+const MAX_FIELD = 200;
+
+const CREDENTIALS = 'Renpho a refusé l’identifiant ou le mot de passe : reconnecte ta balance.';
+const WRONG_LOGIN = 'Renpho a refusé l’identifiant ou le mot de passe.';
+const NO_ANSWER = 'Renpho n’a pas répondu. Nouvel essai plus tard.';
+const UNEXPECTED = 'Renpho a répondu quelque chose d’inattendu. Nouvel essai plus tard.';
+const RATE = 'Renpho limite les essais pour le moment. Nouvel essai plus tard.';
+const UNREADABLE = 'Le lien avec Renpho n’est plus lisible sur ce serveur : reconnecte ta balance.';
+const BAD_LOGIN = 'Indique l’e-mail et le mot de passe de ton compte Renpho (200 caractères au plus).';
+const NOT_CONNECTED = 'Renpho n’est pas connecté.';
+
+export interface RenphoConfig {
+  /** seals the login and the token */
+  box: KeyBox;
+  /** tests: a fake cloud */
+  fetch?: typeof fetch;
+}
+
+/** What the client reads; never a login or a token. */
+export interface RenphoStatus {
+  /** the server is set up for it */
+  available: boolean;
+  connected: boolean;
+  /** last import that worked in full (ms) */
+  lastSyncAt: number | null;
+  lastError: string | null;
+  /** measurements imported from Renpho */
+  measures: number;
+}
+
+/** Why `connect` stored nothing: the HTTP status and the sentence for the member. */
+export class RenphoConnectError extends Error {
+  status: 400 | 502;
+  constructor(status: 400 | 502, message: string) {
+    super(message);
+    this.name = 'RenphoConnectError';
+    this.status = status;
+  }
+}
+
+/** The sealed login no longer opens (another SECRET_KEY): the link is cut. */
+class Unreadable extends Error {}
+/** The member left (or connected again) while the cloud was answering: this import writes nothing more. */
+class Gone extends Error {}
+
+const sentenceOf = (kind: RenphoErrorKind): string =>
+  kind === 'credentials' ? CREDENTIALS : kind === 'rate' ? RATE : kind === 'no-answer' ? NO_ANSWER : UNEXPECTED;
+
+/** Only what says where it failed: the kind and the step, a code or field names; never a value. */
+const logFailure = (err: unknown) =>
+  console.error(err instanceof RenphoError ? `renpho: ${err.kind}${err.where ? ` (${err.where})` : ''}` : `renpho: import failed (${err instanceof Error ? err.name : 'error'})`);
+
+type Row = {
+  user_id: number; login_cipher: Uint8Array | null; token_cipher: Uint8Array | null; connected_at: number;
+  last_sync_at: number | null; last_try_at: number | null; retry_after: number | null; last_error: string | null; classic_rows: string | null;
+};
+type Parsed = { measure: BodyMeasure; raw: RawMeasure };
+
+export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: () => number }) {
+  const { db, config, now } = o;
+  const cloud = createRenphoCloud({ fetch: config.fetch, now });
+
+  const rowOf = (userId: number) => db.prepare('SELECT * FROM renpho WHERE user_id = ?').get(userId) as Row | undefined;
+  const setError = (userId: number, message: string) => db.prepare('UPDATE renpho SET last_error = ? WHERE user_id = ?').run(message, userId);
+  /** the login and the token are forgotten, the reason stays for the Settings screen; nothing is tried until `connect` */
+  const cut = (userId: number, message: string) => db.prepare('UPDATE renpho SET login_cipher = NULL, token_cipher = NULL, last_error = ? WHERE user_id = ?').run(message, userId);
+
+  const loginOf = (userId: number, sealed: Uint8Array): { email: string; password: string } | null => {
+    const text = config.box.open(sealed, userId);
+    try {
+      const v = text === null ? null : JSON.parse(text);
+      return typeof v?.email === 'string' && typeof v?.password === 'string' ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  /** the sealed session, when it opens and is not known to have expired */
+  const sessionOf = (userId: number, sealed: Uint8Array | null): RenphoSession | null => {
+    const text = sealed ? config.box.open(sealed, userId) : null;
+    try {
+      const v = text === null ? null : JSON.parse(text);
+      if (typeof v?.token !== 'string' || typeof v?.renphoUserId !== 'string') return null;
+      const expAt = typeof v.expAt === 'number' ? v.expAt : null;
+      return expAt !== null && expAt <= now() ? null : { token: v.token, renphoUserId: v.renphoUserId, expAt };
+    } catch {
+      return null;
+    }
+  };
+  const sealSession = (userId: number, s: RenphoSession) => config.box.seal(JSON.stringify(s), userId);
+
+  /**
+   * One import: the body-composition store newest first, then each classic table. Never throws: the failure is stored
+   * for the Settings screen. `given`: the session of a login just made (`connect`).
+   */
+  async function importRun(userId: number, given?: RenphoSession): Promise<void> {
+    const row = rowOf(userId);
+    if (!row?.login_cipher) return;
+    const sealedLogin = row.login_cipher;
+    const link = row.connected_at;
+    /** the link this import started with is still there */
+    const still = () => !!db.prepare('SELECT 1 FROM renpho WHERE user_id = ? AND login_cipher IS NOT NULL AND connected_at = ?').get(userId, link);
+    db.prepare('UPDATE renpho SET last_try_at = ? WHERE user_id = ?').run(now(), userId);
+
+    // one session object for the whole import (the client keeps the table list per session object)
+    let session = given ?? sessionOf(userId, row.token_cipher);
+    let loggedIn = !!given;
+    async function login(): Promise<RenphoSession> {
+      const creds = loginOf(userId, sealedLogin);
+      if (!creds) throw new Unreadable();
+      loggedIn = true;
+      session = await cloud.login(creds.email, creds.password);
+      if (!still()) throw new Gone();
+      db.prepare('UPDATE renpho SET token_cipher = ? WHERE user_id = ?').run(sealSession(userId, session), userId);
+      return session;
+    }
+    /** a call with the session in hand; a dead token costs one login and one more try, once per import */
+    async function call<T>(f: (s: RenphoSession) => Promise<T>): Promise<T> {
+      const s = session ?? (await login());
+      try {
+        return await f(s);
+      } catch (err) {
+        if (!(err instanceof RenphoError) || err.kind !== 'token' || loggedIn) throw err;
+        return f(await login());
+      }
+    }
+
+    const parse = (raws: RawMeasure[]): Parsed[] => raws.flatMap((raw) => {
+      const measure = measureOf(raw);
+      return measure ? [{ measure, raw }] : [];
+    });
+    const unknownOf = (rows: Parsed[]): Parsed[] => {
+      const known = knownIds(db, userId, RENPHO, rows.map((r) => r.measure.sourceId));
+      return rows.filter((r) => !known.has(r.measure.sourceId));
+    };
+    /** saves the new measurements, then the weight of each day they touch; nothing once the member has left */
+    function write(rows: Parsed[]): void {
+      if (!still()) throw new Gone();
+      if (rows.length === 0) return;
+      saveMeasures(db, userId, RENPHO, rows);
+      for (const day of new Set(rows.map((r) => r.measure.date))) {
+        const kg = dayMeasures(db, userId, { from: day, to: day })[0]?.weightKg;
+        try {
+          if (kg != null) recordBodyWeight(db, userId, day, kg, RENPHO, now());
+        } catch {
+          // a weight the app does not take: that day keeps what it had
+        }
+      }
+    }
+
+    // ids met in the body-composition store during this import: their classic copy is not kept
+    const bodyIds = new Set<string>();
+    /** newest first: stop at the first page that brings nothing new */
+    async function readBodyComposition(): Promise<void> {
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const raws = await call((s) => cloud.bodyCompositionPage(s, page));
+        if (raws.length === 0) return;
+        const rows = parse(raws);
+        for (const r of rows) bodyIds.add(r.measure.sourceId);
+        const fresh = unknownOf(rows);
+        write(fresh);
+        if (fresh.length === 0) return;
+      }
+    }
+    /**
+     * Oldest first: each table is read from the page of the last rows read, while a page brings something new. That
+     * first page, already known as a rule, never stops it. A table never read yet is read up to its end.
+     */
+    async function readClassic(): Promise<void> {
+      const tables = await call((s) => cloud.classicTables(s));
+      const counts = readCounts(row!.classic_rows);
+      let budget = MAX_PAGES;
+      for (const table of tables) {
+        const read = counts[table];
+        const first = read === undefined ? 1 : Math.floor(read / PAGE_SIZE) + 1;
+        for (let page = first; budget > 0; page++, budget--) {
+          const raws = await call((s) => cloud.classicPage(s, table, page));
+          if (raws.length === 0) break;
+          const fresh = unknownOf(parse(raws).filter((r) => !bodyIds.has(r.measure.sourceId)));
+          write(fresh);
+          counts[table] = Math.max(counts[table] ?? 0, (page - 1) * PAGE_SIZE + raws.length);
+          db.prepare('UPDATE renpho SET classic_rows = ? WHERE user_id = ?').run(JSON.stringify(counts), userId);
+          if (fresh.length === 0 && read !== undefined && page !== first) break;
+        }
+      }
+    }
+
+    try {
+      // a store that fails does not keep the other from being read; the first error is the one shown
+      let failed: unknown = null;
+      for (const store of [readBodyComposition, readClassic]) {
+        try {
+          await store();
+        } catch (err) {
+          const stopsAll = err instanceof Gone || err instanceof Unreadable || (err instanceof RenphoError && (err.kind === 'credentials' || err.kind === 'rate'));
+          if (stopsAll) throw err;
+          failed ??= err;
+        }
+      }
+      if (failed !== null) throw failed;
+      if (still()) db.prepare('UPDATE renpho SET last_sync_at = ?, last_error = NULL, retry_after = NULL WHERE user_id = ?').run(now(), userId);
+    } catch (err) {
+      if (err instanceof Gone || !still()) return;
+      if (err instanceof Unreadable) return void cut(userId, UNREADABLE);
+      logFailure(err);
+      if (!(err instanceof RenphoError)) return void setError(userId, NO_ANSWER);
+      if (err.kind === 'credentials') cut(userId, CREDENTIALS);
+      else if (err.kind === 'rate') db.prepare('UPDATE renpho SET retry_after = ?, last_error = ? WHERE user_id = ?').run(now() + (err.retryAfterMs ?? 0), RATE, userId);
+      else setError(userId, sentenceOf(err.kind));
+    }
+  }
+
+  // one import at a time per member
+  const running = new Map<number, Promise<void>>();
+  function start(userId: number, given?: RenphoSession): Promise<void> {
+    const job = importRun(userId, given)
+      .catch((err) => logFailure(err))
+      .finally(() => running.delete(userId));
+    running.set(userId, job);
+    return job;
+  }
+
+  function status(userId: number): RenphoStatus {
+    const r = rowOf(userId);
+    return { available: true, connected: !!r?.login_cipher, lastSyncAt: r?.last_sync_at ?? null, lastError: r?.last_error ?? null, measures: countMeasures(db, userId, RENPHO) };
+  }
+
+  return {
+    status,
+
+    /**
+     * Logs in first: nothing is stored when the login fails (RenphoConnectError, 400 for a refused login, 502 otherwise).
+     * Then the login and the token are kept sealed and the history is imported before answering.
+     */
+    async connect(userId: number, email: string, password: string): Promise<RenphoStatus> {
+      let session: RenphoSession;
+      try {
+        session = await cloud.login(email, password);
+      } catch (err) {
+        if (err instanceof RenphoError && err.kind === 'credentials') throw new RenphoConnectError(400, WRONG_LOGIN);
+        logFailure(err);
+        throw new RenphoConnectError(502, err instanceof RenphoError ? sentenceOf(err.kind) : NO_ANSWER);
+      }
+      // an import of the link before ends first
+      await running.get(userId);
+      // connected_at tells this link from the one before: an import of the old one writes nothing more.
+      // classic_rows stays: the measurements stay too, reading the classic tables resumes where it was.
+      const at = Math.max(now(), (rowOf(userId)?.connected_at ?? 0) + 1);
+      db.prepare(
+        `INSERT INTO renpho (user_id, login_cipher, token_cipher, connected_at, last_sync_at, last_try_at, retry_after, last_error, classic_rows)
+         VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL)
+         ON CONFLICT(user_id) DO UPDATE SET login_cipher = excluded.login_cipher, token_cipher = excluded.token_cipher, connected_at = excluded.connected_at,
+           last_sync_at = NULL, last_try_at = NULL, retry_after = NULL, last_error = NULL`,
+      ).run(userId, config.box.seal(JSON.stringify({ email: email.trim(), password }), userId), sealSession(userId, session), at);
+      await start(userId, session);
+      return status(userId);
+    },
+
+    /** « Importer maintenant ». Does nothing while an import runs, or before the time Renpho asked to wait. Never rejects. */
+    async sync(userId: number): Promise<RenphoStatus> {
+      const row = rowOf(userId);
+      if (!running.has(userId) && row?.login_cipher && (row.retry_after ?? 0) <= now()) await start(userId);
+      return status(userId);
+    },
+
+    /** Forgets the link (login, token, how far each table was read); `withData` also removes the measurements and the weights from Renpho. */
+    leave(userId: number, withData: boolean): RenphoStatus {
+      db.prepare('DELETE FROM renpho WHERE user_id = ?').run(userId);
+      if (withData) deleteMeasures(db, userId, RENPHO);
+      return status(userId);
+    },
+
+    /** The background beat: each connected member whose last try is 6 hours old or more, one after the other. Never rejects. */
+    async tick(nowMs: number): Promise<void> {
+      try {
+        const due = db
+          .prepare('SELECT user_id FROM renpho WHERE login_cipher IS NOT NULL AND COALESCE(last_try_at, 0) <= ? AND COALESCE(retry_after, 0) <= ? ORDER BY user_id')
+          .all(nowMs - SYNC_EVERY_MS, nowMs) as { user_id: number }[];
+        for (const { user_id } of due) if (!running.has(user_id)) await start(user_id);
+      } catch (err) {
+        console.error(`renpho: tick failed (${err instanceof Error ? err.name : 'error'})`);
+      }
+    },
+  };
+}
+export type Renpho = ReturnType<typeof createRenpho>;
+
+/** The rows read per classic table; an empty object when there is none or it does not parse. */
+function readCounts(text: string | null): Record<string, number> {
+  try {
+    const v = text ? JSON.parse(text) : null;
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return {};
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, number] => Number.isSafeInteger(e[1]) && (e[1] as number) >= 0));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * `GET /api/renpho` (status), `POST …/connect` {email, password}, `POST …/sync` and `DELETE /api/renpho` (`?data=1` also
+ * removes what was imported). `service` null: the server is not set up for it (status says so, the rest is 404).
+ */
+export function renphoRoutes(app: Hono, o: { service: Renpho | null; me: (c: Context) => number }): void {
+  const { service, me } = o;
+  const OFF: RenphoStatus = { available: false, connected: false, lastSyncAt: null, lastError: null, measures: 0 };
+
+  for (const path of ['/api/renpho', '/api/renpho/*']) {
+    app.use(path, async (c, next) => {
+      await next();
+      c.res.headers.set('Cache-Control', 'private, no-store');
+    });
+  }
+
+  app.get('/api/renpho', (c) => c.json(service ? service.status(me(c)) : OFF));
+
+  app.post('/api/renpho/connect', async (c) => {
+    if (!service) return c.json({ error: 'indisponible' }, 404);
+    const body = (await c.req.json().catch(() => null)) as { email?: unknown; password?: unknown } | null;
+    const email = typeof body?.email === 'string' ? body.email.trim() : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    if (!email || !password || email.length > MAX_FIELD || password.length > MAX_FIELD) return c.json({ error: BAD_LOGIN }, 400);
+    try {
+      return c.json(await service.connect(me(c), email, password));
+    } catch (err) {
+      if (err instanceof RenphoConnectError) return c.json({ error: err.message }, err.status);
+      throw err;
+    }
+  });
+
+  app.post('/api/renpho/sync', async (c) => {
+    if (!service) return c.json({ error: 'indisponible' }, 404);
+    const uid = me(c);
+    if (!service.status(uid).connected) return c.json({ error: NOT_CONNECTED }, 409);
+    return c.json(await service.sync(uid));
+  });
+
+  app.delete('/api/renpho', (c) => {
+    if (!service) return c.json({ error: 'indisponible' }, 404);
+    return c.json(service.leave(me(c), c.req.query('data') === '1'));
+  });
+}

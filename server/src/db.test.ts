@@ -88,6 +88,16 @@ test('opening twice changes nothing', () => {
   assert.equal(getUserSetting(db, 1, 'restSeconds'), '75');
 });
 
+test('a Renpho link table from before classic_rows gets the column, its rows kept', () => {
+  const raw = legacyDb();
+  raw.exec(`CREATE TABLE renpho (
+    user_id INTEGER PRIMARY KEY, login_cipher BLOB, token_cipher BLOB, connected_at INTEGER NOT NULL,
+    last_sync_at INTEGER, last_try_at INTEGER, retry_after INTEGER, last_error TEXT
+  ); INSERT INTO renpho (user_id, connected_at) VALUES (1, 5);`);
+  const db = openDb(raw);
+  assert.deepEqual({ ...one(db, 'SELECT user_id, connected_at, classic_rows FROM renpho') }, { user_id: 1, connected_at: 5, classic_rows: null });
+});
+
 test('a fresh database seeds the programme for member 1 only', () => {
   const db = openDb(new DatabaseSync(':memory:'));
   assert.equal(count(db, 'users'), 1);

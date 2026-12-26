@@ -8,6 +8,7 @@ import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, 
 import { parseProfile, readProfile } from './equipment.ts';
 import { isImplement, parseGear, readGear } from './gear.ts';
 import { createGoogleHealth, googleHealthRoutes, type GoogleHealthConfig } from './googleHealth.ts';
+import { createRenpho, renphoRoutes, type RenphoConfig } from './renpho.ts';
 import { cleanBodyKg, deleteBodyWeight, latestBodyWeights, listBodyWeights, MANUAL, recordBodyWeight } from './bodyWeight.ts';
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
@@ -54,8 +55,10 @@ export interface AppOptions {
   onNotify?: (job: Promise<unknown>) => void;
   /** body weight read from Google Health; absent or null = the server is not set up for it */
   googleHealth?: GoogleHealthConfig | null;
+  /** body composition read from the Renpho cloud; absent or null = the server is not set up for it (no SECRET_KEY) */
+  renpho?: RenphoConfig | null;
   /**
-   * receives, once, the background beat (the automatic weekly reviews, the Google Health imports) when there is anything
+   * receives, once, the background beat (the automatic weekly reviews, the Google Health and Renpho imports) when there is anything
    * to run: the caller decides when it beats (a timer in `index.ts`, by hand in tests)
    */
   onTick?: (tick: (nowMs: number) => Promise<void>) => void;
@@ -128,7 +131,7 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, googleHealth = null, onNotify, onTick }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, googleHealth = null, renpho = null, onNotify, onTick }: AppOptions): Hono {
   const app = new Hono();
   const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
   const garmin: GarminFor =
@@ -292,6 +295,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       aiReview: ai ? reportCard(db, uid) : null,
       // body weight from Google Health: null when the server is not set up for it
       googleHealth: googleHealth ? { connected: !!db.prepare('SELECT 1 FROM google_health WHERE user_id = ? AND token_cipher IS NOT NULL').get(uid) } : null,
+      // body composition from the Renpho cloud: null when the server is not set up for it
+      renpho: renpho ? { connected: !!db.prepare('SELECT 1 FROM renpho WHERE user_id = ? AND login_cipher IS NOT NULL').get(uid) } : null,
       exercises: (q.exercises.all(uid) as unknown as ExerciseRow[]).map(exerciseJson),
       workouts: (q.workouts.all(uid) as unknown as WorkoutRow[]).map(workoutJson),
       schedule,
@@ -731,8 +736,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
   const health = googleHealth ? createGoogleHealth({ db, config: googleHealth, now }) : null;
   googleHealthRoutes(app, { service: health, me });
 
+  // ---- Renpho: the member's body composition, imported by itself ----
+  const scale = renpho ? createRenpho({ db, config: renpho, now }) : null;
+  renphoRoutes(app, { service: scale, me });
+
   // ---- the background beat: each job looks at what is due and never rejects; they do not wait for each other ----
-  const beats = [reviewer?.tick, health?.tick].filter((b) => b !== undefined);
+  const beats = [reviewer?.tick, health?.tick, scale?.tick].filter((b) => b !== undefined);
   if (beats.length) onTick?.(async (nowMs) => { await Promise.all(beats.map((beat) => beat(nowMs))); });
 
   // ---- Web Push: the caller's own devices only; endpoints and keys are never returned ----

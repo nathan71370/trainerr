@@ -112,6 +112,17 @@ test('a wrong password is \'credentials\'', async () => {
   assert.equal(fake.calls.length, 2, 'one request per attempt, never a retry');
 });
 
+test('a login refused with a code that says the login is wrong is \'credentials\'; any other code is \'refused\'', async () => {
+  const answer = (code: unknown) => (async () => new Response(JSON.stringify({ code, msg: 'x' }))) as typeof fetch;
+  for (const code of [106, 140, 1004, 1009, 20001, 20004, 50005, '106']) {
+    assert.equal(await kindOf(createRenphoCloud({ fetch: answer(code), now: () => NOW }).login(EMAIL, PASSWORD)), 'credentials', String(code));
+  }
+  // a protocol change must read as an unexpected answer, never unlink the members
+  for (const code of [20002, 500, 401, 0, 102, 99999]) {
+    assert.equal(await kindOf(createRenphoCloud({ fetch: answer(code), now: () => NOW }).login(EMAIL, PASSWORD)), 'refused', String(code));
+  }
+});
+
 test('a login answered 101 without a token or an id is \'refused\'', async () => {
   const answers = [{ login: {} }, { login: { token: 'T' } }, { login: { id: 12 } }, {}, null, 'text', { login: { token: '', id: 12 } }];
   for (const data of answers) {
@@ -367,7 +378,7 @@ test('the probe fails with the error kind: at the login, or later with what it c
   await assert.rejects(probe(wrong.cloud, EMAIL, 'wrong-password'), (err: unknown) => {
     assert.ok(err instanceof ProbeFailure);
     assert.equal(err.kind, 'credentials');
-    assert.equal(err.output, 'login: failed (credentials) - login: code 20002');
+    assert.equal(err.output, 'login: failed (credentials) - login: code 50005');
     assert.equal(`${err.message} ${err.output}`.includes('wrong-password'), false);
     return true;
   });

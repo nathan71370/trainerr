@@ -82,7 +82,9 @@ export function fakeRenpho(o: {
     if (url.host !== 'cloud.renpho.com') throw new Error(`unexpected host ${url.host}`);
 
     if (url.pathname === LOGIN) {
-      if (body?.login?.email !== o.email || body?.login?.password !== o.password) return envelope(20002, 'account or password error');
+      // the real cloud answers 106 to an unknown e-mail
+      if (body?.login?.email !== o.email) return envelope(106, 'account does not exist');
+      if (body?.login?.password !== o.password) return envelope(50005, 'account or password error');
       state.live = `FAKE-TOKEN-${++state.logins}`;
       return envelope(101, 'success', { login: { id: FAKE_USER_ID, token: state.live, expAt: o.expAt === undefined ? 1_900_000_000 : o.expAt, email: o.email, accountName: 'Member' }, bindingList: [] });
     }

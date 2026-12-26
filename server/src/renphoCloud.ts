@@ -23,9 +23,15 @@ const BODY_COMPOSITION = 'RenphoHealth/scale/queryBodyCompositionMeasureData';
 const CLASSIC = 'RenphoHealth/scale/queryAllMeasureDataList';
 
 const TIMEOUT_MS = 10_000;
-const PAGE_SIZE = 100;
+/** rows asked per page */
+export const PAGE_SIZE = 100;
 const OK = 101;
 const TOKEN_DEAD = new Set([401, 403, 40001]);
+/**
+ * The login codes that say the login itself is wrong (unknown e-mail: 106, wrong password, account locked…). Any other
+ * code is an unexpected answer: a protocol change must not read as a wrong password and unlink the members.
+ */
+const LOGIN_REFUSED = new Set([106, 140, 1004, 1009, 20001, 20004, 50005]);
 /** how long to stay away after a 429 that does not say */
 const RATE_DEFAULT_MS = 15 * 60_000;
 const RATE_MAX_MS = 24 * 3_600_000;
@@ -230,7 +236,7 @@ export function createRenphoCloud(o: { fetch?: typeof fetch; now: () => number }
         bindingList: { deviceTypes: SCALE_TYPES },
       };
       const { code, data } = await post(LOGIN, encrypt(body), null);
-      if (code !== OK) throw new RenphoError('credentials', undefined, `login: code ${code}`);
+      if (code !== OK) throw new RenphoError(LOGIN_REFUSED.has(code) ? 'credentials' : 'refused', undefined, `login: code ${code}`);
       const payload = open(data);
       const login = obj(obj(payload)?.login);
       const token = typeof login?.token === 'string' ? login.token : '';

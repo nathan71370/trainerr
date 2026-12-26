@@ -75,11 +75,14 @@ const googleHealth = googleHealthFromEnv(process.env, aiBox);
 if (!googleHealth && (process.env.GOOGLE_HEALTH_CLIENT_ID || process.env.GOOGLE_HEALTH_CLIENT_SECRET)) {
   console.log('Google Health désactivé : il faut GOOGLE_HEALTH_CLIENT_ID, GOOGLE_HEALTH_CLIENT_SECRET, APP_URL et SECRET_KEY.');
 }
-// The background beat (automatic weekly reviews, Google Health imports) every 5 minutes; the timer never keeps the process alive.
+// Body composition from a Renpho scale: the members' logins are sealed, so it needs SECRET_KEY too.
+const renpho = aiBox ? { box: aiBox } : null;
+if (!renpho) console.log('Balance Renpho désactivée : SECRET_KEY (16 caractères au moins) n’est pas défini.');
+// The background beat (automatic weekly reviews, Google Health and Renpho imports) every 5 minutes; the timer never keeps the process alive.
 const onTick = (tick: (nowMs: number) => Promise<void>) => {
   setInterval(() => void tick(Date.now()), TICK_MS).unref();
 };
-const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push, ai, googleHealth, onTick });
+const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push, ai, googleHealth, renpho, onTick });
 
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin(LOCAL_USER_ID).status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);
