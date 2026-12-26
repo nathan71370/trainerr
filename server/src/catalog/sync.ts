@@ -3,7 +3,7 @@ import { SEED_EXERCISES } from '../seed.ts';
 import { LEGACY_ISOLATION_NOTES, LEGACY_LEG_RAISE_NOTES, LEGACY_PULLUP_NOTES, LEGACY_ROW_NAME } from '../migrations.ts';
 import { LOCAL_USER_ID } from '../users.ts';
 import { CATALOG } from './index.ts';
-import type { CatalogEntry } from './types.ts';
+import { disciplineOf, loadOf, type CatalogEntry } from './types.ts';
 
 const MARKER = 'migrated:catalogue-slugs';
 
@@ -118,6 +118,8 @@ interface CatalogRow {
   anim: string | null;
   garmin_category: string | null;
   garmin_name: string | null;
+  discipline: string;
+  load_kind: string | null;
 }
 
 /** Column values of an entry, in the order of the UPDATE and INSERT below. */
@@ -134,6 +136,8 @@ function valuesOf(e: CatalogEntry) {
     anim: e.anim,
     garmin_category: e.garmin?.[0] ?? null,
     garmin_name: e.garmin?.[1] ?? null,
+    discipline: disciplineOf(e),
+    load_kind: loadOf(e),
   };
 }
 
@@ -143,14 +147,14 @@ function valuesOf(e: CatalogEntry) {
  */
 export function syncCatalog(db: DatabaseSync, entries: CatalogEntry[] = CATALOG): void {
   inTransaction(db, () => {
-    const find = db.prepare('SELECT id, name, muscles, muscle_group, equipment, mode, weighted, unilateral, notes, anim, garmin_category, garmin_name FROM exercises WHERE slug = ?');
+    const find = db.prepare('SELECT id, name, muscles, muscle_group, equipment, mode, weighted, unilateral, notes, anim, garmin_category, garmin_name, discipline, load_kind FROM exercises WHERE slug = ?');
     const update = db.prepare(
       `UPDATE exercises SET name = ?, muscles = ?, muscle_group = ?, equipment = ?, mode = ?, weighted = ?, unilateral = ?, notes = ?, anim = ?,
-       garmin_category = ?, garmin_name = ? WHERE id = ?`,
+       garmin_category = ?, garmin_name = ?, discipline = ?, load_kind = ? WHERE id = ?`,
     );
     const insert = db.prepare(
-      `INSERT INTO exercises (slug, name, muscles, muscle_group, equipment, mode, weighted, unilateral, notes, anim, garmin_category, garmin_name, media, builtin, created_at, user_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, NULL)`,
+      `INSERT INTO exercises (slug, name, muscles, muscle_group, equipment, mode, weighted, unilateral, notes, anim, garmin_category, garmin_name, discipline, load_kind, media, builtin, created_at, user_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, NULL)`,
     );
     const now = Date.now();
     for (const e of entries) {

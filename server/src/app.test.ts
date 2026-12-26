@@ -37,6 +37,18 @@ test('the empty database is seeded with the exercises, workouts A/B/C and the sc
   cleanup();
 });
 
+test('GET /api/bootstrap gives each exercise its discipline, load and default springs', async () => {
+  const { json, cleanup } = setup();
+  const own = (await json('/api/exercises', post({ name: 'Mon développé maison', mode: 'reps', weighted: true }))).body.id;
+  const { body } = await json('/api/bootstrap?date=2026-11-06');
+  const pick = (e: Body) => ({ discipline: e.discipline, load: e.load, defaultSprings: e.defaultSprings });
+  const bySlug = (slug: string) => body.exercises.find((e: Body) => e.slug === slug);
+  assert.deepEqual(pick(bySlug('pullup')), { discipline: 'strength', load: 'none', defaultSprings: null });
+  assert.deepEqual(pick(bySlug(CATALOG.find((e) => e.weighted)!.slug)), { discipline: 'strength', load: 'kg', defaultSprings: null });
+  assert.deepEqual(pick(body.exercises.find((e: Body) => e.id === own)), { discipline: 'strength', load: 'kg', defaultSprings: null });
+  cleanup();
+});
+
 test('a database from before the anim column is migrated and the built-in exercises get their animation', async () => {
   const db = openDb(':memory:');
   db.exec('ALTER TABLE exercises DROP COLUMN anim');

@@ -28,6 +28,10 @@ export interface ExerciseRow {
   equipment: string | null;
   garmin_category: string | null;
   garmin_name: string | null;
+  /** 'strength' | 'pilates' | 'cardio'; a member's own exercise is 'strength' */
+  discipline: string;
+  /** 'kg' | 'springs' | 'none' (catalogue exercises); NULL on a member's own exercise = from `weighted` */
+  load_kind: string | null;
 }
 
 export interface WorkoutItemRow {
@@ -92,7 +96,9 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       muscle_group TEXT,
       equipment TEXT,
       garmin_category TEXT,
-      garmin_name TEXT
+      garmin_name TEXT,
+      discipline TEXT NOT NULL DEFAULT 'strength',
+      load_kind TEXT
     );
     CREATE TABLE IF NOT EXISTS workouts (
       id INTEGER PRIMARY KEY,
@@ -277,6 +283,9 @@ function migrateSchema(db: DatabaseSync): void {
     if (!cols.includes(col)) db.exec(`ALTER TABLE exercises ADD COLUMN ${col} TEXT`);
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS exercises_by_slug ON exercises (slug) WHERE slug IS NOT NULL');
+  // Pilates and cardio: each exercise has a discipline and what its sets are loaded with (written by the catalogue sync).
+  if (!cols.includes('discipline')) db.exec("ALTER TABLE exercises ADD COLUMN discipline TEXT NOT NULL DEFAULT 'strength'");
+  if (!cols.includes('load_kind')) db.exec('ALTER TABLE exercises ADD COLUMN load_kind TEXT');
   // SQLite refuses ADD COLUMN ... REFERENCES with a non-NULL default: migrated databases get the column without the foreign key (member 1 always exists).
   if (!wcols.includes('user_id')) db.exec('ALTER TABLE workouts ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1');
   if (!scols.includes('user_id')) db.exec('ALTER TABLE sessions ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1');

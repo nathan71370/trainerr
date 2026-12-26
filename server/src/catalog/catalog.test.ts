@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CATALOG, validateCatalog } from './index.ts';
 import { LEGACY_ENTRIES } from './entries/legacy.ts';
-import { MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
+import { disciplineOf, loadOf, MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
 import { SEED_EXERCISES } from '../seed.ts';
 import { BY_ANIM } from '../garmin.ts';
 
@@ -42,6 +42,36 @@ test('validateCatalog reports each kind of problem', () => {
   hasProblem([entry({ garmin: ['NOT_A_CATEGORY', null] })], /garmin/i);
   // accepted: a known category with no name, no anim, no Garmin link
   assert.deepEqual(problemsOf([entry({ garmin: ['ROW', null], anim: null }), entry({ slug: 'no-garmin', name: 'Sans Garmin', garmin: null })]), []);
+});
+
+test('every existing entry is strength, loaded in kg when weighted, else none', () => {
+  for (const e of CATALOG) {
+    assert.equal(disciplineOf(e), 'strength', e.slug);
+    assert.equal(loadOf(e), e.weighted ? 'kg' : 'none', e.slug);
+  }
+});
+
+test('validateCatalog reports the discipline and load problems', () => {
+  const pilates = (over: Partial<CatalogEntry> = {}) => entry({ discipline: 'pilates', load: 'springs', defaultSprings: 2, garmin: null, ...over });
+  const cardio = (over: Partial<CatalogEntry> = {}) => entry({ discipline: 'cardio', mode: 'time', load: 'none', garmin: null, ...over });
+  // accepted: a Pilates entry with its springs, a cardio entry, a strength one with its load said
+  assert.deepEqual(problemsOf([pilates({ defaultSprings: 0 }), cardio({ slug: 'bike', name: 'Vélo' }), entry({ slug: 'loaded', name: 'Chargé', weighted: true, load: 'kg' })]), []);
+  hasProblem([entry({ discipline: 'yoga' as never })], /discipline/i);
+  hasProblem([entry({ load: 'bricks' as never })], /load/i);
+  hasProblem([entry({ weighted: true, load: 'none' })], /kg/i);
+  hasProblem([entry({ weighted: false, load: 'kg' })], /kg/i);
+  hasProblem([pilates({ defaultSprings: undefined })], /defaultSprings/i);
+  hasProblem([pilates({ defaultSprings: 6 })], /defaultSprings/i);
+  hasProblem([pilates({ defaultSprings: -1 })], /defaultSprings/i);
+  hasProblem([pilates({ defaultSprings: 1.5 })], /defaultSprings/i);
+  hasProblem([entry({ defaultSprings: 2 })], /defaultSprings/i);
+  hasProblem([cardio({ defaultSprings: 2 })], /defaultSprings/i);
+  hasProblem([pilates({ load: 'none', defaultSprings: undefined })], /pilates/i);
+  hasProblem([cardio({ mode: 'reps' })], /cardio/i);
+  hasProblem([cardio({ load: 'springs', defaultSprings: 2 })], /cardio/i);
+  hasProblem([entry({ load: 'springs', defaultSprings: 2 })], /strength/i);
+  hasProblem([pilates({ garmin: ['CORE', null] })], /garmin/i);
+  hasProblem([cardio({ garmin: ['CORE', null] })], /garmin/i);
 });
 
 test('every seeded exercise has a legacy entry with the same text', () => {

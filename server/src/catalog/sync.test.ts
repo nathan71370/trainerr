@@ -160,3 +160,18 @@ test('the frozen legacy name to slug map equals the legacy entries of today', ()
   // a rename in entries/legacy.ts must be a conscious decision: the frozen map keeps the OLD name
   assert.deepEqual([...FROZEN_LEGACY_SLUGS].sort(), LEGACY_ENTRIES.map((e) => [e.name, e.slug]).sort());
 });
+
+test('discipline and load are synced', () => {
+  const db = openDb(new DatabaseSync(':memory:'));
+  const notes = 'Une consigne assez longue pour passer la validation du catalogue sans aucun problème.';
+  const weighted = CATALOG.find((e) => e.weighted)!;
+  const reformer = { ...CATALOG.find((e) => !e.weighted)!, slug: 'test-reformer', name: 'Exercice au reformer', notes, garmin: null, discipline: 'pilates' as const, load: 'springs' as const, defaultSprings: 2 };
+  syncCatalog(db, [weighted, reformer]);
+  const row = (slug: string) => one(db, 'SELECT id, discipline, load_kind FROM exercises WHERE slug = ?', slug);
+  assert.deepEqual({ ...row(weighted.slug), id: 0 }, { id: 0, discipline: 'strength', load_kind: 'kg' });
+  const before = row('test-reformer');
+  assert.deepEqual({ ...before, id: 0 }, { id: 0, discipline: 'pilates', load_kind: 'springs' });
+  // a discipline changed in code updates the row in place
+  syncCatalog(db, [weighted, { ...reformer, discipline: 'cardio', mode: 'time', load: 'none', defaultSprings: undefined }]);
+  assert.deepEqual(row('test-reformer'), { id: before.id, discipline: 'cardio', load_kind: 'none' });
+});

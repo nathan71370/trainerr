@@ -2,6 +2,7 @@
 import type { Context, Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
 import { CATALOG, type CatalogEntry } from '../catalog/index.ts';
+import { disciplineOf, type Discipline } from '../catalog/types.ts';
 import { available, parseProfile, type EquipmentProfile } from '../equipment.ts';
 import { appendWorkouts, fillEmptyDays, inTransaction, parseItems, setScheduleDay, type NewWorkout } from '../programme.ts';
 import { isValidDate } from '../weekly.ts';
@@ -161,8 +162,9 @@ const GOAL_TEXT: Record<Goal, string> = { muscle: 'build muscle', strength: 'get
 
 const equipmentText = (p: EquipmentProfile) => (p.mode === 'gym' ? 'a full gym' : p.items.length ? `at home with: ${p.items.join(', ')} (and bodyweight)` : 'at home, bodyweight only');
 
-/** The catalogue entries this equipment allows, as the model sees them. */
-export const allowedCatalogue = (profile: EquipmentProfile): CatalogEntry[] => CATALOG.filter((e) => available(e.equipment, profile));
+/** The catalogue entries of one discipline this equipment allows, as the model sees them. */
+export const allowedCatalogue = (profile: EquipmentProfile, discipline: Discipline = 'strength'): CatalogEntry[] =>
+  CATALOG.filter((e) => disciplineOf(e) === discipline && available(e.equipment, profile));
 
 export function programmeTask(form: ProgrammeForm, history: HistoryWeek[] | null): Task {
   const lines = [

@@ -109,3 +109,11 @@ test('a fresh database seeds the programme for member 1 only', () => {
   assert.equal(getUserSetting(db, 1, 'restSeconds'), '90');
   assert.equal(getSetting(db, 'restSeconds'), undefined);
 });
+
+test('an old database gains exercises.discipline and load_kind', () => {
+  const db = openDb(legacyDb());
+  // a member's own exercise: strength, its load read from weighted
+  assert.deepEqual({ ...one(db, 'SELECT discipline, load_kind FROM exercises WHERE id = 1') }, { discipline: 'strength', load_kind: null });
+  // a built-in gets both from the catalogue
+  assert.deepEqual({ ...one(db, "SELECT discipline, load_kind FROM exercises WHERE slug = 'pullup'") }, { discipline: 'strength', load_kind: 'none' });
+});

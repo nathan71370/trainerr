@@ -65,7 +65,7 @@ const boot: Bootstrap = {
   aiReview: null,
   googleHealth: null,
   renpho: null,
-  exercises: [{ id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [] }],
+  exercises: [{ id: 1, name: 'Dips', muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null, builtin: true, slug: null, group: null, equipment: [], discipline: 'strength', load: 'none', defaultSprings: null }],
   workouts: [workout],
   schedule: [null, null, null, null, null, null, null],
   today: { date: '2026-12-14', weekday: 0, workoutId: null, sessionId: null },

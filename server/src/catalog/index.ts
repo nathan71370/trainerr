@@ -13,7 +13,7 @@ import { LEGACY_ENTRIES } from './entries/legacy.ts';
 import { QUADRICEPS_ENTRIES } from './entries/quadriceps.ts';
 import { SHOULDERS_ENTRIES } from './entries/shoulders.ts';
 import { TRICEPS_ENTRIES } from './entries/triceps.ts';
-import { EQUIPMENT, MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
+import { DISCIPLINES, disciplineOf, EQUIPMENT, LOAD_KINDS, loadOf, MAX_SPRINGS, MUSCLE_GROUPS, type CatalogEntry } from './types.ts';
 
 export type { CatalogEntry } from './types.ts';
 
@@ -25,6 +25,25 @@ const MIN_NOTES = 60;
 /** Garmin accepts only the pairs it knows: those of BY_ANIM, or one of their categories with no name. */
 const GARMIN_PAIRS = new Set(Object.values(BY_ANIM).map(([c, n]) => `${c}/${n}`));
 const GARMIN_CATEGORIES = new Set(Object.values(BY_ANIM).map(([c]) => c));
+
+/** Discipline and load rules of one entry: springs only on Pilates, kilograms only when weighted, no Garmin outside strength. */
+function disciplineProblems(e: CatalogEntry): string[] {
+  const problems: string[] = [];
+  if (e.discipline !== undefined && !(DISCIPLINES as readonly string[]).includes(e.discipline)) return [`unknown discipline ${e.discipline}`];
+  if (e.load !== undefined && !(LOAD_KINDS as readonly string[]).includes(e.load)) return [`unknown load ${e.load}`];
+  const discipline = disciplineOf(e);
+  const load = loadOf(e);
+  if ((load === 'kg') !== e.weighted) problems.push(`load 'kg' if and only if weighted (load ${load}, weighted ${e.weighted})`);
+  if (load === 'springs') {
+    const n = e.defaultSprings;
+    if (n === undefined || !Number.isInteger(n) || n < 0 || n > MAX_SPRINGS) problems.push(`defaultSprings must be an integer from 0 to ${MAX_SPRINGS}`);
+  } else if (e.defaultSprings !== undefined) problems.push(`defaultSprings only on a springs load`);
+  if (discipline === 'pilates' && load !== 'springs') problems.push(`pilates needs load 'springs'`);
+  if (discipline === 'cardio' && (e.mode !== 'time' || load !== 'none')) problems.push(`cardio needs mode 'time' and load 'none'`);
+  if (discipline === 'strength' && load === 'springs') problems.push(`strength never has load 'springs'`);
+  if (discipline !== 'strength' && e.garmin !== null) problems.push(`Garmin must be null outside strength`);
+  return problems;
+}
 
 /** Problems of a list of entries; empty when it is valid. */
 export function validateCatalog(entries: CatalogEntry[]): string[] {
@@ -48,6 +67,7 @@ export function validateCatalog(entries: CatalogEntry[]): string[] {
       const ok = name === null ? GARMIN_CATEGORIES.has(category) : GARMIN_PAIRS.has(`${category}/${name}`);
       if (!ok) problems.push(`${at}: Garmin ${category}/${name ?? 'null'} not accepted`);
     }
+    problems.push(...disciplineProblems(e).map((p) => `${at}: ${p}`));
   }
   return problems;
 }

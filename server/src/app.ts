@@ -5,6 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileS
 import { randomBytes } from 'node:crypto';
 import { extname, join } from 'node:path';
 import { getUserSetting, setUserSetting, type ExerciseRow, type WorkoutItemRow, type WorkoutRow } from './db.ts';
+import { CATALOG } from './catalog/index.ts';
 import { parseProfile, readProfile } from './equipment.ts';
 import { isImplement, parseGear, readGear } from './gear.ts';
 import { createGoogleHealth, googleHealthRoutes, type GoogleHealthConfig } from './googleHealth.ts';
@@ -80,6 +81,8 @@ const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInt
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const str = (v: unknown, max = 200): string | undefined => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
 
+const CATALOG_BY_SLUG = new Map(CATALOG.map((e) => [e.slug, e]));
+
 function exerciseJson(r: ExerciseRow) {
   return {
     id: r.id,
@@ -96,6 +99,10 @@ function exerciseJson(r: ExerciseRow) {
     slug: r.slug,
     group: r.muscle_group,
     equipment: r.equipment ? (JSON.parse(r.equipment) as string[]) : [],
+    discipline: r.discipline,
+    load: r.load_kind ?? (r.weighted === 1 ? 'kg' : 'none'),
+    // no column: read from the code catalogue
+    defaultSprings: (r.slug === null ? undefined : CATALOG_BY_SLUG.get(r.slug)?.defaultSprings) ?? null,
   };
 }
 

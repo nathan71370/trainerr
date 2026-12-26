@@ -6,6 +6,14 @@ export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 export const EQUIPMENT = ['bodyweight', 'dumbbells', 'barbell', 'ez-bar', 'bench', 'pull-up-bar', 'dip-station', 'bands', 'kettlebell', 'ab-wheel', 'cable', 'machine', 'smith', 'leg-press'] as const;
 export type Equipment = (typeof EQUIPMENT)[number];
 
+/** Same lists and constant as server/src/catalog/types.ts (library.test.ts checks they match). */
+export const DISCIPLINES = ['strength', 'pilates', 'cardio'] as const;
+export type Discipline = (typeof DISCIPLINES)[number];
+/** What a set is loaded with: kilograms, springs of a reformer, or nothing. */
+export type LoadKind = 'kg' | 'springs' | 'none';
+/** Springs of a reformer: a set uses 0 to MAX_SPRINGS of them. */
+export const MAX_SPRINGS = 5;
+
 export type EquipmentProfile = { mode: 'gym' } | { mode: 'home'; items: Equipment[] };
 
 /** What a weighted exercise is loaded on (same list as server/src/gear.ts). `dumbbells`: a pair, the logged weight is one dumbbell's; `dumbbell`: a single one. */
@@ -94,6 +102,12 @@ export interface Exercise {
   slug: string | null;
   group: MuscleGroup | null;
   equipment: Equipment[];
+  /** 'strength' for a member's own exercise */
+  discipline: Discipline;
+  /** a member's own exercise: 'kg' when weighted, else 'none' */
+  load: LoadKind;
+  /** springs exercises of the catalogue only: the springs a new item starts with */
+  defaultSprings: number | null;
 }
 
 export interface WorkoutItem {

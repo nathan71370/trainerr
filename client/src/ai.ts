@@ -164,7 +164,7 @@ export function draftProgram(draft: ProgrammeDraft, described: DraftExercise[]):
   const bySlug = new Map(described.map((e, i) => [e.slug, { id: i + 1, e }]));
   const exercises: Exercise[] = described.map((e, i) => ({
     id: i + 1, name: e.name, muscles: '', mode: e.mode, weighted: false, unilateral: false, notes: '', media: null, anim: e.anim,
-    builtin: true, slug: e.slug, group: null, equipment: [],
+    builtin: true, slug: e.slug, group: null, equipment: [], discipline: 'strength', load: 'none', defaultSprings: null,
   }));
   const workouts = draft.workouts.map((w, wi) => ({
     id: wi + 1,

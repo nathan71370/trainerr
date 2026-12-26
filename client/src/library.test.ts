@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { EQUIPMENT as SERVER_EQUIPMENT, MUSCLE_GROUPS as SERVER_GROUPS } from '../../server/src/catalog/types.ts';
+import { DISCIPLINES as SERVER_DISCIPLINES, EQUIPMENT as SERVER_EQUIPMENT, MAX_SPRINGS as SERVER_MAX_SPRINGS, MUSCLE_GROUPS as SERVER_GROUPS } from '../../server/src/catalog/types.ts';
 import { KNOWN_ANIMS } from '../../server/src/catalog/anims.ts';
-import { EQUIPMENT, MUSCLE_GROUPS } from './types';
+import { DISCIPLINES, EQUIPMENT, MAX_SPRINGS, MUSCLE_GROUPS } from './types';
 import { ANIM_LIST } from './anim/catalog';
 import { EQUIPMENT_LABELS, GROUP_LABELS, filterExercises, substitutes, type LibraryFilter } from './library';
 import type { Equipment, Exercise, MuscleGroup } from './types';
@@ -12,6 +12,11 @@ describe('exercise library', () => {
     expect([...EQUIPMENT]).toEqual([...SERVER_EQUIPMENT]);
   });
 
+  test('the client and the server share the same disciplines and the same spring count', () => {
+    expect([...DISCIPLINES]).toEqual([...SERVER_DISCIPLINES]);
+    expect(MAX_SPRINGS).toBe(SERVER_MAX_SPRINGS);
+  });
+
   test('the server knows exactly the figures of the client', () => {
     expect([...KNOWN_ANIMS]).toEqual(ANIM_LIST.map((a) => a.slug));
   });
@@ -19,7 +24,7 @@ describe('exercise library', () => {
 
 const ex = (id: number, name: string, group: MuscleGroup | null, equipment: Equipment[] = []): Exercise => ({
   id, name, muscles: '', mode: 'reps', weighted: false, unilateral: false, notes: '', media: null, anim: null,
-  builtin: group !== null, slug: group ? `s${id}` : null, group, equipment,
+  builtin: group !== null, slug: group ? `s${id}` : null, group, equipment, discipline: 'strength', load: 'none', defaultSprings: null,
 });
 const ALL: Exercise[] = [
   ex(1, 'Squat barre', 'quadriceps', ['barbell']),

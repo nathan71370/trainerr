@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { CATALOG } from '../catalog/index.ts';
 import type { EquipmentProfile } from '../equipment.ts';
 import { setupMembers, setup, testAi, post, put } from '../testHelpers.ts';
@@ -8,6 +9,7 @@ import { saveMeasures, type BodyMeasure } from '../bodyMeasures.ts';
 import { recordBodyWeight } from '../bodyWeight.ts';
 import { addDays } from '../weekly.ts';
 import { analysisTask, cleanAnalysis, type ProgrammeView } from './analysis.ts';
+import type { HistoryDetail, HistoryWeek } from './context.ts';
 
 const KEY = 'sk-ant-api03-FAKE-0123456789-abcd';
 const WEIGHTED = CATALOG.filter((e) => e.weighted && e.mode === 'reps' && e.equipment.every((t) => t === 'bodyweight' || t === 'dumbbells' || t === 'barbell'));
@@ -914,4 +916,44 @@ test('a change that rounds to zero is written without a sign', () => {
   assert.ok(t.user.includes('weight (kg): 71.4 (0.0)'));
   assert.ok(t.user.includes('body fat (%): 18 (0.0)'));
   assert.equal(t.user.includes('-0.0'), false);
+});
+
+/** A gym member with one workout and two weeks of history: the input the frozen strength request was written from. */
+const FIXED = {
+  programme: [
+    {
+      id: 3, name: 'Haut du corps',
+      items: [
+        { ref: 'pullup', name: 'Tractions', mode: 'reps', weighted: false, sets: 4, min: 5, max: 8, weight: null, restSeconds: 150, note: '', implement: 'none' },
+        { ref: 'barbell-bench-press', name: 'Développé couché', mode: 'reps', weighted: true, sets: 3, min: 6, max: 10, weight: 50, restSeconds: null, note: 'Omoplates serrées.', implement: 'barbell' },
+      ],
+    },
+  ] as ProgrammeView,
+  history: [
+    { start: '2026-10-26', sessions: 1, sets: 6, volumeKg: 1250, exercises: [
+      { ref: 'pullup', name: 'Tractions', bestSet: { weight: null, reps: 7, seconds: null }, sessions: 1 },
+      { ref: 'barbell-bench-press', name: 'Développé couché', bestSet: { weight: 50, reps: 9, seconds: null }, sessions: 1 },
+    ] },
+    { start: '2026-11-02', sessions: 1, sets: 7, volumeKg: 1310, exercises: [
+      { ref: 'pullup', name: 'Tractions', bestSet: { weight: null, reps: 8, seconds: null }, sessions: 1 },
+      { ref: 'barbell-bench-press', name: 'Développé couché', bestSet: { weight: 50, reps: 10, seconds: null }, sessions: 1 },
+    ] },
+  ] as HistoryWeek[],
+  detail: [
+    { ref: 'pullup', name: 'Tractions', sessions: [
+      { date: '2026-10-29', sets: [{ reps: 7, seconds: null, weight: null }, { reps: 6, seconds: null, weight: null }, { reps: 5, seconds: null, weight: null }] },
+      { date: '2026-11-05', sets: [{ reps: 8, seconds: null, weight: null }, { reps: 7, seconds: null, weight: null }, { reps: 6, seconds: null, weight: null }, { reps: 5, seconds: null, weight: null }] },
+    ] },
+    { ref: 'barbell-bench-press', name: 'Développé couché', sessions: [
+      { date: '2026-10-29', sets: [{ reps: 9, seconds: null, weight: 50 }, { reps: 8, seconds: null, weight: 50 }, { reps: 8, seconds: null, weight: 50 }] },
+      { date: '2026-11-05', sets: [{ reps: 10, seconds: null, weight: 50 }, { reps: 9, seconds: null, weight: 50 }, { reps: 8, seconds: null, weight: 50 }] },
+    ] },
+  ] as HistoryDetail[],
+  profile: { mode: 'gym' } as const,
+  today: '2026-11-06',
+};
+
+test('the strength request is byte-identical to the one before Pilates', () => {
+  const frozen = JSON.parse(readFileSync(new URL('./testdata/analysis-strength-gym.json', import.meta.url), 'utf8'));
+  assert.deepEqual(analysisTask(FIXED), frozen);
 });

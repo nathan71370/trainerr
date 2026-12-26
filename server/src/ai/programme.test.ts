@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { CATALOG } from '../catalog/index.ts';
 import type { EquipmentProfile } from '../equipment.ts';
 import { openDb } from '../db.ts';
 import { setupMembers, setup, testAi, post, put, TEST_NOW } from '../testHelpers.ts';
 import { AiFailure } from './ask.ts';
-import { cleanProgramme, parseForm } from './programme.ts';
+import { cleanProgramme, parseForm, programmeTask } from './programme.ts';
 
 const KEY = 'sk-ant-api03-FAKE-0123456789-abcd';
 const BARE = CATALOG.filter((e) => e.equipment.every((t) => t === 'bodyweight'));
@@ -432,3 +433,8 @@ test('without sign-in the local member can build and apply', async () => {
 
 void TEST_NOW;
 void openDb;
+
+test('the strength request is byte-identical to the one before Pilates', () => {
+  const frozen = JSON.parse(readFileSync(new URL('./testdata/programme-strength-gym.json', import.meta.url), 'utf8'));
+  assert.deepEqual(programmeTask({ goal: 'muscle', level: 'beginner', sessionsPerWeek: 3, minutes: 45, equipment: GYM, notes: '' }, null), frozen);
+});
