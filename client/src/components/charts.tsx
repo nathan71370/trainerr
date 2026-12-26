@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { niceRange, niceTicks } from '../stats';
 
-function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -68,7 +68,7 @@ export interface Datum {
 }
 
 /** Forgets the bar or point under the finger when the tap lands outside the chart. */
-function useActive(count: number): [number | null, (i: number | null) => void, RefObject<HTMLDivElement | null>] {
+export function useActive(count: number): [number | null, (i: number | null) => void, RefObject<HTMLDivElement | null>] {
   const [active, setActive] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -169,17 +169,21 @@ export interface LinePoint {
   display: string;
 }
 
-/** A line with a dot per session; the vertical axis frames the values instead of starting at zero. */
-export function LineChart({ title, summary, tools, points, domain, startLabel, endLabel, empty }: { title: ReactNode; summary: ReactNode; tools?: ReactNode; points: LinePoint[]; domain: [number, number]; startLabel: string; endLabel: string; empty: string }) {
+/**
+ * A line with a dot per session; the vertical axis frames the values instead of starting at zero.
+ * With `dots`, those are drawn as small marks on their own (the raw values) and `points` is a line with no dot of its
+ * own (their trend), which is what the finger reads.
+ */
+export function LineChart({ title, summary, tools, points, dots, domain, startLabel, endLabel, empty }: { title: ReactNode; summary: ReactNode; tools?: ReactNode; points: LinePoint[]; dots?: LinePoint[]; domain: [number, number]; startLabel: string; endLabel: string; empty: string }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [active, setActive, box] = useActive(points.length);
   const cur = active === null ? null : points[active];
 
   let body: ReactNode = null;
-  if (points.length === 0) {
+  if (points.length === 0 && !dots?.length) {
     body = <div className="blank chart-empty">{empty}</div>;
   } else if (width > 0) {
-    const values = points.map((p) => p.value);
+    const values = [...points, ...(dots ?? [])].map((p) => p.value);
     const ticks = niceRange(Math.min(...values), Math.max(...values));
     const lo = ticks[0];
     const hi = ticks[ticks.length - 1];
@@ -191,6 +195,7 @@ export function LineChart({ title, summary, tools, points, domain, startLabel, e
     const y = (v: number) => TOP + innerH - ((v - lo) / (hi - lo)) * innerH;
     const nearest = (clientX: number, svg: SVGSVGElement) => {
       const px = clientX - svg.getBoundingClientRect().left;
+      if (points.length === 0) return null;
       let best = 0;
       points.forEach((p, i) => {
         if (Math.abs(x(p.t) - px) < Math.abs(x(points[best].t) - px)) best = i;
@@ -222,10 +227,12 @@ export function LineChart({ title, summary, tools, points, domain, startLabel, e
           {endLabel}
         </text>
         {cur && <line className="cursor" x1={x(cur.t)} x2={x(cur.t)} y1={TOP} y2={TOP + innerH} />}
-        {points.length > 1 && <path className="line" d={points.map((p, i) => `${i === 0 ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.value).toFixed(1)}`).join('')} />}
-        {points.map((p, i) => (
-          <circle key={p.key} className={`dot${active === i ? ' on' : ''}`} cx={x(p.t)} cy={y(p.value)} r={active === i ? 5.5 : points.length > 40 ? 2.5 : 3.5} />
-        ))}
+        {dots?.map((p) => <circle key={p.key} className="dot raw" cx={x(p.t)} cy={y(p.value)} r={dots.length > 40 ? 2 : 2.5} />)}
+        {/* a trend is daily: a day without one breaks its line instead of bridging the gap */}
+        {points.length > 1 && <path className="line" d={points.map((p, i) => `${i === 0 || (dots && p.t - points[i - 1].t > 1) ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.value).toFixed(1)}`).join('')} />}
+        {points.map((p, i) =>
+          dots && points.length > 1 && active !== i ? null : <circle key={p.key} className={`dot${active === i ? ' on' : ''}`} cx={x(p.t)} cy={y(p.value)} r={active === i ? 5.5 : points.length > 40 ? 2.5 : 3.5} />,
+        )}
         <rect className="hit" x={0} y={0} width={width} height={HEIGHT} />
       </svg>
     );

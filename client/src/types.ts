@@ -35,6 +35,48 @@ export interface BodyWeight {
   source: string;
 }
 
+/** Same as server/src/body.ts: the member's body trends over a period (private, own stats only). */
+export type BodyMetric = 'weight' | 'fat' | 'muscle' | 'water' | 'visceral';
+export type BodyZone = 'arms' | 'trunk' | 'legs';
+
+export interface BodyDayValue {
+  date: string;
+  value: number;
+}
+
+export interface BodyMetricSummary {
+  /** the day values of the period */
+  values: BodyDayValue[];
+  /** mean of the 7 days ending each day (at least 3 values), one point per day that has one */
+  trend: BodyDayValue[];
+  latest: number | null;
+  /** last trend minus first, null under 14 days between them */
+  change: number | null;
+}
+
+export interface BodyZoneSummary {
+  zone: BodyZone;
+  latestKg: number | null;
+  change: number | null;
+  /** muscle of the left and right limb at the last measure that has both (null for the trunk) */
+  left: number | null;
+  right: number | null;
+  /** one per week of the period (`start` = the Monday): muscle trend at its end, sets done on the zone */
+  weeks: { start: string; muscleKg: number | null; sets: number }[];
+}
+
+export interface BodySummary {
+  from: string;
+  to: string;
+  metrics: Record<BodyMetric, BodyMetricSummary>;
+  /** [] when no measure has zones */
+  zones: BodyZoneSummary[];
+  /** sets of exercises with no muscle group, in the listed weeks */
+  uncountedSets: number;
+  /** ms of the last scale measure, null without any */
+  lastMeasureAt: number | null;
+}
+
 export interface Exercise {
   id: number;
   name: string;

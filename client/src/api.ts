@@ -1,6 +1,6 @@
 import { currentPage, loginHref, SignedOutError } from './account';
 import type { AiSettings, AiSettingsBody, ApplyBody, Report, ProgrammeBody, ProgrammeProposal, ReviewSettings, ReviewState } from './ai';
-import type { BodyWeight, Bootstrap, EquipmentProfile, Gear, NotificationPrefs, Exercise, FeedPage, GarminStatus, GoogleHealthStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, RenphoStatus, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
+import type { BodySummary, BodyWeight, Bootstrap, EquipmentProfile, Gear, NotificationPrefs, Exercise, FeedPage, GarminStatus, GoogleHealthStatus, McpToken, Me, Member, MemberDetail, MemberProgram, Profile, RenphoStatus, SessionDetail, StatsSummary, WeeklySummary, Workout, WorkoutItem } from './types';
 
 export class ApiError extends Error {
   /** `code`: the machine code of an AI error (`no_key`, `limit`…); the message is the sentence to show */
@@ -67,6 +67,8 @@ export const api = {
   },
   setBodyWeight: (date: string, kg: number) => call<BodyWeight>(`/api/body-weights/${date}`, { method: 'PUT', body: json({ kg }) }),
   deleteBodyWeight: (date: string) => call<{ ok: true }>(`/api/body-weights/${date}`, { method: 'DELETE' }),
+  /** One's own body trends and zones over a period; without `from`: since the first weigh-in. */
+  body: (from: string | null, to: string) => call<BodySummary>(`/api/body?${from ? `from=${from}&` : ''}to=${to}`),
 
   finishSession: (s: { workoutId: number; date: string; startedAt: number; finishedAt: number; sets: { exerciseId: number; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt?: number }[] }) =>
     call<{ id: number; xp: number; profile: Profile }>('/api/sessions', { method: 'POST', body: json(s) }, { ownSignOut: true }),

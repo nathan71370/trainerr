@@ -4,11 +4,13 @@ import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { plural } from '../format';
 import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange } from '../weekly';
-import { betterSet, bucketLabel, bucketTitle, exerciseKey, fmtDay, fmtHours, fmtInt, fmtRealLoad, loadPeriod, metricsFor, PERIODS, periodRange, savePeriod, type Period } from '../stats';
+import { betterSet, bucketLabel, bucketTitle, dayNumber, exerciseKey, fmtDay, fmtHours, fmtInt, fmtRealLoad, loadPeriod, metricsFor, PERIODS, periodRange, savePeriod, type Period } from '../stats';
 import { BarChart, ChartCard, LineChart, SplitBars, type Datum } from '../components/charts';
 import { Top } from '../components/ui';
+import { BodyBlock } from '../components/BodyBlock';
+import { hasComposition } from '../body';
 import { bodyKgText } from '../bodyWeight';
-import type { BodyWeight, Delta, StatsExercise, StatsSummary } from '../types';
+import type { BodySummary, BodyWeight, Delta, StatsExercise, StatsSummary } from '../types';
 
 /** Exercises listed before « Voir les N exercices ». */
 const SHORT_LIST = 8;
@@ -17,7 +19,6 @@ const fmtRange = (from: string, to: string, today: string) => {
   const text = fmtWeekRange(from, to);
   return from.slice(0, 4) === to.slice(0, 4) && to.slice(0, 4) !== today.slice(0, 4) ? `${text} ${to.slice(0, 4)}` : text;
 };
-const dayNumber = (date: string) => Math.round(Date.parse(`${date}T12:00:00Z`) / 86_400_000);
 
 /**
  * Stats over a chosen period: every figure and chart below is recomputed by the server for that period.
@@ -31,19 +32,19 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
   const [data, setData] = useState<{ period: Period; stats: StatsSummary } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  // one's own stats only: the body weights noted over the period (never asked for another member)
-  const [body, setBody] = useState<{ period: Period; entries: BodyWeight[] } | null>(null);
+  // one's own stats only: the body weights and scale measures of the period (never asked for another member)
+  const [body, setBody] = useState<{ period: Period; summary: BodySummary } | null>(null);
 
   useEffect(() => {
     if (memberId !== undefined) return;
     let stale = false;
     const { from, to } = periodRange(period, today);
-    api.bodyWeights(from, to)
-      .then((entries) => {
-        if (!stale) setBody({ period, entries });
+    api.body(from, to)
+      .then((summary) => {
+        if (!stale) setBody({ period, summary });
       })
       .catch(() => {
-        // the curve is a bonus: without it the stats still show
+        // the body block is a bonus: without it the stats still show
         if (!stale) setBody(null);
       });
     return () => {
@@ -112,7 +113,15 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
       ) : (
         <div className="weekly" style={loading ? { opacity: 0.5 } : undefined} aria-busy={loading}>
           <Report s={s} />
-          {memberId === undefined && body && body.period === data?.period && <BodyWeightChart entries={body.entries} from={s.from} to={s.to} />}
+          {memberId === undefined &&
+            body &&
+            body.period === data?.period &&
+            (hasComposition(body.summary) ? (
+              <BodyBlock s={body.summary} />
+            ) : (
+              // without any scale measure: the body-weight chart as it always was
+              <BodyWeightChart entries={body.summary.metrics.weight.values.map((v) => ({ date: v.date, kg: v.value }))} from={s.from} to={s.to} />
+            ))}
         </div>
       )}
     </>
@@ -204,7 +213,7 @@ function Report({ s }: { s: StatsSummary }) {
 }
 
 /** The body weight noted over the period: a curve, or the value alone when there is a single entry; nothing without any. */
-function BodyWeightChart({ entries, from, to }: { entries: BodyWeight[]; from: string; to: string }) {
+function BodyWeightChart({ entries, from, to }: { entries: Pick<BodyWeight, 'date' | 'kg'>[]; from: string; to: string }) {
   if (entries.length === 0) return null;
   const first = entries[0];
   const last = entries[entries.length - 1];

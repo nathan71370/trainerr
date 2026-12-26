@@ -76,6 +76,9 @@ export function bucketTitle(b: Pick<StatsBucket, 'start' | 'end' | 'partial'>, g
   return granularity === 'week' && !b.partial ? `semaine ${range}` : range;
 }
 
+/** A date as a count of days, to place it on a time axis. */
+export const dayNumber = (date: string) => Math.round(Date.parse(`${date}T12:00:00Z`) / 86_400_000);
+
 /** « 8 déc. » */
 export function fmtDay(date: string): string {
   const [, m, d] = date.split('-').map(Number);
