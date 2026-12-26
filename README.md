@@ -31,6 +31,7 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 - **Alone or with friends**: without any setup the app serves one person. Behind an OpenID Connect provider, everyone signs in and gets their own program, history, XP, Garmin link and MCP tokens, and a newcomer can start by copying a member's program.
 - **Notifications**: when a member finishes a session, the others get a push notification on the devices where they turned them on, and a like notifies the session's owner. Each member chooses whose sessions notify them and whether likes do. Needs sign-in (`AUTH_MODE=oidc`) and HTTPS; sessions saved more than 12 hours after they ended stay silent.
 - **Body weight**: note it yourself or let it arrive from Google Health; it stays private, draws a curve in the Stats and gives the real load on pull-ups and dips.
+- **Body composition**: link a Renpho scale and the fat, muscle, water and per-zone measurements arrive by themselves; only smoothed trends are shown, a "Body" block in the Stats sets them against training, and they stay private.
 - **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its sets, and the whole history can be sent in one click, without duplicates.
 - **MCP server**: a read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets an assistant read your program, sessions and weekly review.
 - **Installable**: a PWA with light and dark themes, made for a phone in the hand or a tablet across the room.
@@ -95,7 +96,7 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` and for Google Health |
 | `VAPID_SUBJECT` | contact given to the push services with notifications, an `https:` URL or a `mailto:` address; the VAPID keys are created in the database on first start | `APP_URL` |
 | `PUSH_HOSTS` | extra push-service hosts allowed as notification endpoints, comma-separated suffixes (the push services of Chrome, Firefox, Safari and Edge are always allowed) | unset |
-| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings and their Google Health link; without it the AI coach and Google Health are off. Keep it: changing it makes stored keys unreadable | unset |
+| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings their Google Health link and their Renpho link; without it the AI coach, Google Health and the Renpho link are off. Keep it: changing it makes stored keys unreadable | unset |
 | `AI_ALLOWED_HOSTS` | hosts on a private network that members may use as their AI service, comma-separated (`host` or `host:port`); public hosts need nothing | unset |
 | `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET` | OAuth client used to read the members' body weight from Google Health (see [Google Health](#google-health)); needs `SECRET_KEY` and `APP_URL` | unset |
 | `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |
