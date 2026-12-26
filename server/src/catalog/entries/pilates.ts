@@ -174,4 +174,46 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     discipline: 'pilates', load: 'springs', defaultSprings: 1,
     notes: 'Allongé sur le dos sur le chariot, une sangle dans chaque main, bras tendus vers le plafond, jambes tendues et serrées levées en diagonale. Enroule le buste jusqu’à t’asseoir en V, en équilibre sur les fesses, bras tendus parallèles aux jambes, puis redéroule lentement le dos. Les jambes ne descendent pas pendant que le buste monte.',
   },
+  {
+    slug: 'reformer-t-pull', name: 'Tirage en T', group: 'back', muscles: 'Haut du dos, arrière d’épaule, extenseurs du dos', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-t-pull', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 1,
+    notes: 'Allongé sur le ventre sur le long box, poitrine au bord côté sangles, jambes tendues serrées, une sangle dans chaque main, bras tendus pendant vers le sol. Ouvre les bras tendus sur les côtés et vers l’arrière, en T, en levant un peu la poitrine, puis laisse-les redescendre lentement. Les bras restent tendus : les coudes ne se plient pas pour tirer.',
+  },
+  {
+    slug: 'reformer-swan', name: 'Cygne sur le box', group: 'back', muscles: 'Extenseurs du dos, fessiers, triceps', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-swan', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 1,
+    notes: 'Allongé sur le ventre sur le long box, face à la barre, le bas des côtes au bord du box, jambes tendues serrées, mains sur la barre, coudes pliés. Tends les bras pour éloigner le chariot en levant la poitrine et la tête, comme un cygne, puis replie les bras et redescends lentement. Le bas du dos ne se tasse pas : tu t’allonges vers l’avant en montant.',
+  },
+  {
+    slug: 'reformer-backstroke', name: 'Backstroke', group: 'core', muscles: 'Abdominaux, épaules, fléchisseurs de hanche', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-backstroke', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Assis sur le long box, dos aux sangles, une sangle dans chaque main, dos arrondi, genoux ramenés vers la poitrine, mains devant le front. Tends en même temps bras et jambes vers le plafond, ouvre-les sur les côtés et ramène-les en cercle jusqu’à la position de départ. Le dos reste arrondi : la tête et les épaules ne retombent pas en arrière.',
+  },
+  {
+    slug: 'reformer-short-box-round-back', name: 'Short box dos rond', group: 'core', muscles: 'Abdominaux, fléchisseurs de hanche', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-short-box-round-back', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 4,
+    notes: 'Assis sur le short box posé en travers du chariot, face à la barre, pieds glissés sous la sangle, genoux légèrement fléchis, bras tendus devant toi. Enroule le bassin et descends vers l’arrière en arrondissant le dos en C, puis remonte en déroulant jusqu’à être assis droit. Le menton reste vers la poitrine : la tête ne part pas en arrière.',
+  },
+  {
+    slug: 'reformer-short-box-flat-back', name: 'Short box dos plat', group: 'core', muscles: 'Abdominaux, dos, fléchisseurs de hanche', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-short-box-flat-back', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 4,
+    notes: 'Assis sur le short box posé en travers du chariot, face à la barre, pieds glissés sous la sangle, mains derrière la tête, coudes ouverts, dos long. Bascule vers l’arrière d’un bloc, dos droit, jusqu’à environ 45 degrés, puis reviens assis droit. Le dos ne s’arrondit pas : de la tête au bassin, il reste une seule ligne droite.',
+  },
+  {
+    slug: 'reformer-short-box-side-reach', name: 'Short box inclinaison latérale', group: 'core', muscles: 'Obliques, carré des lombes, dorsaux', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: true, anim: 'reformer-short-box-side-reach', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 4,
+    notes: 'Assis de côté sur le short box posé en travers du chariot, pieds glissés sous la sangle l’un devant l’autre, bras tendus au-dessus de la tête. Incline le buste sur le côté vers le sol en gardant les bras dans le prolongement, puis remonte et étire-toi de l’autre côté ; change de côté à la fin de la série. Le buste ne tourne pas : il reste de face.',
+  },
+  {
+    slug: 'reformer-hamstring-curl', name: 'Leg curl sur le box', group: 'hamstrings', muscles: 'Ischio-jambiers, fessiers', equipment: ['reformer', 'reformer-box'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-hamstring-curl', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 1,
+    notes: 'Allongé sur le ventre sur le long box, face à la barre, mains sur la barre, jambes allongées, une sangle autour de chaque pied. Plie les genoux pour ramener les talons vers les fesses contre la sangle, puis tends lentement les jambes. Les hanches restent collées au box : le bassin ne se soulève pas quand les genoux se plient.',
+  },
 ];

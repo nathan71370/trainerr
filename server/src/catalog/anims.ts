@@ -194,6 +194,13 @@ export const KNOWN_ANIMS: readonly string[] = [
   'reformer-stomach-massage-flat',
   'reformer-mermaid',
   'reformer-teaser',
+  'reformer-t-pull',
+  'reformer-swan',
+  'reformer-backstroke',
+  'reformer-short-box-round-back',
+  'reformer-short-box-flat-back',
+  'reformer-short-box-side-reach',
+  'reformer-hamstring-curl',
   // cardio
   'exercise-bike',
 ];

@@ -13,7 +13,7 @@
  * - straps: `strap('haL')`, `strap('haR')` (or a foot) run from the risers to the hand.
  * Then shoot it with the figure-sheet harness and look at it at 44 px (.superpowers/sdd/2026-12-26-pilates-reformer/tools).
  */
-import { PROPORTIONS, polar, shift, side, type Anim, type Pose, type Pt } from '../core';
+import { PROPORTIONS, polar, shift, side, type Anim, type Part, type Pose, type Prop, type Pt } from '../core';
 import { bend } from '../poses';
 import { REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, REFORMER_REST_INSET, carriage, footbarToe, reformerBox, strap } from '../scenes';
 
@@ -400,6 +400,118 @@ function teaser(hipX: number, up: boolean): Pose {
 const teaserDown = teaser(82, false);
 const teaserUp = teaser(90, true);
 
+/*
+ * ---------- on the box: the long box along the carriage, against the shoulder rests; the short box across it ----------
+ * Face down towards the risers (T pull, like the pulling straps), face down towards the footbar with the hands on the bar
+ * (swan, hamstring curl), or sitting (backstroke on the long box, the short box series with the feet under the foot strap).
+ */
+
+/*
+ * T pull: face down on the long box, the arms hang straight down, then open out to the sides into a T, the chest up. The arms
+ * leave the picture plane: hanging they show 20 px a segment; open, seen a little from above as every side figure is, the
+ * near arm reaches towards the viewer and shows low, the far one away and shows high (15 px a segment): the V says "wide".
+ */
+function tPull(hipX: number, lift: number, open: boolean): Pose {
+  const hip: Pt = [hipX, BOX_Y];
+  const t = trunk(hip, 360 - lift, 345 - lift);
+  const kn = polar(hip, 190, THIGH);
+  const body = { ...t, kn, ft: polar(kn, 190, SHIN) };
+  if (!open) { const el = polar(t.sh, 90, 20); return side({ ...body, el, ha: polar(el, 90, 20) }); }
+  const shR = shift(t.sh, 4, -3);
+  const el = polar(t.sh, 150, 15);
+  const elR = polar(shR, 210, 15);
+  return side({ ...body, el, ha: polar(el, 150, 15), shR, elR, haR: polar(elR, 210, 15) });
+}
+const tHang = tPull(80, 0, false);
+const tOpen = tPull(92, 12, true);
+
+/** Face down on the long box towards the footbar, the carriage at home: the front edge of the box under the ribs, the hands on the bar. */
+function prone(hipX: number, deg: number, headDeg: number) {
+  const hip: Pt = [hipX, BOX_Y];
+  const t = trunk(hip, deg, headDeg);
+  // the hands on the footbar; bent, the elbows drop beside the box, back towards the ribs
+  const el = bend(t.sh, REFORMER_FOOTBAR, UPPER_ARM, FOREARM, [t.sh[0] + 10, 200]);
+  return { ...t, el, ha: REFORMER_FOOTBAR };
+}
+/*
+ * swan: face down on the long box towards the footbar, the lower ribs at its front edge, the hands on the bar; the arms
+ * straighten, push the carriage away and the chest and the head rise. The legs stay long, a little lower than the box.
+ */
+function swan(hipX: number, lift: number): Pose {
+  const t = prone(hipX, 182 + lift, 205 + lift);
+  return side({ ...t, ...legs(t.hip, 10) });
+}
+const swanLow = swan(108, 0);
+const swanHigh = swan(118, 26);
+
+/* backstroke: sitting on the long box, back to the risers, rounded; knees to the chest and hands at the forehead, then arms and legs reach up */
+function backstroke(hipX: number, reach: boolean): Pose {
+  const hip: Pt = [hipX, BOX_Y];
+  // the back rounded, leaning back 30°, the chin down
+  const t = trunk(hip, 300, 272);
+  if (reach) return side({ ...t, ...arms(t.sh, 240), ...legs(hip, 238) });
+  // a ball: the knees pulled in to the chest, the feet off the box, the hands at the forehead
+  const ha = shift(t.head, -8, -12);
+  const kn = polar(hip, 256, THIGH);
+  return side({ ...t, el: bend(t.sh, ha, UPPER_ARM, FOREARM, [t.sh[0] - 40, t.sh[1]]), ha, kn, ft: polar(kn, 140, SHIN) });
+}
+const backstrokeIn = backstroke(112, false);
+const backstrokeOut = backstroke(128, true);
+
+/*
+ * the short box series: the short box across the carriage against the shoulder rests, sitting on it facing the footbar,
+ * the feet flexed under the foot strap at the footbar end, the knees soft. Four springs: the carriage does not move.
+ */
+/** Where the hips sit on the short box, and where the ankles are held under the foot strap. */
+const SHORT_HIP: Pt = [104, BOX_Y];
+const STRAP_FT: Pt = [40, 158];
+/** The foot strap, from the frame at the footbar end up over the instep (a fixed band, not one of the riser straps). */
+const footStrap: Part = { kind: 'cable', from: [STRAP_FT[0] + 8, 178], to: 'ftL' };
+/** The flexed foot under the strap, the toes up. */
+const flexedFoot = (at: 'ftL' | 'ftR', ft: Pt): Prop => ({ kind: 'foot', at, toe: shift(ft, -3, -13) });
+const shortLegs = () => legsTo(SHORT_HIP, STRAP_FT);
+
+/* round back: the arms long in front, the pelvis tucks and the back rolls down into a C, the chin to the chest */
+function shortBoxRound(rolled: boolean): Pose {
+  const t = rolled ? trunk(SHORT_HIP, 310, 240) : trunk(SHORT_HIP, 266, 262);
+  return side({ ...t, ...arms(t.sh, rolled ? 198 : 184), ...shortLegs() });
+}
+
+/* flat back: the hands behind the head, the elbows wide; the back hinges back in one straight line, the head in line */
+function shortBoxFlat(deg: number): Pose {
+  const t = trunk(SHORT_HIP, deg, deg);
+  // the elbow wide, which shows forward of the face and a little up (short: it points at the viewer); the hand behind the head
+  const el = polar(t.sh, deg - 50, 24);
+  return side({ ...t, el, ha: polar(t.head, deg + 90, 9), ...shortLegs() });
+}
+
+/*
+ * side reach: sitting sideways on the short box, the feet one in front of the other under the strap; the trunk faces the
+ * viewer (the shoulders drawn apart), the arms long over the head. Up and over towards the footbar, then down sideways
+ * towards the risers.
+ */
+const SIDE_HIP: Pt = [100, BOX_Y];
+/** The near foot, under the strap in front of the far one. */
+const SIDE_FT = shift(STRAP_FT, -6, -3);
+function sideReach(deg: number, armDeg: number): Pose {
+  const t = trunk(SIDE_HIP, deg, deg);
+  const spine = polar(SIDE_HIP, deg, 52);
+  const shL = polar(spine, deg - 90, 10);
+  const shR = polar(spine, deg + 90, 10);
+  const el = polar(shL, armDeg, UPPER_ARM);
+  const elR = polar(shR, armDeg, UPPER_ARM);
+  const far = legsTo(SIDE_HIP, shift(STRAP_FT, 10, -5));
+  return side({ ...t, sh: shL, el, ha: polar(el, armDeg, FOREARM), shR, elR, haR: polar(elR, armDeg, FOREARM), ...legsTo(SIDE_HIP, SIDE_FT), knR: far.kn, ftR: far.ft });
+}
+
+/* hamstring curl: face down on the long box towards the footbar, the hands on the bar, the straps on the feet; the heels curl towards the seat */
+function hamstringCurl(curled: boolean): Pose {
+  const t = prone(110, 180, 205);
+  const kn = polar(t.hip, 0, THIGH);
+  // long, the feet a little up so that the straps pull; curled, the heels come over the knees towards the seat
+  return side({ ...t, kn, ft: polar(kn, curled ? 250 : 340, SHIN) });
+}
+
 export const PILATES_ANIMS: Anim[] = [
   {
     slug: 'reformer-footwork-heels', label: 'Footwork talons', view: 'side', dur: 2.6, scene: REFORMER,
@@ -559,5 +671,49 @@ export const PILATES_ANIMS: Anim[] = [
     slug: 'reformer-teaser', label: 'Teaser', view: 'side', dur: 3.6, scene: REFORMER,
     poses: [teaserDown, teaserUp],
     parts: [...carriage(...ride(teaserDown, teaserUp)), strap('haL'), strap('haR')],
+  },
+  {
+    slug: 'reformer-t-pull', label: 'Tirage en T', view: 'side', dur: 2.8, scene: REFORMER,
+    poses: [tHang, tOpen],
+    parts: [
+      ...carriage(...ride(tHang, tOpen)),
+      ...reformerBox(...ride(tHang, tOpen), 'long'),
+      strap('haL'),
+      strap('haR'),
+    ],
+  },
+  {
+    slug: 'reformer-swan', label: 'Cygne sur le box', view: 'side', dur: 3, scene: REFORMER,
+    poses: [swanLow, swanHigh],
+    parts: [...carriage(HOME, HOME + 10), ...reformerBox(HOME, HOME + 10, 'long')],
+  },
+  {
+    slug: 'reformer-backstroke', label: 'Backstroke', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [backstrokeIn, backstrokeOut],
+    parts: [...carriage(HOME, HOME + 16), ...reformerBox(HOME, HOME + 16, 'long'), strap('haL'), strap('haR')],
+  },
+  {
+    slug: 'reformer-short-box-round-back', label: 'Short box dos rond', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [shortBoxRound(false), shortBoxRound(true)],
+    props: [flexedFoot('ftL', STRAP_FT)],
+    parts: [...carriage(HOME, HOME), ...reformerBox(HOME, HOME, 'short'), footStrap],
+  },
+  {
+    slug: 'reformer-short-box-flat-back', label: 'Short box dos plat', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [shortBoxFlat(270), shortBoxFlat(316)],
+    props: [flexedFoot('ftL', STRAP_FT)],
+    parts: [...carriage(HOME, HOME), ...reformerBox(HOME, HOME, 'short'), footStrap],
+  },
+  {
+    slug: 'reformer-short-box-side-reach', label: 'Short box inclinaison latérale', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [sideReach(256, 238), sideReach(324, 318)],
+    props: [flexedFoot('ftL', SIDE_FT)],
+    parts: [...carriage(HOME, HOME), ...reformerBox(HOME, HOME, 'short'), footStrap],
+  },
+  {
+    slug: 'reformer-hamstring-curl', label: 'Leg curl sur le box', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [hamstringCurl(false), hamstringCurl(true)],
+    // the hands on the footbar hold the body: the carriage stays put
+    parts: [...carriage(HOME, HOME), ...reformerBox(HOME, HOME, 'long'), strap('ftL'), strap('ftR')],
   },
 ];

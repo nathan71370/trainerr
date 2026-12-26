@@ -515,6 +515,54 @@ describe('reformer and bike', () => {
     expect(strapsTo(figure('reformer-teaser'), 'haL').length, 'teaser: a strap to the hand').toBeGreaterThan(0);
   });
 
+  /** the figures of Task 8: on the long box, then on the short box across the carriage */
+  const LONG_BOX = ['reformer-t-pull', 'reformer-swan', 'reformer-backstroke', 'reformer-hamstring-curl'];
+  const SHORT_BOX = ['reformer-short-box-round-back', 'reformer-short-box-flat-back', 'reformer-short-box-side-reach'];
+  /** how far the box reaches along the carriage, in pose A */
+  const boxLength = (a: Anim) => { const xs = roleShapes(a, 'box')[0].flatMap((s) => shapePoints(s).map(([x]) => x)); return Math.max(...xs) - Math.min(...xs); };
+
+  test('box exercises lie or sit on the box', () => {
+    for (const slug of [...LONG_BOX, ...SHORT_BOX]) {
+      const lift = REFORMER_DECK_Y - figure(slug).poses[0].hip[1];
+      expect(Math.abs(lift - REFORMER_BOX_H), `${slug}: the hip on the box in pose A`).toBeLessThanOrEqual(6);
+    }
+    for (const slug of LONG_BOX) expect(boxLength(figure(slug)), `${slug}: the long box`).toBeGreaterThan(REFORMER_BOX_H * 2);
+  });
+
+  test('T pull opens the arms, swan lifts the chest', () => {
+    const [ta, tb] = figure('reformer-t-pull').poses;
+    expect(Math.abs(ta.haL[0] - ta.shL[0]), 'T pull: the arms hang under the shoulders in pose A').toBeLessThanOrEqual(6);
+    expect(ta.haL[1] - ta.shL[1], 'T pull: the arms hang down in pose A').toBeGreaterThan(30);
+    expect(tb.shL[0] - tb.haL[0], 'T pull: the arms open back towards the hips in pose B').toBeGreaterThan(15);
+    expect(ta.head[0], 'T pull: face down, the head towards the risers').toBeGreaterThan(ta.hip[0]);
+    expect(strapsTo(figure('reformer-t-pull'), 'haL').length, 'T pull: a strap to the hand').toBeGreaterThan(0);
+    const [sa, sb] = figure('reformer-swan').poses;
+    expect(sa.head[1] - sb.head[1], 'swan: the head rises').toBeGreaterThanOrEqual(20);
+    for (const pose of [sa, sb]) expect(dist(pose.haL, REFORMER_FOOTBAR), 'swan: the hands on the footbar').toBeLessThanOrEqual(4);
+  });
+
+  test('the short box series does not move the carriage', () => {
+    for (const slug of SHORT_BOX) {
+      const a = figure(slug);
+      const [ca, cb] = roleShapes(a, 'carriage');
+      expect(ca.map(shapePoints), slug).toEqual(cb.map(shapePoints));
+      // across the carriage: the box shows its width, shorter than twice its height
+      expect(boxLength(a), `${slug}: the short box`).toBeLessThan(REFORMER_BOX_H * 2);
+    }
+  });
+
+  test('hamstring curl bends the knees against a strap', () => {
+    const a = figure('reformer-hamstring-curl');
+    expect(strapsTo(a, 'ftL').length, 'a strap to the foot').toBeGreaterThan(0);
+    const knee = (p: Pose) => {
+      const u = [p.hip[0] - p.knL[0], p.hip[1] - p.knL[1]];
+      const v = [p.ftL[0] - p.knL[0], p.ftL[1] - p.knL[1]];
+      return (Math.acos((u[0] * v[0] + u[1] * v[1]) / (Math.hypot(u[0], u[1]) * Math.hypot(v[0], v[1]))) * 180) / Math.PI;
+    };
+    const [p, q] = a.poses;
+    expect(knee(p) - knee(q), 'the knee angle closes').toBeGreaterThan(40);
+  });
+
   test('pulling straps: prone on the long box, a strap in each drawn hand, the hands travel towards the hips', () => {
     const a = figure('reformer-pulling-straps');
     const straps = (a.parts ?? []).filter((p) => reformerRole(p) === 'strap');
