@@ -86,7 +86,8 @@ test('login sends platform web and appVersion below 8, and returns the session',
   assert.deepEqual(call.body, {
     questionnaire: {},
     login: { email: EMAIL, password: PASSWORD, areaCode: 'US', appRevision: '7.0.0', cellphoneType: 'web', systemType: '11', platform: 'web' },
-    bindingList: { deviceTypes: [] },
+    // an empty list makes the real cloud answer HTTP 500 for an account that exists
+    bindingList: { deviceTypes: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '0A', '0B', '0C', '0D', '0E', '0F', '10', '11', '12', '13', '14'] },
   });
   // the password only travels inside the encrypted body
   assert.equal(call.rawBody.includes(PASSWORD) || call.rawBody.includes(EMAIL), false);

@@ -57,6 +57,9 @@ export class RenphoError extends Error {
 /** The names of the fields of a value, never what they hold. */
 const shapeOf = (v: unknown): string => (Array.isArray(v) ? `array of ${v.length}` : typeof v === 'object' && v !== null ? `{${Object.keys(v).sort().join(', ')}}` : v === null ? 'null' : typeof v);
 
+/** The kinds of scales asked for at login ('01' to '14', hexadecimal). Never empty: the cloud answers HTTP 500 to an empty list for an account that exists. */
+const SCALE_TYPES = Array.from({ length: 0x14 }, (_, i) => (i + 1).toString(16).toUpperCase().padStart(2, '0'));
+
 /** `expAt` is in milliseconds, null when the cloud gave none that can be used. */
 export interface RenphoSession { token: string; renphoUserId: string; expAt: number | null }
 /** A measurement as the cloud sends it. */
@@ -224,7 +227,7 @@ export function createRenphoCloud(o: { fetch?: typeof fetch; now: () => number }
       const body = {
         questionnaire: {},
         login: { email: email.trim(), password, areaCode: 'US', appRevision: APP_VERSION, cellphoneType: PLATFORM, systemType: '11', platform: PLATFORM },
-        bindingList: { deviceTypes: [] },
+        bindingList: { deviceTypes: SCALE_TYPES },
       };
       const { code, data } = await post(LOGIN, encrypt(body), null);
       if (code !== OK) throw new RenphoError('credentials', undefined, `login: code ${code}`);
