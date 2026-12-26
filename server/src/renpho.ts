@@ -4,8 +4,11 @@
  * its member reads any of it.
  *
  * There is no OAuth at Renpho: the login itself (e-mail and password) is kept, sealed with the server's key box
- * (SECRET_KEY) like the AI keys, and so is the session token, reused until the cloud says it is dead. A password or a
- * token is never logged, never returned, never in an error.
+ * (SECRET_KEY) like the AI keys, and so is the session token, reused until the cloud says it is dead (its `expAt` is
+ * not trusted). A login can sign the member's phone app out, so there are as few as possible: the background beat logs
+ * in again at most once a day, « Synchroniser » not within the hour after a login, and a token refused right after the
+ * login that gave it is an unexpected answer, not a reason for another one. A password or a token is never logged,
+ * never returned, never in an error.
  */
 import type { Context, Hono } from 'hono';
 import type { DatabaseSync } from 'node:sqlite';
@@ -32,6 +35,12 @@ const NOT_CONNECTED = 'Renpho n’est pas connecté.';
 const SERVER_FAILED = 'L’import a échoué sur le serveur. Nouvel essai plus tard.';
 /** how long to stay away after a 429 that did not say */
 const RATE_FALLBACK_MS = 15 * 60_000;
+/** the background beat logs in again at most this often */
+const BEAT_LOGIN_EVERY_MS = 24 * 3_600_000;
+/** « Synchroniser » does not log in again within this time after a login */
+const SYNC_LOGIN_EVERY_MS = 3_600_000;
+const BEAT_TOO_SOON = 'La session Renpho a pris fin (connexion depuis l’application ?). Nouvel essai demain, ou appuie sur Synchroniser.';
+const SYNC_TOO_SOON = 'La session Renpho vient d’être refusée. Réessaie dans une heure.';
 
 export interface RenphoConfig {
   /** seals the login and the token */
@@ -66,6 +75,11 @@ export class RenphoConnectError extends Error {
 class Unreadable extends Error {}
 /** The member left (or connected again) while the cloud was answering: this import writes nothing more. */
 class Gone extends Error {}
+/** The token is dead and the last login is too recent for another one: the message is the sentence for the member. */
+class TooSoon extends Error {}
+
+/** Who asked for an import: the background beat, or the member (« Synchroniser », or `connect` with its own login). */
+type Asker = 'beat' | 'member';
 
 const sentenceOf = (kind: RenphoErrorKind): string =>
   kind === 'credentials' ? CREDENTIALS : kind === 'rate' ? RATE : kind === 'no-answer' ? NO_ANSWER : UNEXPECTED;
@@ -77,6 +91,7 @@ const logFailure = (err: unknown) =>
 type Row = {
   user_id: number; login_cipher: Uint8Array | null; token_cipher: Uint8Array | null; connected_at: number;
   last_sync_at: number | null; last_try_at: number | null; retry_after: number | null; last_error: string | null; classic_rows: string | null;
+  last_login_at: number | null;
 };
 type Parsed = { measure: BodyMeasure; raw: RawMeasure };
 
@@ -98,14 +113,13 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       return null;
     }
   };
-  /** the sealed session, when it opens and is not known to have expired */
+  /** the sealed session, when it opens; its `expAt` is not trusted: it is used until the cloud refuses it */
   const sessionOf = (userId: number, sealed: Uint8Array | null): RenphoSession | null => {
     const text = sealed ? config.box.open(sealed, userId) : null;
     try {
       const v = text === null ? null : JSON.parse(text);
       if (typeof v?.token !== 'string' || typeof v?.renphoUserId !== 'string') return null;
-      const expAt = typeof v.expAt === 'number' ? v.expAt : null;
-      return expAt !== null && expAt <= now() ? null : { token: v.token, renphoUserId: v.renphoUserId, expAt };
+      return { token: v.token, renphoUserId: v.renphoUserId, expAt: typeof v.expAt === 'number' ? v.expAt : null };
     } catch {
       return null;
     }
@@ -116,7 +130,7 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
    * One import: the body-composition store newest first, then each classic table. Never throws: the failure is stored
    * for the Settings screen. `given`: the session of a login just made (`connect`).
    */
-  async function importRun(userId: number, given?: RenphoSession): Promise<void> {
+  async function importRun(userId: number, asker: Asker, given?: RenphoSession): Promise<void> {
     const row = rowOf(userId);
     if (!row?.login_cipher) return;
     const sealedLogin = row.login_cipher;
@@ -131,20 +145,30 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
     async function login(): Promise<RenphoSession> {
       const creds = loginOf(userId, sealedLogin);
       if (!creds) throw new Unreadable();
+      const every = asker === 'beat' ? BEAT_LOGIN_EVERY_MS : SYNC_LOGIN_EVERY_MS;
+      if (row!.last_login_at !== null && now() - row!.last_login_at < every) throw new TooSoon(asker === 'beat' ? BEAT_TOO_SOON : SYNC_TOO_SOON);
       loggedIn = true;
+      // counted when tried: a login that went through but whose answer was lost may have signed the phone out all the same
+      db.prepare('UPDATE renpho SET last_login_at = ? WHERE user_id = ?').run(now(), userId);
       session = await cloud.login(creds.email, creds.password);
       if (!still()) throw new Gone();
       db.prepare('UPDATE renpho SET token_cipher = ? WHERE user_id = ?').run(sealSession(userId, session), userId);
       return session;
     }
-    /** a call with the session in hand; a dead token costs one login and one more try, once per import */
+    /**
+     * A call with the session in hand; a dead token costs one login and one more try, once per import. A token this
+     * import logged in for (or `connect` did) that is refused is an unexpected answer: no login again.
+     */
     async function call<T>(f: (s: RenphoSession) => Promise<T>): Promise<T> {
-      const s = session ?? (await login());
-      try {
-        return await f(s);
-      } catch (err) {
-        if (!(err instanceof RenphoError) || err.kind !== 'token' || loggedIn) throw err;
-        return f(await login());
+      for (;;) {
+        const s = session ?? (await login());
+        try {
+          return await f(s);
+        } catch (err) {
+          if (!(err instanceof RenphoError) || err.kind !== 'token') throw err;
+          if (loggedIn) throw new RenphoError('refused', undefined, 'token refused right after its login');
+          session = null;
+        }
       }
     }
 
@@ -217,7 +241,7 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
         try {
           await store();
         } catch (err) {
-          const stopsAll = err instanceof Gone || err instanceof Unreadable || (err instanceof RenphoError && (err.kind === 'credentials' || err.kind === 'rate'));
+          const stopsAll = err instanceof Gone || err instanceof Unreadable || err instanceof TooSoon || (err instanceof RenphoError && (err.kind === 'credentials' || err.kind === 'rate'));
           if (stopsAll) throw err;
           failed ??= err;
         }
@@ -227,6 +251,10 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
     } catch (err) {
       if (err instanceof Gone || !still()) return;
       if (err instanceof Unreadable) return void cut(userId, UNREADABLE);
+      if (err instanceof TooSoon) {
+        console.error(`renpho: token dead, no login again yet (${asker})`);
+        return void setError(userId, err.message);
+      }
       logFailure(err);
       if (!(err instanceof RenphoError)) return void setError(userId, SERVER_FAILED);
       if (err.kind === 'credentials') cut(userId, CREDENTIALS);
@@ -237,8 +265,8 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
 
   // one import at a time per member
   const running = new Map<number, Promise<void>>();
-  function start(userId: number, given?: RenphoSession): Promise<void> {
-    const job: Promise<void> = importRun(userId, given)
+  function start(userId: number, asker: Asker, given?: RenphoSession): Promise<void> {
+    const job: Promise<void> = importRun(userId, asker, given)
       .catch((err) => logFailure(err))
       // only its own entry: a job that ends late must not free the place of the one after it
       .finally(() => { if (running.get(userId) === job) running.delete(userId); });
@@ -260,6 +288,7 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
      */
     async connect(userId: number, email: string, password: string): Promise<RenphoStatus> {
       let session: RenphoSession;
+      const loggedInAt = now();
       try {
         session = await cloud.login(email, password);
       } catch (err) {
@@ -273,19 +302,19 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       // classic_rows stays: the measurements stay too, reading the classic tables resumes where it was.
       const at = Math.max(now(), (rowOf(userId)?.connected_at ?? 0) + 1);
       db.prepare(
-        `INSERT INTO renpho (user_id, login_cipher, token_cipher, connected_at, last_sync_at, last_try_at, retry_after, last_error, classic_rows)
-         VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL)
+        `INSERT INTO renpho (user_id, login_cipher, token_cipher, connected_at, last_sync_at, last_try_at, retry_after, last_error, classic_rows, last_login_at)
+         VALUES (?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?)
          ON CONFLICT(user_id) DO UPDATE SET login_cipher = excluded.login_cipher, token_cipher = excluded.token_cipher, connected_at = excluded.connected_at,
-           last_sync_at = NULL, last_try_at = NULL, retry_after = NULL, last_error = NULL`,
-      ).run(userId, config.box.seal(JSON.stringify({ email: email.trim(), password }), userId), sealSession(userId, session), at);
-      await start(userId, session);
+           last_sync_at = NULL, last_try_at = NULL, retry_after = NULL, last_error = NULL, last_login_at = excluded.last_login_at`,
+      ).run(userId, config.box.seal(JSON.stringify({ email: email.trim(), password }), userId), sealSession(userId, session), at, loggedInAt);
+      await start(userId, 'member', session);
       return status(userId);
     },
 
     /** « Importer maintenant ». Does nothing while an import runs, or before the time Renpho asked to wait. Never rejects. */
     async sync(userId: number): Promise<RenphoStatus> {
       const row = rowOf(userId);
-      if (!running.has(userId) && row?.login_cipher && (row.retry_after ?? 0) <= now()) await start(userId);
+      if (!running.has(userId) && row?.login_cipher && (row.retry_after ?? 0) <= now()) await start(userId, 'member');
       return status(userId);
     },
 
@@ -296,13 +325,17 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       return status(userId);
     },
 
-    /** The background beat: each connected member whose last try is 6 hours old or more, one after the other. Never rejects. */
+    /**
+     * The background beat: each connected member whose last try is 6 hours old or more, one after the other. Each one is
+     * checked again just before its turn: a beat that overlaps the one before must not import a member it just did.
+     * Never rejects.
+     */
     async tick(nowMs: number): Promise<void> {
       try {
-        const due = db
-          .prepare('SELECT user_id FROM renpho WHERE login_cipher IS NOT NULL AND COALESCE(last_try_at, 0) <= ? AND COALESCE(retry_after, 0) <= ? ORDER BY user_id')
-          .all(nowMs - SYNC_EVERY_MS, nowMs) as { user_id: number }[];
-        for (const { user_id } of due) if (!running.has(user_id)) await start(user_id);
+        const DUE = 'login_cipher IS NOT NULL AND COALESCE(last_try_at, 0) <= ? AND COALESCE(retry_after, 0) <= ?';
+        const due = db.prepare(`SELECT user_id FROM renpho WHERE ${DUE} ORDER BY user_id`).all(nowMs - SYNC_EVERY_MS, nowMs) as { user_id: number }[];
+        const stillDue = db.prepare(`SELECT 1 FROM renpho WHERE user_id = ? AND ${DUE}`);
+        for (const { user_id } of due) if (!running.has(user_id) && stillDue.get(user_id, nowMs - SYNC_EVERY_MS, nowMs)) await start(user_id, 'beat');
       } catch (err) {
         console.error(`renpho: tick failed (${err instanceof Error ? err.name : 'error'})`);
       }

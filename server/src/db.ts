@@ -194,7 +194,9 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       last_sync_at INTEGER, last_try_at INTEGER, retry_after INTEGER,
       last_error TEXT,
       -- JSON: classic table name -> rows read so far (the classic store comes oldest first, reading resumes there)
-      classic_rows TEXT
+      classic_rows TEXT,
+      -- last login at the cloud (ms): a login may sign the phone app out, so they are kept rare
+      last_login_at INTEGER
     );
     -- Body-composition measurements, every one kept; raw is the measurement as received (never leaves the server)
     CREATE TABLE IF NOT EXISTS body_measures (
@@ -261,6 +263,7 @@ function migrateSchema(db: DatabaseSync): void {
   // Renpho link: how far each classic table was read.
   const renphoCols = (db.prepare('PRAGMA table_info(renpho)').all() as { name: string }[]).map((c) => c.name);
   if (!renphoCols.includes('classic_rows')) db.exec('ALTER TABLE renpho ADD COLUMN classic_rows TEXT');
+  if (!renphoCols.includes('last_login_at')) db.exec('ALTER TABLE renpho ADD COLUMN last_login_at INTEGER');
 
   // Accounts: member 1 is the local member and owns everything that exists before.
   db.prepare("INSERT OR IGNORE INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (?, NULL, 'Membre', 0, ?)").run(LOCAL_USER_ID, Date.now());

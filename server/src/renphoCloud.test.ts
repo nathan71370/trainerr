@@ -146,14 +146,14 @@ test('a dead token is \'token\'', async () => {
   assert.equal((await cloud.bodyCompositionPage(again, 1)).length, 1);
 });
 
-test('the three token-dead codes are \'token\', as a number or as a string; any other code is \'refused\'', async () => {
+test('the two token-dead codes are \'token\', as a number or as a string; any other code, 403 included, is \'refused\'', async () => {
   const session = { token: 'T', renphoUserId: FAKE_USER_ID, expAt: null };
   const kindFor = async (code: unknown) => {
     const fetchImpl = (async () => new Response(JSON.stringify({ code, msg: 'x' }))) as typeof fetch;
     return kindOf(createRenphoCloud({ fetch: fetchImpl, now: () => NOW }).classicPage(session, FAKE_TABLE, 1));
   };
-  for (const code of [401, 403, 40001, '401', '40001']) assert.equal(await kindFor(code), 'token', String(code));
-  for (const code of [500, -114, 0, 400, null, 'abc', undefined]) assert.equal(await kindFor(code), 'refused', String(code));
+  for (const code of [401, 40001, '401', '40001']) assert.equal(await kindFor(code), 'token', String(code));
+  for (const code of [403, '403', 500, -114, 0, 400, null, 'abc', undefined]) assert.equal(await kindFor(code), 'refused', String(code));
 });
 
 test('429 with Retry-After: 120 is \'rate\' with retryAfterMs 120000', async () => {

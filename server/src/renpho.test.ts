@@ -11,6 +11,10 @@ const box = keyBoxFromSecret('test-secret-test-secret');
 const EMAIL = 'member@example.com';
 const PASSWORD = 'correct-horse-battery';
 const HOUR = 3_600_000;
+const MINUTE = 60_000;
+const TICK_TOO_SOON = 'La session Renpho a pris fin (connexion depuis l’application ?). Nouvel essai demain, ou appuie sur Synchroniser.';
+const SYNC_TOO_SOON = 'La session Renpho vient d’être refusée. Réessaie dans une heure.';
+const UNEXPECTED = 'Renpho a répondu quelque chose d’inattendu. Nouvel essai plus tard.';
 const LOGIN = 'renpho-aggregation/user/login';
 const BODY = 'RenphoHealth/scale/queryBodyCompositionMeasureData';
 const CLASSIC = 'RenphoHealth/scale/queryAllMeasureDataList';
@@ -31,8 +35,8 @@ const many = (count: number, row: (n: number) => RawMeasure) => Array.from({ len
 // the failures these tests cause are logged on purpose (`renpho: <kind>`): kept out of the test output; the test on secrets reads them
 mock.method(console, 'error', () => {});
 
-function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[] } = {}) {
-  const account = { email: EMAIL, password: PASSWORD, body: o.body ?? [], classic: o.classic ?? [] };
+function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[]; expAt?: unknown } = {}) {
+  const account = { email: EMAIL, password: PASSWORD, body: o.body ?? [], classic: o.classic ?? [], expAt: o.expAt };
   const fake = fakeRenpho(account);
   let nowMs = TEST_NOW;
   /** runs after each answer of the fake, before the app reads it; an answer it returns replaces the fake's, an error it throws is a network failure */
@@ -109,20 +113,135 @@ test('the second sync reuses the token: one login in all', async () => {
 });
 
 test('a dead token costs exactly one more login', async () => {
-  const { connect, json, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)], classic: [classicRow(1)] });
+  const { connect, json, logins, fake, hook, advance, cleanup } = scene({ body: [bodyRow(1)], classic: [classicRow(1)] });
   await connect();
   fake.killToken();
+  advance(61 * MINUTE);
   const r = await json('/api/renpho/sync', post({}));
   assert.deepEqual([r.body.connected, r.body.lastError], [true, null]);
   assert.equal(logins(), 2);
   await json('/api/renpho/sync', post({}));
   assert.equal(logins(), 2, 'the new token is kept');
-  // a token that is dead at once, every time: one login in the import, never more
+  // a token that is dead at once, every time: one login in the import, never more, and none within the hour after it
+  advance(61 * MINUTE);
   hook.after = (call) => (call.path === LOGIN ? undefined : new Response(JSON.stringify({ code: 401, msg: 'token invalid' })));
   const dead = await json('/api/renpho/sync', post({}));
   assert.equal(logins(), 3);
-  assert.deepEqual([dead.body.connected, dead.body.lastError], [true, 'Renpho a répondu quelque chose d’inattendu. Nouvel essai plus tard.']);
+  assert.deepEqual([dead.body.connected, dead.body.lastError], [true, UNEXPECTED]);
+  const again = await json('/api/renpho/sync', post({}));
+  assert.equal(logins(), 3);
+  assert.deepEqual([again.body.connected, again.body.lastError], [true, SYNC_TOO_SOON]);
   cleanup();
+});
+
+test('a token past its expAt is still used and costs no login', async () => {
+  const { connect, json, logins, advance, cleanup } = scene({ body: [bodyRow(1)], expAt: NOW_S + 3600 });
+  await connect();
+  advance(2 * HOUR);
+  const r = await json('/api/renpho/sync', post({}));
+  assert.deepEqual([r.body.connected, r.body.lastError], [true, null]);
+  assert.equal(logins(), 1);
+  cleanup();
+});
+
+test('ten ticks over two days with a token that dies every time cost at most two logins', async () => {
+  const { connect, json, tick, advance, at, logins, fake, cleanup } = scene({ body: [bodyRow(1)] });
+  await connect();
+  const before = logins();
+  let refusedOnce = false;
+  for (let i = 0; i < 10; i++) {
+    fake.killToken();
+    advance(4.8 * HOUR);
+    await tick(at());
+    const s = (await json('/api/renpho')).body;
+    assert.equal(s.connected, true, 'the link is kept');
+    if (s.lastError === TICK_TOO_SOON) refusedOnce = true;
+  }
+  assert.ok(logins() - before <= 2, `${logins() - before} logins`);
+  assert.ok(refusedOnce, 'a dead token inside the day says so');
+  cleanup();
+});
+
+test('a manual sync 10 minutes after a login does not log in, one 61 minutes after does', async () => {
+  const { connect, json, advance, logins, fake, cleanup } = scene({ body: [bodyRow(1)] });
+  await connect();
+  fake.killToken();
+  advance(10 * MINUTE);
+  let r = await json('/api/renpho/sync', post({}));
+  assert.equal(logins(), 1);
+  assert.deepEqual([r.body.connected, r.body.lastError], [true, SYNC_TOO_SOON]);
+  advance(51 * MINUTE);
+  r = await json('/api/renpho/sync', post({}));
+  assert.equal(logins(), 2);
+  assert.deepEqual([r.body.connected, r.body.lastError], [true, null]);
+  cleanup();
+});
+
+test('a token refused right after a login gives one login for that run', async () => {
+  const { connect, json, advance, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)], classic: [classicRow(1)] });
+  await connect();
+  fake.killToken();
+  advance(2 * HOUR);
+  hook.after = (call) => (call.path === LOGIN ? undefined : new Response(JSON.stringify({ code: 401, msg: 'token invalid' })));
+  const r = await json('/api/renpho/sync', post({}));
+  assert.equal(logins(), 2);
+  assert.deepEqual([r.body.connected, r.body.lastError], [true, UNEXPECTED]);
+  // the same at connect: the token it got is refused at once, no second login
+  const other = scene({ body: [bodyRow(1)] });
+  other.hook.after = (call) => (call.path === LOGIN ? undefined : new Response(JSON.stringify({ code: 401, msg: 'token invalid' })));
+  const c = await other.connect();
+  assert.equal(other.logins(), 1);
+  assert.deepEqual([c.body.connected, c.body.lastError], [true, UNEXPECTED]);
+  other.cleanup();
+  cleanup();
+});
+
+test('a 403 does not trigger a login', async () => {
+  const { connect, json, advance, logins, hook, cleanup } = scene({ body: [bodyRow(1)] });
+  await connect();
+  advance(2 * HOUR);
+  hook.after = (call) => (call.path === LOGIN ? undefined : new Response(JSON.stringify({ code: 403, msg: 'forbidden' })));
+  const r = await json('/api/renpho/sync', post({}));
+  assert.equal(logins(), 1);
+  assert.deepEqual([r.body.connected, r.body.lastError], [true, UNEXPECTED]);
+  cleanup();
+});
+
+test('ticks that overlap never import a member twice in a row', async () => {
+  const fake = fakeRenpho({ email: EMAIL, password: PASSWORD, body: [bodyRow(1)] });
+  let nowMs = TEST_NOW;
+  const g = gate();
+  let stall = false;
+  const fetchImpl = (async (input: any, init: any) => {
+    await new Promise((r) => setImmediate(r));
+    const res = await fake.fetch(input, init);
+    if (stall && String(input).endsWith(`/${BODY}`)) {
+      stall = false;
+      await g.wait();
+    }
+    return res;
+  }) as typeof fetch;
+  const t = setupMembers({ renpho: { box, fetch: fetchImpl }, now: () => nowMs });
+  const ada = t.as('ada');
+  const bob = t.as('bob');
+  await ada('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }));
+  await bob('/api/renpho/connect', post({ email: EMAIL, password: PASSWORD }));
+  // both due, and both may log in again (the shared account kills one token with each login)
+  nowMs += SYNC_EVERY_MS;
+  t.db.prepare('UPDATE renpho SET last_login_at = 0').run();
+  const reads = () => fake.calls.filter((c) => c.path === BODY && c.body.pageNum === 1).length;
+  const before = reads();
+  stall = true;
+  // the first beat is held on the first member's import
+  const first = t.tick(nowMs);
+  await g.reached;
+  // the next beat comes meanwhile: the first member is busy, the second is imported
+  await t.tick(nowMs);
+  assert.equal(reads() - before, 2);
+  g.open();
+  await first;
+  assert.equal(reads() - before, 2, 'the second member is not imported again by the first beat');
+  t.cleanup();
 });
 
 test('a sync stops at the first page already known', async () => {
@@ -151,7 +270,8 @@ test('a changed password: the link is cut, last_error set, and tick never logs i
   await connect();
   account.password = 'a-new-password';
   fake.killToken();
-  advance(SYNC_EVERY_MS);
+  // the beat logs in again once a day at most
+  advance(24 * HOUR);
   await tick(at());
   assert.equal(logins(), 2);
   const r = await json('/api/renpho');
