@@ -39,20 +39,25 @@ export function pairLinks(links: boolean[]): boolean[] {
 
 export const MAX_NOTE_LENGTH = 200;
 
+/** The range of repetitions an exercise off strength counts in place of « to failure » (same value in client/src/editor.ts). */
+export const FLOW_RANGE = { min: 6, max: 10 } as const;
+
 /** The items of a workout as the editor sends them: a message in French when something is wrong. */
 export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemInput[] | string {
   if (!Array.isArray(v)) return 'liste d’exercices attendue';
-  const exercise = db.prepare('SELECT id, load_kind FROM exercises WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
+  const exercise = db.prepare('SELECT id, load_kind, discipline, mode FROM exercises WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
   const out: ItemInput[] = [];
   for (const raw of v) {
     const it = (raw ?? {}) as Json;
-    const ex = isInt(it.exerciseId) ? (exercise.get(it.exerciseId, userId) as { id: number; load_kind: string | null } | undefined) : undefined;
+    const ex = isInt(it.exerciseId) ? (exercise.get(it.exerciseId, userId) as { id: number; load_kind: string | null; discipline: string; mode: string } | undefined) : undefined;
     if (!ex) return 'exercice inconnu';
     if (!isInt(it.sets) || it.sets < 1 || it.sets > 20) return 'nombre de séries entre 1 et 20';
     const tMin = it.targetMin == null ? null : isInt(it.targetMin) && it.targetMin > 0 ? it.targetMin : NaN;
     const tMax = it.targetMax == null ? null : isInt(it.targetMax) && it.targetMax > 0 ? it.targetMax : NaN;
     if (Number.isNaN(tMin) || Number.isNaN(tMax)) return 'objectif invalide';
     if (tMin !== null && tMax !== null && tMin > tMax) return 'objectif min > max';
+    // « to failure » is strength only: off strength, repetitions with no target count the flow range
+    const toFailure = ex.discipline !== 'strength' && ex.mode === 'reps' && tMin === null && tMax === null;
     const weight = it.weight == null ? null : isNum(it.weight) && it.weight >= 0 ? it.weight : NaN;
     if (Number.isNaN(weight)) return 'charge invalide';
     if (it.restSeconds != null && (!isInt(it.restSeconds) || (it.restSeconds !== 0 && (it.restSeconds < 10 || it.restSeconds > 600)))) return 'repos entre 10 et 600 s, ou 0 pour enchaîner';
@@ -66,7 +71,7 @@ export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemIn
     const onSprings = ex.load_kind === 'springs';
     const springs = isSprings(it.springs) ? it.springs : null;
     out.push({
-      exerciseId: ex.id, sets: it.sets, targetMin: tMin, targetMax: tMax, weight: onSprings ? null : weight, restSeconds: it.restSeconds ?? null, note,
+      exerciseId: ex.id, sets: it.sets, targetMin: toFailure ? FLOW_RANGE.min : tMin, targetMax: toFailure ? FLOW_RANGE.max : tMax, weight: onSprings ? null : weight, restSeconds: it.restSeconds ?? null, note,
       implement: onSprings ? null : it.implement ?? null, superset: it.superset === true, springs: onSprings ? springs : null,
     });
   }

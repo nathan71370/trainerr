@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { fmtMinutes, fmtSpec, fmtSprings, fmtTarget } from './format';
+import { disciplineSetsLine, fmtMinutes, fmtSpec, fmtSprings, fmtTarget } from './format';
 
 describe('format', () => {
   test('springs, singular up to one', () => {
@@ -30,5 +30,27 @@ describe('format', () => {
     const item = { id: 0, exerciseId: 1, position: 0, sets: 1, targetMin: 1200, targetMax: 1200, weight: null };
     expect(fmtSpec(item, 'time', true)).toBe('1 × 20 min');
     expect(fmtSpec({ ...item, sets: 3, targetMin: 8, targetMax: 12 }, 'reps')).toBe('3 × 8–12');
+  });
+
+  describe('the sets of last time off strength', () => {
+    const springs = { mode: 'reps', load: 'springs', discipline: 'pilates' } as const;
+    const set = (reps: number | null, n: number | null) => ({ reps, seconds: null, weight: null, springs: n });
+    test('the same springs on every set', () => {
+      expect(disciplineSetsLine([set(8, 3)], springs)).toBe('8 reps · 3 ressorts');
+      expect(disciplineSetsLine([set(8, 3), set(8, 3)], springs)).toBe('8 · 8 reps · 3 ressorts');
+      expect(disciplineSetsLine([{ reps: null, seconds: 60, weight: null, springs: 2 }], { ...springs, mode: 'time' })).toBe('60 s · 2 ressorts');
+    });
+    test('different springs: each set in full', () => {
+      expect(disciplineSetsLine([set(8, 3), set(8, 2)], springs)).toBe('8 reps · 3 ressorts, 8 reps · 2 ressorts');
+    });
+    test('a set with no springs noted', () => {
+      expect(disciplineSetsLine([set(8, null)], springs)).toBe('8 reps');
+    });
+    test('the bike, in minutes', () => {
+      expect(disciplineSetsLine([{ reps: null, seconds: 1200, weight: null }], { mode: 'time', load: 'none', discipline: 'cardio' })).toBe('20 min');
+    });
+    test('a strength exercise: null, the caller keeps its own line', () => {
+      expect(disciplineSetsLine([{ reps: 8, seconds: null, weight: 20 }], { mode: 'reps', load: 'kg', discipline: 'strength' })).toBeNull();
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, startRun, startSprings, startValue, swapExercise, warmupLines } from './runner';
+import { buildSteps, canLoad, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, setResult, startRun, startSprings, startValue, swapExercise, warmupLines } from './runner';
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
@@ -153,7 +153,7 @@ describe('prepFor', () => {
   });
 
   test('new exercise: the weight and the sets of last time', () => {
-    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(10, 12)] })).toEqual({ weight: 12, added: false, lastLine: '12 · 10 @ 12 kg', advice: null, note: '', implement: 'none' });
+    expect(prepFor(steps, 2, incline, { sets: [set(12, 12), set(10, 12)] })).toEqual({ weight: 12, added: false, lastLine: '12 · 10 @ 12 kg', advice: null, note: '', springs: null, implement: 'none' });
   });
 
   test('top of the range on every set: time to go heavier', () => {
@@ -169,11 +169,11 @@ describe('prepFor', () => {
   });
 
   test('never done: the weight of the program, without a last time', () => {
-    expect(prepFor(steps, 2, incline, undefined)).toEqual({ weight: 12, added: false, lastLine: null, advice: null, note: '', implement: 'none' });
+    expect(prepFor(steps, 2, incline, undefined)).toEqual({ weight: 12, added: false, lastLine: null, advice: null, note: '', springs: null, implement: 'none' });
   });
 
   test('bodyweight: only the reps, never any advice to go heavier', () => {
-    expect(prepFor(steps, 0, exercises[0], { sets: [set(15, null), set(12, null)] })).toEqual({ weight: null, added: true, lastLine: '15 · 12', advice: null, note: '', implement: 'none' });
+    expect(prepFor(steps, 0, exercises[0], { sets: [set(15, null), set(12, null)] })).toEqual({ weight: null, added: true, lastLine: '15 · 12', advice: null, note: '', springs: null, implement: 'none' });
     expect(prepFor(steps, 0, exercises[0], undefined)).toBeNull();
   });
 
@@ -378,10 +378,10 @@ describe('rest, note and implement of each exercise', () => {
   });
 
   test('the preparation card carries the note and what the weight is loaded on', () => {
-    expect(prepFor(own, 0, bench, undefined)).toEqual({ weight: 60, added: false, lastLine: null, advice: null, note: 'pieds au sol', implement: 'barbell' });
+    expect(prepFor(own, 0, bench, undefined)).toEqual({ weight: 60, added: false, lastLine: null, advice: null, note: 'pieds au sol', springs: null, implement: 'barbell' });
     expect(prepFor(own, 2, curl, undefined)).toMatchObject({ weight: 12, note: '', implement: 'ez-bar' });
     // a note alone is worth a card; an added load is never made of discs
-    expect(prepFor(own, 3, exercises[0], undefined)).toEqual({ weight: null, added: true, lastLine: null, advice: null, note: 'avec un sac lesté', implement: 'none' });
+    expect(prepFor(own, 3, exercises[0], undefined)).toEqual({ weight: null, added: true, lastLine: null, advice: null, note: 'avec un sac lesté', springs: null, implement: 'none' });
     expect(prepFor(own, 3, exercises[0], { sets: [{ reps: 8, seconds: null, weight: 5 }] })).toMatchObject({ weight: 5, added: true, implement: 'none' });
   });
 });
@@ -557,5 +557,92 @@ describe('a rest of 0 and springs', () => {
     expect(startSprings(none, entry, [], { sets: [{ reps: 8, seconds: null, weight: null }] })).toBe(3);
     expect(startSprings(none, noDefault, [], undefined)).toBe(0);
     expect(startSprings(none, noDefault, [done(9)], undefined)).toBe(5);
+  });
+});
+
+describe('Pilates and the bike on the run screen', () => {
+  const footwork: Exercise = { ...exercises[0], id: 4, name: 'Footwork', slug: 'reformer-footwork-heels', discipline: 'pilates', load: 'springs', defaultSprings: 3, equipment: ['reformer'] };
+  const hundred: Exercise = { ...footwork, id: 5, name: 'Hundred', mode: 'time', defaultSprings: 2 };
+  const bike: Exercise = { ...exercises[2], id: 6, name: 'Vélo', slug: 'exercise-bike', discipline: 'cardio', load: 'none', equipment: ['exercise-bike'] };
+  const pullup: Exercise = { ...exercises[0], id: 8, name: 'Tractions', slug: 'pullup' };
+  const all = [...exercises, footwork, hundred, bike, pullup];
+  const w: Workout = {
+    ...workout,
+    warmup: '',
+    items: [
+      { id: 30, exerciseId: 4, position: 0, sets: 3, targetMin: 6, targetMax: 10, weight: null, springs: 2, restSeconds: 0 },
+      { id: 31, exerciseId: 5, position: 1, sets: 1, targetMin: 60, targetMax: 60, weight: null, springs: null, restSeconds: 30 },
+      { id: 32, exerciseId: 6, position: 2, sets: 1, targetMin: 1200, targetMax: 1200, weight: null },
+    ],
+  };
+  const s = buildSteps(w, all);
+  const springSet = (reps: number, springs: number | null) => ({ reps, seconds: null, weight: null, springs });
+
+  test('no added load on a Pilates or cardio exercise', () => {
+    expect(canLoad(footwork)).toBe(false);
+    expect(canLoad({ ...footwork, load: 'none' })).toBe(false);
+    expect(canLoad(bike)).toBe(false);
+    expect(canLoad({ ...bike, mode: 'reps' })).toBe(false);
+    expect(canLoad(pullup)).toBe(true);
+    expect(canLoad(exercises[1])).toBe(false);
+    expect(canLoad(exercises[2])).toBe(false);
+  });
+
+  test('prepFor on a springs exercise prepares springs, never a weight', () => {
+    // never done: the planned springs
+    expect(prepFor(s, 0, footwork, undefined)).toEqual({ weight: null, added: false, springs: 2, lastLine: null, advice: null, note: '', implement: 'none' });
+    // last time: the springs really used, and the line in springs, even with a weight sent by an older client
+    expect(prepFor(s, 0, footwork, { sets: [{ ...springSet(8, 3), weight: 20 }, springSet(8, 3)] })).toMatchObject({ weight: null, added: false, springs: 3, lastLine: '8 · 8 reps · 3 ressorts', implement: 'none' });
+    // nothing planned: the entry's default
+    expect(prepFor(s, 3, hundred, undefined)).toMatchObject({ weight: null, springs: 2, lastLine: null });
+    expect(prepFor(s, 3, hundred, { sets: [{ reps: null, seconds: 60, weight: null, springs: 1 }] })).toMatchObject({ springs: 1, lastLine: '60 s · 1 ressort' });
+  });
+
+  test('prepFor on the bike: the last time in minutes, no load', () => {
+    expect(prepFor(s, 4, bike, { sets: [{ reps: null, seconds: 1200, weight: null }] })).toMatchObject({ weight: null, springs: null, lastLine: '20 min' });
+    expect(prepFor(s, 4, bike, undefined)).toBeNull();
+  });
+
+  test('prepFor on a strength exercise is unchanged', () => {
+    expect(prepFor(steps, 2, exercises[1], { sets: [{ reps: 12, seconds: null, weight: 12 }, { reps: 10, seconds: null, weight: 12 }] })).toEqual({ weight: 12, added: false, springs: null, lastLine: '12 · 10 @ 12 kg', advice: null, note: '', implement: 'none' });
+  });
+
+  test('the set saved carries only the load of the exercise really done', () => {
+    expect(setResult(footwork, 8, { weight: 20, springs: 3 })).toEqual({ reps: 8, seconds: null, weight: null, springs: 3 });
+    expect(setResult(hundred, 60, { weight: null, springs: 2 })).toEqual({ reps: null, seconds: 60, weight: null, springs: 2 });
+    expect(setResult(exercises[1], 10, { weight: 20, springs: 3 })).toEqual({ reps: 10, seconds: null, weight: 20, springs: null });
+    // the bike, 20 minutes: in seconds
+    expect(setResult(bike, 1200, { weight: null, springs: 4 })).toEqual({ reps: null, seconds: 1200, weight: null, springs: null });
+  });
+
+  test('replacing a springs exercise by a kilogram one mid-run', () => {
+    // first set on the reformer with 4 springs
+    let state = completeSet(startRun(w.id, T0), s, setResult(footwork, 8, { weight: null, springs: 4 }), T0, 90);
+    expect(state).toMatchObject({ stepIndex: 1, phase: 'work' });
+    // the reformer is taken: the incline press for the sets still to do
+    state = swapExercise(state, w, buildSteps(w, all, state.swaps), 2);
+    let cur = buildSteps(w, all, state.swaps);
+    expect(cur[1]).toMatchObject({ exerciseId: 2, plannedExerciseId: 4, springs: null, weight: null, mode: 'reps' });
+    state = completeSet(state, cur, setResult(exercises[1], 10, { weight: 20, springs: 4 }), T0 + 1000, 90);
+    // and back to the reformer for the last set
+    state = swapExercise(state, w, cur, 4);
+    cur = buildSteps(w, all, state.swaps);
+    expect(cur[2]).toMatchObject({ exerciseId: 4, springs: 2 });
+    expect(cur[2].plannedExerciseId).toBeUndefined();
+    const previousInRun = state.log.filter((l) => l.exerciseId === 4);
+    expect(startSprings(cur[2], footwork, previousInRun, { sets: [springSet(8, 1)] })).toBe(4);
+    state = completeSet(state, cur, setResult(footwork, 8, { weight: null, springs: 4 }), T0 + 2000, 90);
+    expect(state.log.map((l) => [l.exerciseId, l.weight, l.springs])).toEqual([[4, null, 4], [2, 20, null], [4, null, 4]]);
+  });
+
+  test('off strength, repetitions are never run to failure', () => {
+    const maxed: Workout = { ...w, items: [{ ...w.items[0], targetMin: null, targetMax: null }] };
+    expect(buildSteps(maxed, all)[0]).toMatchObject({ targetMin: 6, targetMax: 10 });
+    // a strength item "to the max" replaced by a springs exercise counting the same thing
+    const dips: Workout = { ...w, items: [{ id: 40, exerciseId: 1, position: 0, sets: 2, targetMin: null, targetMax: null, weight: null }] };
+    const ds = buildSteps(dips, all);
+    expect(ds[0]).toMatchObject({ targetMin: null, targetMax: null });
+    const state = swapExercise(startRun(w.id, T0), dips, ds, 4);
+    expect(buildSteps(dips, all, state.swaps)[0]).toMatchObject({ exerciseId: 4, targetMin: 6, targetMax: 10 });
   });
 });

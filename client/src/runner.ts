@@ -6,6 +6,8 @@
 import { MAX_SPRINGS, type Exercise, type Implement, type Mode, type PerformedSet, type Workout, type WorkoutItem } from './types';
 import { autoImplement, implementOf } from './plates';
 import { pairLinks } from './superset';
+import { noFailure } from './editor';
+import { disciplineSetsLine } from './format';
 
 export interface Step {
   itemIndex: number;
@@ -113,14 +115,16 @@ function itemSteps(item: WorkoutItem, itemIndex: number, byId: Map<number, Exerc
     if (other && other.id !== planned.id) {
       // the range only carries over when it counts the same thing; the load of the program never does
       const sameMode = other.mode === planned.mode;
+      // off strength, a range « to the max » is never run to failure
+      const target = noFailure({ targetMin: sameMode ? item.targetMin : null, targetMax: sameMode ? item.targetMax : null }, other);
       steps.push({
         itemIndex,
         exerciseId: other.id,
         setIndex,
         setCount: item.sets,
         mode: other.mode,
-        targetMin: sameMode ? item.targetMin : null,
-        targetMax: sameMode ? item.targetMax : null,
+        targetMin: target.targetMin,
+        targetMax: target.targetMax,
         weight: null,
         // the rest is the one planned here; the note and the implement were about the exercise of the program
         restSeconds: item.restSeconds ?? null,
@@ -132,14 +136,15 @@ function itemSteps(item: WorkoutItem, itemIndex: number, byId: Map<number, Exerc
       });
       continue;
     }
+    const target = noFailure({ targetMin: item.targetMin, targetMax: item.targetMax }, planned);
     steps.push({
       itemIndex,
       exerciseId: planned.id,
       setIndex,
       setCount: item.sets,
       mode: planned.mode,
-      targetMin: item.targetMin,
-      targetMax: item.targetMax,
+      targetMin: target.targetMin,
+      targetMax: target.targetMax,
       weight: item.weight,
       restSeconds: item.restSeconds ?? null,
       note: item.note ?? '',
@@ -290,8 +295,19 @@ export const LOAD_FROM_REPS = 12;
 /** Seconds added to a hold once the top of the range is held on every set. */
 export const HOLD_STEP = 5;
 
-/** An added load can be entered: repetitions at bodyweight. */
-export const canLoad = (exercise: Pick<Exercise, 'mode' | 'weighted'>) => exercise.mode === 'reps' && !exercise.weighted;
+/** An added load can be entered: repetitions at bodyweight, on strength only (never springs, never the bike). */
+export const canLoad = (exercise: Pick<Exercise, 'mode' | 'load' | 'discipline'>) => exercise.discipline === 'strength' && exercise.mode === 'reps' && exercise.load === 'none';
+
+/** What a set saves: the count of its mode (seconds for a timed one, the bike included) and only the load the exercise is done with. */
+export function setResult(exercise: Pick<Exercise, 'mode' | 'load'>, count: number, load: { weight: number | null; springs: number | null }): PerformedSet {
+  const onSprings = exercise.load === 'springs';
+  return {
+    reps: exercise.mode === 'reps' ? count : null,
+    seconds: exercise.mode === 'time' ? count : null,
+    weight: onSprings ? null : load.weight,
+    springs: onSprings ? load.springs : null,
+  };
+}
 
 const valueOf = (s: PerformedSet, mode: Mode) => (mode === 'time' ? s.seconds : s.reps) ?? 0;
 
@@ -343,6 +359,8 @@ export interface Prep {
   weight: number | null;
   /** `weight` is a load added to a bodyweight exercise */
   added: boolean;
+  /** springs to set up on a springs exercise (see startSprings); null on any other */
+  springs: number | null;
   /** sets of the last session, already formatted; null if never done */
   lastLine: string | null;
   /** the next step, when last time earned one */
@@ -358,12 +376,28 @@ export interface Prep {
  * (between two sets of the same exercise, there is nothing to change; in a superset the two exercises
  * alternate, and each one is only prepared before its first set).
  */
-export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug'>, last: LastSets): Prep | null {
+export function prepFor(
+  steps: Step[],
+  stepIndex: number,
+  exercise: Pick<Exercise, 'mode' | 'weighted' | 'slug' | 'load' | 'discipline' | 'defaultSprings'>,
+  last: LastSets,
+  previousInRun: PerformedSet[] = [],
+): Prep | null {
   const step = steps[stepIndex];
   if (!step) return null;
   if (steps.slice(0, stepIndex).some((s) => s.itemIndex === step.itemIndex)) return null;
 
   const sets = last?.sets ?? [];
+  const advice = adviceFor(exercise, step, last);
+  // off strength: never a weight; the springs to set up on a reformer, the line of last time in springs or minutes
+  const offStrength = disciplineSetsLine(sets, exercise);
+  if (offStrength !== null) {
+    const springs = exercise.load === 'springs' ? startSprings(step, exercise, previousInRun, last) : null;
+    const lastLine = sets.length > 0 ? offStrength : null;
+    if (springs === null && lastLine === null && !step.note) return null;
+    return { weight: null, added: false, springs, lastLine, advice, note: step.note, implement: 'none' };
+  }
+
   const value = (s: PerformedSet) => (exercise.mode === 'time' ? s.seconds : s.reps);
   const kg = (w: number) => `${Number.isInteger(w) ? w : w.toFixed(1).replace('.', ',')} kg`;
   const show = (s: PerformedSet) => (value(s) === null ? '–' : exercise.mode === 'time' ? `${value(s)} s` : String(value(s)));
@@ -380,9 +414,8 @@ export function prepFor(steps: Step[], stepIndex: number, exercise: Pick<Exercis
   // the heaviest weight of last time: that is the one that ended up being held
   const lastWeight = sets.reduce<number | null>((m, s) => (s.weight ? Math.max(m ?? 0, s.weight) : m), null);
   const weight = exercise.weighted ? lastWeight ?? step.weight : lastWeight;
-  const advice = adviceFor(exercise, step, last);
 
   if (weight === null && lastLine === null && !step.note) return null;
   // an added load (belt, vest) is not made of the discs of a bar
-  return { weight, added: !exercise.weighted, lastLine, advice, note: step.note, implement: exercise.weighted ? step.implement : 'none' };
+  return { weight, added: !exercise.weighted, springs: null, lastLine, advice, note: step.note, implement: exercise.weighted ? step.implement : 'none' };
 }

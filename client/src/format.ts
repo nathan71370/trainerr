@@ -1,4 +1,4 @@
-import type { Mode, WorkoutItem } from './types';
+import type { Exercise, Mode, PerformedSet, WorkoutItem } from './types';
 import type { Step } from './runner';
 
 /** « 8–12 », « max », « 45–60 s »; with `minutes` (the bike, targets kept in seconds): « 20 min », « 15–20 min » */
@@ -23,6 +23,27 @@ export function fmtSprings(n: number): string {
 /** A duration in whole minutes, at least one: « 20 min ». */
 export function fmtMinutes(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} min`;
+}
+
+/**
+ * The sets of last time off strength, never in kilograms: « 8 · 8 reps · 3 ressorts », each set in full when the
+ * springs change (« 8 reps · 3 ressorts, 8 reps · 2 ressorts »), the bike in minutes (« 20 min »).
+ * Null for a strength exercise: the caller's own line applies.
+ */
+export function disciplineSetsLine(sets: PerformedSet[], ex: Pick<Exercise, 'mode' | 'load' | 'discipline'>): string | null {
+  if (ex.discipline === 'strength') return null;
+  if (ex.discipline === 'cardio') return sets.map((s) => (s.seconds === null ? '–' : fmtMinutes(s.seconds))).join(' · ');
+  const timed = ex.mode === 'time';
+  const value = (s: PerformedSet) => {
+    const v = timed ? s.seconds : s.reps;
+    return v === null ? '–' : String(v);
+  };
+  const unit = timed ? ' s' : ' reps';
+  const springsOf = (s: PerformedSet) => (ex.load === 'springs' && typeof s.springs === 'number' ? s.springs : null);
+  const springs = sets.map(springsOf);
+  const withSprings = (n: number | null) => (n === null ? '' : ` · ${fmtSprings(n)}`);
+  if (springs.every((n) => n === springs[0])) return `${sets.map(value).join(' · ')}${unit}${withSprings(springs[0] ?? null)}`;
+  return sets.map((s, i) => `${value(s)}${unit}${withSprings(springs[i])}`).join(', ');
 }
 
 export function fmtWeight(w: number | null): string {

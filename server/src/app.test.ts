@@ -1341,6 +1341,20 @@ test('springs on a kilogram exercise are dropped, a weight on a springs exercise
   cleanup();
 });
 
+test('off strength, repetitions are never saved to failure; a strength item still is', async () => {
+  const { json, db, cleanup } = setup();
+  const SPRINGS_ID = springsExercise(db);
+  const dips = (db.prepare("SELECT id FROM exercises WHERE slug = 'dip'").get() as { id: number }).id;
+  const r = await json('/api/workouts', post({ name: 'Mixte', items: [
+    { exerciseId: SPRINGS_ID, sets: 1, targetMin: null, targetMax: null, weight: null },
+    { exerciseId: SPRINGS_ID, sets: 1, targetMin: 8, targetMax: 12, weight: null },
+    { exerciseId: dips, sets: 3, targetMin: null, targetMax: null, weight: null },
+  ] }));
+  assert.equal(r.status, 201);
+  assert.deepEqual(r.body.items.map((i: Body) => [i.targetMin, i.targetMax]), [[6, 10], [8, 12], [null, null]]);
+  cleanup();
+});
+
 test('a rest of 0 is accepted on an item', async () => {
   const { json, db, cleanup } = setup();
   const base = { exerciseId: springsExercise(db), sets: 1, targetMin: 6, targetMax: 10, weight: null };

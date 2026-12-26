@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { newItem, restChoices } from './editor';
+import { allowsMax, newItem, noFailure, restChoices } from './editor';
 import type { Exercise } from './types';
 
 const ex = (patch: Partial<Exercise>): Exercise => ({
@@ -40,5 +40,26 @@ describe('the rest choices of an item', () => {
   });
   test('a strength item already resting 0 keeps it', () => {
     expect(restChoices(barbell, 0)).toEqual([0, ...TODAY]);
+  });
+});
+
+describe('"Au max" (to failure) is for strength only', () => {
+  const maxed = { sets: 3, targetMin: null, targetMax: null };
+  test('the switch is offered on strength only', () => {
+    expect(allowsMax(barbell)).toBe(true);
+    expect(allowsMax(ex({}))).toBe(true);
+    expect(allowsMax(springs)).toBe(false);
+    expect(allowsMax(bike)).toBe(false);
+  });
+  test('off strength, repetitions to failure become a range', () => {
+    expect(noFailure(maxed, springs)).toEqual({ sets: 3, targetMin: 6, targetMax: 10 });
+    expect(noFailure({ ...maxed, targetMin: 12 }, springs)).toEqual({ sets: 3, targetMin: 12, targetMax: null });
+    expect(noFailure({ ...maxed, targetMin: 8, targetMax: 12 }, springs)).toEqual({ sets: 3, targetMin: 8, targetMax: 12 });
+  });
+  test('a strength item, or a timed one, is unchanged', () => {
+    const item = { ...maxed };
+    expect(noFailure(item, barbell)).toBe(item);
+    expect(noFailure(item, ex({}))).toBe(item);
+    expect(noFailure(item, hundred)).toBe(item);
   });
 });

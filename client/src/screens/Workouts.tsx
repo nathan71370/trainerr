@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Select } from '@azrodorza/inkrr/react';
 import { selectWorkout, useStore } from '../store';
 import { fmtRest, fmtSpec, fmtSprings, fmtWeight, plural } from '../format';
-import { newItem, restChoices } from '../editor';
+import { allowsMax, newItem, noFailure, restChoices } from '../editor';
 import { autoImplement, IMPLEMENT_LABELS } from '../plates';
 import { IMPLEMENTS, MAX_SPRINGS, type Implement } from '../types';
 import * as superset from '../superset';
@@ -63,11 +63,16 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     name: workout?.name ?? '',
     subtitle: workout?.subtitle ?? '',
     warmup: workout?.warmup ?? '',
-    items: (workout?.items ?? []).map((it, i) => ({
-      key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: it.targetMin, targetMax: it.targetMax, weight: it.weight,
-      restSeconds: it.restSeconds ?? null, note: it.note ?? '', implement: it.implement ?? null, superset: it.superset === true,
-      springs: it.springs ?? null,
-    })),
+    items: (workout?.items ?? []).map((it, i) => {
+      // off strength an item is never « to the max »: one stored that way opens on the flow range
+      const ex = boot.exercises.find((e) => e.id === it.exerciseId);
+      const target = ex ? noFailure({ targetMin: it.targetMin, targetMax: it.targetMax }, ex) : it;
+      return {
+        key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: target.targetMin, targetMax: target.targetMax, weight: it.weight,
+        restSeconds: it.restSeconds ?? null, note: it.note ?? '', implement: it.implement ?? null, superset: it.superset === true,
+        springs: it.springs ?? null,
+      };
+    }),
   }));
   // the items whose rest, note and implement are unfolded
   const [more, setMore] = useState<Set<number>>(() => new Set());
@@ -124,7 +129,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
         warmup: draft.warmup.trim(),
         items: draft.items
           .filter((it) => byId.has(it.exerciseId))
-          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement, superset: linked, springs }) => ({ exerciseId, sets, targetMin, targetMax, weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null, superset: linked === true, springs: springs ?? null })),
+          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement, superset: linked, springs }) => ({ exerciseId, sets, ...noFailure({ targetMin, targetMax }, byId.get(exerciseId)!), weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null, superset: linked === true, springs: springs ?? null })),
       });
       notify('Séance enregistrée.');
       go({ name: 'workouts' });
@@ -170,7 +175,9 @@ export function WorkoutEdit({ id }: { id: number | null }) {
             const inMinutes = ex.discipline === 'cardio';
             const onSprings = ex.load === 'springs';
             const springs = it.springs ?? ex.defaultSprings ?? 0;
-            const isMax = it.targetMin === null && it.targetMax === null;
+            // « Au max » is to failure: strength only, off strength an item always counts a range
+            const canMax = allowsMax(ex);
+            const isMax = canMax && it.targetMin === null && it.targetMax === null;
             const rest = it.restSeconds ?? null;
             const note = it.note ?? '';
             const open = more.has(it.key);
@@ -213,7 +220,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                     <span>Séries</span>
                     <input className="field" type="number" inputMode="numeric" min={1} max={20} value={it.sets} onChange={(e) => update(it.key, { sets: Math.min(20, Math.max(1, Number(e.target.value) || 1)) })} />
                   </label>
-                  {!isTime && (
+                  {!isTime && canMax && (
                     <div className="seg">
                       <button type="button" aria-pressed={isMax} onClick={() => update(it.key, { targetMin: null, targetMax: null })}>
                         Au max

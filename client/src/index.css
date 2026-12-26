@@ -617,6 +617,13 @@ body {
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
 }
+/* springs: a second stepper, and a line of last time that can take two lines (each set in full): the number leaves them room */
+.run-body.on-springs .giant-wrap {
+  min-height: 170px;
+}
+.run-body.on-springs .giant {
+  font-size: clamp(48px, min(30vmin, 110cqh - 150px), 300px);
+}
 .giant-label {
   margin-top: 8px;
   font: 600 20px var(--display);
@@ -2940,6 +2947,10 @@ button.split-row[aria-pressed='true'] {
 @media (max-width: 760px), (orientation: portrait) {
   .run-body.with-extra .media {
     max-height: 24vh;
+  }
+  /* springs: the second stepper and a line of last time that may take two lines */
+  .run-body.on-springs .media {
+    max-height: 20vh;
   }
 }
 .prep-plates {

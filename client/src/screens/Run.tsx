@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore, type Summary as SummaryData } from '../store';
 import { currentPage, loginHref } from '../account';
-import { fmtClock, fmtDuration, fmtTarget, fmtWeight } from '../format';
+import { disciplineSetsLine, fmtClock, fmtDuration, fmtSprings, fmtTarget, fmtWeight } from '../format';
 import { finalBeep, primeAudio, tick } from '../sound';
 import { LevelBadge, Media, Stepper, useNow } from '../components/ui';
 import { SwapSheet } from '../components/SwapSheet';
-import { adviceFor, canLoad, earnedXp, prepFor, setMarks, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
+import { adviceFor, canLoad, earnedXp, prepFor, setMarks, setResult, startSprings, startValue, warmupLines, type Prep, type RunState, type Step } from '../runner';
 import { platesFor, platesLine } from '../plates';
-import type { Gear, Implement } from '../types';
+import { MAX_SPRINGS, type Exercise, type Gear, type Implement, type PerformedSet } from '../types';
 
 /** « Barre 20 kg · par côté : 10 + 2,5 » for a weight on an implement, or null when there is nothing to say (no bar or no discs declared). */
 function platesText(kg: number, implement: Implement, gear: Gear): string | null {
@@ -75,8 +75,9 @@ export function Run() {
   const chainedExercise = chained ? boot.exercises.find((e) => e.id === chained.exerciseId) : undefined;
   // change of exercise: what is needed to set up the weights during the break; before a superset, for both exercises
   // (there is no break between them to prepare the second one)
-  const prep = step && exercise ? prepFor(steps, run.stepIndex, exercise, boot.lastPerformance[String(exercise.id)]) : null;
-  const chainedPrep = chainedExercise ? prepFor(steps, run.stepIndex + 1, chainedExercise, boot.lastPerformance[String(chainedExercise.id)]) : null;
+  const doneOf = (id: number) => run.log.filter((l) => l.exerciseId === id);
+  const prep = step && exercise ? prepFor(steps, run.stepIndex, exercise, boot.lastPerformance[String(exercise.id)], doneOf(exercise.id)) : null;
+  const chainedPrep = chainedExercise ? prepFor(steps, run.stepIndex + 1, chainedExercise, boot.lastPerformance[String(chainedExercise.id)], doneOf(chainedExercise.id)) : null;
   const preps: TitledPrep[] = [
     ...(prep ? [{ prep, title: chainedExercise && exercise ? exercise.name : null }] : []),
     ...(chainedPrep && chainedExercise ? [{ prep: chainedPrep, title: chainedExercise.name }] : []),
@@ -169,8 +170,10 @@ export function Run() {
         />
       ) : (
         <WorkView
-          key={`${step.exerciseId}-${step.setIndex}`}
+          // one per step: a set that follows with no rest (rest 0, superset) starts afresh, also on the same exercise
+          key={`${step.itemIndex}-${step.exerciseId}-${step.setIndex}`}
           step={step}
+          exercise={exercise}
           exerciseName={exercise.name}
           mode={exercise.mode}
           unilateral={exercise.unilateral}
@@ -179,7 +182,7 @@ export function Run() {
           platesOf={(kg) => platesText(kg, step.implement, boot.settings.gear)}
           suggestLoad={adviceFor(exercise, step, boot.lastPerformance[String(exercise.id)])?.kind === 'load'}
           lastSets={boot.lastPerformance[String(exercise.id)]}
-          previousInRun={run.log.filter((l) => l.exerciseId === exercise.id)}
+          previousInRun={doneOf(exercise.id)}
           media={<Media exercise={exercise} showNotes />}
           now={now}
           onDone={(r) => {
@@ -306,7 +309,7 @@ function PrepCards({ preps, gear }: { preps: TitledPrep[]; gear: Gear }) {
   );
 }
 
-/** During the break before a new exercise: the weight to set up (with the discs to put on), what was done last time and the note of the workout. */
+/** During the break before a new exercise: the weight (or the springs) to set up (with the discs to put on), what was done last time and the note of the workout. */
 function PrepCard({ prep, title, gear }: { prep: Prep | null; title?: string | null; gear: Gear }) {
   if (!prep) return null;
   const a = prep.advice;
@@ -342,6 +345,11 @@ function PrepCard({ prep, title, gear }: { prep: Prep | null; title?: string | n
             <b>{fmtWeight(prep.weight)}</b>
           </p>
         )
+      )}
+      {prep.springs !== null && (
+        <p className="prep-head num">
+          Prépare <b>{fmtSprings(prep.springs)}</b>
+        </p>
       )}
       {plates && <p className="prep-plates num">{plates}</p>}
       {prep.lastLine && (
@@ -382,6 +390,8 @@ function WarmupView({ lines, firstExercise, preps, gear, onDone }: { lines: stri
 
 interface WorkProps {
   step: Step;
+  /** what the set is counted and loaded with: springs get their stepper, the bike counts minutes */
+  exercise: Pick<Exercise, 'mode' | 'load' | 'discipline' | 'defaultSprings'>;
   exerciseName: string;
   mode: 'reps' | 'time';
   unilateral: boolean;
@@ -392,11 +402,11 @@ interface WorkProps {
   platesOf: (kg: number) => string | null;
   /** last time earned an added load: its field is shown without being asked */
   suggestLoad: boolean;
-  lastSets?: { date: string; sets: { reps: number | null; seconds: number | null; weight: number | null }[] };
-  previousInRun: { reps: number | null; seconds: number | null; weight: number | null }[];
+  lastSets?: { date: string; sets: PerformedSet[] };
+  previousInRun: PerformedSet[];
   media: React.ReactNode;
   now: number;
-  onDone: (r: { reps: number | null; seconds: number | null; weight: number | null }) => void;
+  onDone: (r: PerformedSet) => void;
   onSkipExercise: () => void;
   onSwap: () => void;
   /** in a superset: what happens after this set, already written out */
@@ -406,7 +416,7 @@ interface WorkProps {
   hasNext: boolean;
 }
 
-function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, platesOf, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, superset, insteadOf, hasNext }: WorkProps) {
+function WorkView({ step, exercise, exerciseName, mode, unilateral, weighted, loadable, platesOf, suggestLoad, lastSets, previousInRun, media, now, onDone, onSkipExercise, onSwap, superset, insteadOf, hasNext }: WorkProps) {
   const lastSame = lastSets?.sets[step.setIndex];
   const [value, setValue] = useState(() => startValue(step, mode, lastSets));
   const [weight, setWeight] = useState<number>(
@@ -418,6 +428,11 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
   const [lestOpen, setLestOpen] = useState(lest > 0 || suggestLoad);
   const kgText = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1).replace('.', ','));
   const plates = weighted ? platesOf(weight) : null;
+  // a reformer: springs in place of kilograms, from the last set done of that exercise
+  const onSprings = exercise.load === 'springs';
+  const [springs, setSprings] = useState(() => startSprings(step, exercise, previousInRun, lastSets));
+  // the bike: a duration in minutes, the clock still mm:ss
+  const cardio = exercise.discipline === 'cardio';
 
   // timer for timed exercises
   const [timerStart, setTimerStart] = useState<number | null>(null);
@@ -432,19 +447,24 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
     }
   }, [remaining, timerStart]);
 
+  const offStrength = lastSets && lastSets.sets.length > 0 ? disciplineSetsLine(lastSets.sets, exercise) : null;
   const lastLine = lastSets && lastSets.sets.length > 0 && (
     <p className="last num">
       Dernière fois :{' '}
       <b>
-        {lastSets.sets.map((s) => (mode === 'time' ? `${s.seconds ?? '–'} s` : s.reps ?? '–')).join(' · ')}
-        {lastSets.sets[0].weight ? ` @ ${fmtWeight(lastSets.sets[0].weight)}` : ''}
+        {offStrength ?? (
+          <>
+            {lastSets.sets.map((s) => (mode === 'time' ? `${s.seconds ?? '–'} s` : s.reps ?? '–')).join(' · ')}
+            {lastSets.sets[0].weight ? ` @ ${fmtWeight(lastSets.sets[0].weight)}` : ''}
+          </>
+        )}
       </b>
     </p>
   );
 
   return (
-    // a note, the superset line or the discs take a line each: on a phone the figure gives them its height, so the main button stays in view
-    <div className={`run-body${step.note || plates || superset ? ' with-extra' : ''}`}>
+    // a note, the superset line, the discs or the springs stepper take a line each: on a phone the figure gives them its height, so the main button stays in view
+    <div className={`run-body${step.note || plates || superset || onSprings ? ' with-extra' : ''}${onSprings ? ' on-springs' : ''}`}>
       <div className="run-main">
         <h1 className="run-ex">{exerciseName}</h1>
         <p className="run-set num">
@@ -481,17 +501,22 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
             <div className="giant num">{fmtTarget(step, mode)}</div>
           )}
           <p className="giant-label">
-            {mode === 'time' ? (timerStart === null ? 'Touche pour lancer le chrono' : remaining <= 0 ? 'Tenu !' : 'Tiens la position') : step.targetMin === null && step.targetMax === null ? 'répétitions, au maximum' : 'répétitions visées'}
+            {mode === 'time'
+              ? timerStart === null ? 'Touche pour lancer le chrono' : remaining <= 0 ? (cardio ? 'Terminé !' : 'Tenu !') : cardio ? 'Pédale' : 'Tiens la position'
+              : step.targetMin === null && step.targetMax === null ? 'répétitions, au maximum' : 'répétitions visées'}
           </p>
           {lastLine}
         </div>
 
         <div className="steppers">
-          {mode === 'time' ? (
+          {mode === 'time' && cardio ? (
+            <Stepper label="Durée" value={Math.max(1, Math.round(value / 60))} step={1} min={1} unit="min" onChange={(v) => { setValue(v * 60); setTimerStart(null); timerDone.current = false; }} />
+          ) : mode === 'time' ? (
             <Stepper label="Objectif" value={value} step={5} min={5} unit="s" onChange={(v) => { setValue(v); setTimerStart(null); timerDone.current = false; }} />
           ) : (
             <Stepper label="Faites" value={value} step={1} min={0} onChange={setValue} />
           )}
+          {onSprings && <Stepper label="Ressorts" value={springs} step={1} min={0} max={MAX_SPRINGS} onChange={setSprings} />}
           {weighted && <Stepper label="Charge" value={weight} step={1} min={0} unit="kg" format={kgText} onChange={setWeight} />}
           {loadable && lestOpen && <Stepper label="Lest" value={lest} step={1} min={0} unit="kg" format={kgText} onChange={setLest} />}
         </div>
@@ -501,11 +526,12 @@ function WorkView({ step, exerciseName, mode, unilateral, weighted, loadable, pl
           <button
             className="big"
             onClick={() =>
-              onDone({
-                reps: mode === 'reps' ? value : null,
-                seconds: mode === 'time' ? Math.round(timerStart === null ? value : elapsedT) : null,
-                weight: weighted ? weight : loadable && lestOpen && lest > 0 ? lest : null,
-              })
+              onDone(
+                setResult(exercise, mode === 'time' ? Math.round(timerStart === null ? value : elapsedT) : value, {
+                  weight: weighted ? weight : loadable && lestOpen && lest > 0 ? lest : null,
+                  springs,
+                }),
+              )
             }
           >
             {hasNext ? 'Terminé' : 'Terminer la séance'}
