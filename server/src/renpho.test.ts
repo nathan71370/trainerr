@@ -37,9 +37,19 @@ function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[] } = {}) {
   let nowMs = TEST_NOW;
   /** runs after each answer of the fake, before the app reads it; an answer it returns replaces the fake's, an error it throws is a network failure */
   const hook = { after: null as null | ((call: FakeCall) => Promise<Response | void> | Response | void) };
+  /** page requests in flight now, and the most there ever were at once */
+  const flight = { now: 0, max: 0 };
   const fetchImpl = (async (input: any, init: any) => {
-    const res = await fake.fetch(input, init);
-    return (await hook.after?.(fake.calls[fake.calls.length - 1])) ?? res;
+    const isPage = [BODY, CLASSIC].some((path) => String(input).endsWith(`/${path}`));
+    if (isPage) flight.max = Math.max(flight.max, ++flight.now);
+    try {
+      // lets whatever else is running move on meanwhile, as a real network would
+      await new Promise((r) => setImmediate(r));
+      const res = await fake.fetch(input, init);
+      return (await hook.after?.(fake.calls[fake.calls.length - 1])) ?? res;
+    } finally {
+      if (isPage) flight.now--;
+    }
   }) as typeof fetch;
   const config: RenphoConfig = { box, fetch: fetchImpl };
   const t = setup({ renpho: config, now: () => nowMs });
@@ -47,7 +57,7 @@ function scene(o: { body?: RawMeasure[]; classic?: RawMeasure[] } = {}) {
   const logins = () => fake.calls.filter((c) => c.path === LOGIN).length;
   const pages = (path: string) => fake.calls.filter((c) => c.path === path).map((c) => c.body.pageNum as number);
   const renphoWeights = async () => ((await t.json('/api/body-weights')).body as { date: string; kg: number; source: string }[]).filter((w) => w.source === RENPHO);
-  return { ...t, account, fake, hook, connect, logins, pages, renphoWeights, advance: (ms: number) => { nowMs += ms; }, at: () => nowMs };
+  return { ...t, account, fake, hook, flight, connect, logins, pages, renphoWeights, advance: (ms: number) => { nowMs += ms; }, at: () => nowMs };
 }
 
 test('connect imports the whole history and writes the day weights', async () => {
@@ -166,7 +176,7 @@ test('429: nothing is tried before Retry-After', async () => {
   advance(SYNC_EVERY_MS);
   fake.rateLimit(8 * 3600);
   await tick(at());
-  assert.match((await json('/api/renpho')).body.lastError, /Renpho/);
+  assert.equal((await json('/api/renpho')).body.lastError, 'Renpho limite les essais pour le moment. Nouvel essai plus tard.');
   const tried = fake.calls.length;
   advance(SYNC_EVERY_MS);
   await tick(at());
@@ -223,6 +233,73 @@ test('a store that fails does not keep the other from being read; the first erro
   hook.after = null;
   r = await json('/api/renpho/sync', post({}));
   assert.deepEqual([r.body.lastError, r.body.connected], [null, true]);
+  cleanup();
+});
+
+/** A gate the fake's answers can wait on: `reached` resolves when one waits, `open()` lets them all through. */
+function gate() {
+  let open!: () => void;
+  let reach!: () => void;
+  const opened = new Promise<void>((r) => { open = r; });
+  const reached = new Promise<void>((r) => { reach = r; });
+  return { opened, reached, open, wait: () => { reach(); return opened; } };
+}
+
+test('a sync during an import returns the current status at once, without asking the cloud anything', async () => {
+  const { connect, json, hook, fake, account, cleanup } = scene({ body: [bodyRow(2)] });
+  await connect();
+  account.body.unshift(bodyRow(1));
+  const g = gate();
+  hook.after = (call) => (call.path === BODY ? g.wait().then(() => undefined) : undefined);
+  const first = json('/api/renpho/sync', post({}));
+  await g.reached;
+  const asked = fake.calls.length;
+  const second = await json('/api/renpho/sync', post({}));
+  assert.deepEqual([second.status, second.body.connected, second.body.measures], [200, true, 1], 'the status as it is, the import still running');
+  assert.equal(fake.calls.length, asked);
+  hook.after = null;
+  g.open();
+  assert.equal((await first).body.measures, 2);
+  cleanup();
+});
+
+test('two connects that overlap never have two imports in flight', async () => {
+  const { connect, json, hook, flight, fake, db, cleanup } = scene({ body: many(250, (n) => bodyRow(n)), classic: many(30, (n) => classicRow(n)) });
+  // both logins end together, as with a double tap
+  const g = gate();
+  let logins = 0;
+  let during: Promise<unknown> | null = null;
+  hook.after = (call) => {
+    // an import is well on its way: « Importer maintenant » is tapped
+    if (call.path === BODY && call.body.pageNum === 2 && !during) during = json('/api/renpho/sync', post({}));
+    if (call.path !== LOGIN) return;
+    if (++logins === 2) g.open();
+    return g.wait().then(() => undefined);
+  };
+  const [a, b] = await Promise.all([connect(), connect()]);
+  await during;
+  assert.deepEqual([a.status, b.status], [200, 200]);
+  assert.equal(flight.max, 1, 'one page request at a time');
+  // the second login killed the first session (one session per account at the fake): the first import stops at its
+  // first call, the second one reads everything, and the sync tapped meanwhile starts nothing
+  const reads = () => fake.calls.filter((c) => c.path === BODY && c.body.pageNum === 1).length;
+  assert.equal(reads(), 1, 'one import read the store, no other started beside it');
+  assert.equal(countMeasures(db, 1, RENPHO), 280);
+  // and after them, an import still starts
+  assert.equal((await json('/api/renpho/sync', post({}))).body.lastError, null);
+  assert.equal(reads(), 2);
+  cleanup();
+});
+
+test('a failure on the server is not blamed on Renpho', async () => {
+  const { connect, json, hook, db, cleanup } = scene({ body: [bodyRow(2)] });
+  await connect();
+  hook.after = (call) => { if (call.path === BODY) db.exec('ALTER TABLE body_measures RENAME TO body_measures_away'); };
+  await json('/api/renpho/sync', post({})).catch(() => null);
+  db.exec('ALTER TABLE body_measures_away RENAME TO body_measures');
+  hook.after = null;
+  const r = await json('/api/renpho');
+  assert.deepEqual([r.body.connected, r.body.lastError], [true, 'L’import a échoué sur le serveur. Nouvel essai plus tard.']);
   cleanup();
 });
 

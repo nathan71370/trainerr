@@ -28,6 +28,10 @@ const RATE = 'Renpho limite les essais pour le moment. Nouvel essai plus tard.';
 const UNREADABLE = 'Le lien avec Renpho n’est plus lisible sur ce serveur : reconnecte ta balance.';
 const BAD_LOGIN = 'Indique l’e-mail et le mot de passe de ton compte Renpho (200 caractères au plus).';
 const NOT_CONNECTED = 'Renpho n’est pas connecté.';
+/** a failure of this server (the database, a bug): not Renpho's doing */
+const SERVER_FAILED = 'L’import a échoué sur le serveur. Nouvel essai plus tard.';
+/** how long to stay away after a 429 that did not say */
+const RATE_FALLBACK_MS = 15 * 60_000;
 
 export interface RenphoConfig {
   /** seals the login and the token */
@@ -161,8 +165,9 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
         const kg = dayMeasures(db, userId, { from: day, to: day })[0]?.weightKg;
         try {
           if (kg != null) recordBodyWeight(db, userId, day, kg, RENPHO, now());
-        } catch {
-          // a weight the app does not take: that day keeps what it had
+        } catch (err) {
+          // a weight the app does not take: that day keeps what it had; anything else is a real failure
+          if (!(err instanceof RangeError)) throw err;
         }
       }
     }
@@ -192,7 +197,8 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       for (const table of tables) {
         const read = counts[table];
         const first = read === undefined ? 1 : Math.floor(read / PAGE_SIZE) + 1;
-        for (let page = first; budget > 0; page++, budget--) {
+        for (let page = first; budget > 0; page++) {
+          budget--;
           const raws = await call((s) => cloud.classicPage(s, table, page));
           if (raws.length === 0) break;
           const fresh = unknownOf(parse(raws).filter((r) => !bodyIds.has(r.measure.sourceId)));
@@ -222,9 +228,9 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       if (err instanceof Gone || !still()) return;
       if (err instanceof Unreadable) return void cut(userId, UNREADABLE);
       logFailure(err);
-      if (!(err instanceof RenphoError)) return void setError(userId, NO_ANSWER);
+      if (!(err instanceof RenphoError)) return void setError(userId, SERVER_FAILED);
       if (err.kind === 'credentials') cut(userId, CREDENTIALS);
-      else if (err.kind === 'rate') db.prepare('UPDATE renpho SET retry_after = ?, last_error = ? WHERE user_id = ?').run(now() + (err.retryAfterMs ?? 0), RATE, userId);
+      else if (err.kind === 'rate') db.prepare('UPDATE renpho SET retry_after = ?, last_error = ? WHERE user_id = ?').run(now() + (err.retryAfterMs ?? RATE_FALLBACK_MS), RATE, userId);
       else setError(userId, sentenceOf(err.kind));
     }
   }
@@ -232,9 +238,10 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
   // one import at a time per member
   const running = new Map<number, Promise<void>>();
   function start(userId: number, given?: RenphoSession): Promise<void> {
-    const job = importRun(userId, given)
+    const job: Promise<void> = importRun(userId, given)
       .catch((err) => logFailure(err))
-      .finally(() => running.delete(userId));
+      // only its own entry: a job that ends late must not free the place of the one after it
+      .finally(() => { if (running.get(userId) === job) running.delete(userId); });
     running.set(userId, job);
     return job;
   }
@@ -258,10 +265,10 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
       } catch (err) {
         if (err instanceof RenphoError && err.kind === 'credentials') throw new RenphoConnectError(400, WRONG_LOGIN);
         logFailure(err);
-        throw new RenphoConnectError(502, err instanceof RenphoError ? sentenceOf(err.kind) : NO_ANSWER);
+        throw new RenphoConnectError(502, err instanceof RenphoError ? sentenceOf(err.kind) : SERVER_FAILED);
       }
-      // an import of the link before ends first
-      await running.get(userId);
+      // an import of the link before ends first; nothing awaits between this wait and `start`, so no other job slips in
+      for (let job = running.get(userId); job; job = running.get(userId)) await job;
       // connected_at tells this link from the one before: an import of the old one writes nothing more.
       // classic_rows stays: the measurements stay too, reading the classic tables resumes where it was.
       const at = Math.max(now(), (rowOf(userId)?.connected_at ?? 0) + 1);
