@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { betterSet, bucketLabel, bucketTitle, fmtHours, fmtInt, fmtRealLoad, metricsFor, realLoadKg, monthStart, mondayOf, niceRange, niceTicks, periodRange } from './stats';
+import { betterSet, bucketLabel, bucketTitle, fmtHours, fmtInt, fmtRealLoad, metricsFor, realLoadKg, monthStart, mondayOf, niceRange, niceTicks, isolatedTrend, periodRange } from './stats';
 
 describe('stats: periods', () => {
   it('starts on a whole week or month and ends today', () => {
@@ -56,6 +56,19 @@ describe('stats: scales', () => {
     expect(niceRange(7.5, 11)).toEqual([6, 8, 10, 12]);
     expect(niceRange(10, 10)).toEqual([9, 10, 11]);
     expect(niceRange(0, 0)).toEqual([0, 0.5, 1]);
+  });
+});
+
+describe('stats: isolated trend days', () => {
+  it('flags a point with no neighbour within one day on either side', () => {
+    expect(isolatedTrend([{ t: 1 }, { t: 2 }, { t: 3 }, { t: 6 }, { t: 9 }, { t: 10 }])).toEqual([3]);
+  });
+  it('flags nothing for an empty or single series (a single point is drawn anyway)', () => {
+    expect(isolatedTrend([])).toEqual([]);
+    expect(isolatedTrend([{ t: 4 }])).toEqual([]);
+  });
+  it('flags both ends of a gap when each stands alone', () => {
+    expect(isolatedTrend([{ t: 1 }, { t: 5 }])).toEqual([0, 1]);
   });
 });
 

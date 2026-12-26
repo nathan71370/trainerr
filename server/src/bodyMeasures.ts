@@ -173,6 +173,12 @@ export function dayMeasures(db: DatabaseSync, userId: number, range: { from?: st
   return days;
 }
 
+/** the local day of the member's newest measurement, null without any */
+export function lastMeasureDate(db: DatabaseSync, userId: number): string | null {
+  const r = db.prepare('SELECT local_date FROM body_measures WHERE user_id = ? ORDER BY measured_at DESC, source_id DESC LIMIT 1').get(userId) as { local_date: string } | undefined;
+  return r?.local_date ?? null;
+}
+
 export function countMeasures(db: DatabaseSync, userId: number, source: string): number {
   return (db.prepare('SELECT COUNT(*) AS n FROM body_measures WHERE user_id = ? AND source = ?').get(userId, source) as { n: number }).n;
 }

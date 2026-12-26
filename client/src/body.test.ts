@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isolatedTrend, changeText, changeTone, chartMetrics, hasComposition, lastMeasureText, metricText, NOT_ENOUGH, zoneScale } from './body';
+import { bodyView, changeText, changeTone, chartMetrics, hasComposition, lastMeasureText, metricText, NOT_ENOUGH, zoneScale } from './body';
 import type { BodySummary } from './types';
 
 describe('body: change written out', () => {
@@ -106,15 +106,29 @@ describe('body: what is shown', () => {
   });
 });
 
-describe('body: isolated trend days', () => {
-  it('flags a point with no neighbour within one day on either side', () => {
-    expect(isolatedTrend([{ t: 1 }, { t: 2 }, { t: 3 }, { t: 6 }, { t: 9 }, { t: 10 }])).toEqual([3]);
+describe('body: what the Stats tab loads', () => {
+  const weights = [{ date: '2026-12-02', kg: 70.4, source: 'manual' }];
+  const failing = () => Promise.reject(new Error('500'));
+
+  it('shows the « Corps » block when the period has a scale measure', async () => {
+    const s = summary({ fat: metric([15]) });
+    expect(await bodyView('2026-12-01', '2026-12-26', { body: async () => s, bodyWeights: failing })).toEqual({ block: s });
   });
-  it('flags nothing for an empty or single series (a single point is drawn anyway)', () => {
-    expect(isolatedTrend([])).toEqual([]);
-    expect(isolatedTrend([{ t: 4 }])).toEqual([]);
+
+  it('draws the weight chart from the summary when there is no scale measure', async () => {
+    expect(await bodyView('2026-12-01', '2026-12-26', { body: async () => summary(), bodyWeights: failing })).toEqual({
+      weights: [{ date: '2026-12-01', kg: 70 }, { date: '2026-12-02', kg: 71 }],
+    });
   });
-  it('flags both ends of a gap when each stands alone', () => {
-    expect(isolatedTrend([{ t: 1 }, { t: 5 }])).toEqual([0, 1]);
+
+  it('falls back to the body weights of the period when the summary fails', async () => {
+    const asked: (string | null | undefined)[][] = [];
+    const view = await bodyView('2026-12-01', '2026-12-26', { body: failing, bodyWeights: async (from, to) => (asked.push([from, to]), weights) });
+    expect(view).toEqual({ weights: [{ date: '2026-12-02', kg: 70.4 }] });
+    expect(asked).toEqual([['2026-12-01', '2026-12-26']]);
+  });
+
+  it('shows nothing when both fail', async () => {
+    expect(await bodyView('2026-12-01', '2026-12-26', { body: failing, bodyWeights: failing })).toBeNull();
   });
 });

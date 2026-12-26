@@ -317,6 +317,16 @@ test('get_body_composition: the trends of the token member only, no raw field, r
   cleanup();
 });
 
+test('get_body_composition: lastMeasureDate is the local day of the newest measurement, not a Paris day', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, call, cleanup } = setup();
+  saveScale(db, 1, '2026-11-01', 37);
+  // weighed in the evening abroad: still 7 December where it was taken, already 8 December in Paris
+  saveMeasures(db, 1, 'renpho', [{ measure: { ...scaleMeasure('2026-12-07', 37), sourceId: 'm-abroad', measuredAt: Date.parse('2026-12-08T03:00:00Z') }, raw: {} }]);
+  assert.equal((await call('get_body_composition')).data.lastMeasureDate, '2026-12-07');
+  cleanup();
+});
+
 test('get_body_composition: days out of range is refused', async () => {
   process.env.MCP_TOKEN = TOKEN;
   const { rpc, cleanup } = setup();

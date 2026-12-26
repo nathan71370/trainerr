@@ -125,6 +125,18 @@ export function niceRange(min: number, max: number, count = 3): number[] {
   return ticks;
 }
 
+/** The indexes of the trend days that have no neighbour within one day on either side: the line cannot draw them, so the chart draws a dot. */
+export function isolatedTrend(points: { t: number }[]): number[] {
+  if (points.length < 2) return [];
+  const out: number[] = [];
+  points.forEach((p, i) => {
+    const before = i > 0 && p.t - points[i - 1].t <= 1;
+    const after = i < points.length - 1 && points[i + 1].t - p.t <= 1;
+    if (!before && !after) out.push(i);
+  });
+  return out;
+}
+
 export interface Metric {
   key: string;
   label: string;

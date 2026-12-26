@@ -1,5 +1,5 @@
 /** The « Corps » block of the Stats tab: how body trends and their changes are written out and judged. */
-import type { BodyMetric, BodySummary, BodyZone } from './types';
+import type { BodyMetric, BodySummary, BodyWeight, BodyZone } from './types';
 
 export const NOT_ENOUGH = 'Pas encore assez de pesées';
 
@@ -66,6 +66,30 @@ export function hasComposition(s: BodySummary): boolean {
   return (['fat', 'muscle', 'water', 'visceral'] as const).some((m) => s.metrics[m].values.length > 0);
 }
 
+/** The body part of the Stats tab: the « Corps » block, or the plain body-weight chart; null shows nothing. */
+export type BodyView = { block: BodySummary } | { weights: Pick<BodyWeight, 'date' | 'kg'>[] } | null;
+
+/**
+ * Loads it for a period (`from` null: since the first weigh-in). When the summary fails, the body weights alone still give the chart a member always had;
+ * the part is a bonus: when both fail, the stats show without it.
+ */
+export async function bodyView(
+  from: string | null,
+  to: string,
+  load: { body: (from: string | null, to: string) => Promise<BodySummary>; bodyWeights: (from: string | null, to: string) => Promise<BodyWeight[]> },
+): Promise<BodyView> {
+  try {
+    const s = await load.body(from, to);
+    return hasComposition(s) ? { block: s } : { weights: s.metrics.weight.values.map((v) => ({ date: v.date, kg: v.value })) };
+  } catch {
+    try {
+      return { weights: (await load.bodyWeights(from, to)).map((w) => ({ date: w.date, kg: w.kg })) };
+    } catch {
+      return null;
+    }
+  }
+}
+
 /** The chips: the chartable metrics that have values in the period. */
 export function chartMetrics(s: BodySummary): BodyMetric[] {
   return CHART_METRICS.filter((m) => s.metrics[m].values.length > 0);
@@ -111,16 +135,4 @@ export function saveBodyMetric(m: BodyMetric): void {
   } catch {
     /* storage unavailable */
   }
-}
-
-/** The indexes of the trend days that have no neighbour within one day on either side: the line cannot draw them, so the chart draws a dot. */
-export function isolatedTrend(points: { t: number }[]): number[] {
-  if (points.length < 2) return [];
-  const out: number[] = [];
-  points.forEach((p, i) => {
-    const before = i > 0 && p.t - points[i - 1].t <= 1;
-    const after = i < points.length - 1 && points[i + 1].t - p.t <= 1;
-    if (!before && !after) out.push(i);
-  });
-  return out;
 }

@@ -9,6 +9,7 @@ import { userForMcpToken } from './mcpTokens.ts';
 import { autoImplementOf, isImplement } from './gear.ts';
 import { latestBodyWeights } from './bodyWeight.ts';
 import { bodySummary, type Metric } from './body.ts';
+import { lastMeasureDate } from './bodyMeasures.ts';
 
 /**
  * Trainerr's MCP server, read-only: an assistant reads the weekly review,
@@ -216,7 +217,7 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
     const b = bodySummary(db, userId, { from: addDays(today, 1 - (days ?? 90)), to: today });
     const unit: Partial<Record<Metric, string>> = { weight: 'kg', fat: '%', muscle: 'kg' };
     return {
-      lastMeasureDate: b.lastMeasureAt === null ? null : parisDate(b.lastMeasureAt),
+      lastMeasureDate: lastMeasureDate(db, userId),
       metrics: (['weight', 'fat', 'muscle'] as const).flatMap((metric) => {
         const m = b.metrics[metric];
         return m.latest === null ? [] : [{ metric, unit: unit[metric], latest: m.latest, change: m.change }];

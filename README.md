@@ -96,7 +96,7 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` and for Google Health |
 | `VAPID_SUBJECT` | contact given to the push services with notifications, an `https:` URL or a `mailto:` address; the VAPID keys are created in the database on first start | `APP_URL` |
 | `PUSH_HOSTS` | extra push-service hosts allowed as notification endpoints, comma-separated suffixes (the push services of Chrome, Firefox, Safari and Edge are always allowed) | unset |
-| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings their Google Health link and their Renpho link; without it the AI coach, Google Health and the Renpho link are off. Keep it: changing it makes stored keys unreadable | unset |
+| `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings, their Google Health link and their Renpho link; without it the AI coach, Google Health and the Renpho link are off. Keep it: changing it makes stored keys unreadable | unset |
 | `AI_ALLOWED_HOSTS` | hosts on a private network that members may use as their AI service, comma-separated (`host` or `host:port`); public hosts need nothing | unset |
 | `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET` | OAuth client used to read the members' body weight from Google Health (see [Google Health](#google-health)); needs `SECRET_KEY` and `APP_URL` | unset |
 | `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |

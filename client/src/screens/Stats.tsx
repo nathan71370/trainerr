@@ -8,9 +8,9 @@ import { betterSet, bucketLabel, bucketTitle, dayNumber, exerciseKey, fmtDay, fm
 import { BarChart, ChartCard, LineChart, SplitBars, type Datum } from '../components/charts';
 import { Top } from '../components/ui';
 import { BodyBlock } from '../components/BodyBlock';
-import { hasComposition } from '../body';
+import { bodyView, type BodyView } from '../body';
 import { bodyKgText } from '../bodyWeight';
-import type { BodySummary, BodyWeight, Delta, StatsExercise, StatsSummary } from '../types';
+import type { BodyWeight, Delta, StatsExercise, StatsSummary } from '../types';
 
 /** Exercises listed before « Voir les N exercices ». */
 const SHORT_LIST = 8;
@@ -33,20 +33,15 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   // one's own stats only: the body weights and scale measures of the period (never asked for another member)
-  const [body, setBody] = useState<{ period: Period; summary: BodySummary } | null>(null);
+  const [body, setBody] = useState<{ period: Period; view: BodyView } | null>(null);
 
   useEffect(() => {
     if (memberId !== undefined) return;
     let stale = false;
     const { from, to } = periodRange(period, today);
-    api.body(from, to)
-      .then((summary) => {
-        if (!stale) setBody({ period, summary });
-      })
-      .catch(() => {
-        // the body block is a bonus: without it the stats still show
-        if (!stale) setBody(null);
-      });
+    void bodyView(from, to, api).then((view) => {
+      if (!stale) setBody({ period, view });
+    });
     return () => {
       stale = true;
     };
@@ -114,13 +109,13 @@ export function Stats({ memberId }: { memberId?: number } = {}) {
         <div className="weekly" style={loading ? { opacity: 0.5 } : undefined} aria-busy={loading}>
           <Report s={s} />
           {memberId === undefined &&
-            body &&
+            body?.view &&
             body.period === data?.period &&
-            (hasComposition(body.summary) ? (
-              <BodyBlock s={body.summary} />
+            ('block' in body.view ? (
+              <BodyBlock s={body.view.block} />
             ) : (
-              // without any scale measure: the body-weight chart as it always was
-              <BodyWeightChart entries={body.summary.metrics.weight.values.map((v) => ({ date: v.date, kg: v.value }))} from={s.from} to={s.to} />
+              // without any scale measure, or without the summary: the body-weight chart as it always was
+              <BodyWeightChart entries={body.view.weights} from={s.from} to={s.to} />
             ))}
         </div>
       )}

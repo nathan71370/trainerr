@@ -4,8 +4,7 @@
  * point in its header on hover or tap, instead of a floating tooltip.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { niceRange, niceTicks } from '../stats';
-import { isolatedTrend } from '../body';
+import { isolatedTrend, niceRange, niceTicks } from '../stats';
 
 export function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
