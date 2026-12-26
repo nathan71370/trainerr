@@ -231,6 +231,8 @@ export interface Bootstrap {
   aiReview: { createdAt: number; pending: number; trigger: 'manual' | 'auto' } | null;
   /** body weight read from Google Health: null when the server is not set up for it */
   googleHealth: { connected: boolean } | null;
+  /** Renpho scale: null when the server is not set up for it */
+  renpho: { connected: boolean } | null;
   exercises: Exercise[];
   workouts: Workout[];
   /** Monday = index 0; workout id or null (rest) */
@@ -383,6 +385,18 @@ export interface GoogleHealthStatus {
   lastError: string | null;
   /** body weights that came from Google Health */
   imported: number;
+}
+
+/** The Renpho scale link of the member (GET /api/renpho). */
+export interface RenphoStatus {
+  /** the server is set up for it */
+  available: boolean;
+  connected: boolean;
+  /** last import that worked in full (ms) */
+  lastSyncAt: number | null;
+  lastError: string | null;
+  /** measurements imported from Renpho */
+  measures: number;
 }
 
 export const WEEKDAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche'];

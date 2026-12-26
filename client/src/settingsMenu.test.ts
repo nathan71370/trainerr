@@ -139,11 +139,18 @@ describe('settingsMenu', () => {
     expect(row(m, 'Assistants (MCP)')?.state).toBe('2 jetons');
   });
   test('a connection that could not be read has no row, and the group goes with its last row', () => {
-    expect(labels({ ...base, garmin: null }, 'Connexions')).toEqual(['Google Health', 'Assistants (MCP)']);
-    expect(titles({ ...base, garmin: null, googleHealth: null, mcpTokens: null })).toEqual(['Entraînement', 'Coach']);
+    expect(labels({ ...base, garmin: null }, 'Connexions')).toEqual(['Google Health', 'Balance Renpho', 'Assistants (MCP)']);
+    expect(titles({ ...base, garmin: null, googleHealth: null, renpho: null, mcpTokens: null })).toEqual(['Entraînement', 'Coach']);
+  });
+
+  test('the Renpho row sits right after Google Health, with its state once read', () => {
+    expect(labels(base, 'Connexions')).toEqual(['Google Health', 'Balance Renpho', 'Garmin Connect', 'Assistants (MCP)']);
+    expect(row(base, 'Balance Renpho')?.state).toBe('');
+    expect(row({ ...base, renpho: { available: true, connected: true } }, 'Balance Renpho')?.state).toBe('Connecté');
+    expect(row({ ...base, renpho: { available: false, connected: false } }, 'Balance Renpho')?.state).toBe('Non disponible');
   });
 
   test('the pages, in menu order: the first one is the page open on a wide screen', () => {
-    expect(menuPages(settingsMenu(signedIn))).toEqual(['schedule', 'rest', 'equipment', 'gear', 'ai', 'google-health', 'garmin', 'mcp', 'name', 'notifications']);
+    expect(menuPages(settingsMenu(signedIn))).toEqual(['schedule', 'rest', 'equipment', 'gear', 'ai', 'google-health', 'renpho', 'garmin', 'mcp', 'name', 'notifications']);
   });
 });

@@ -1,9 +1,9 @@
 // The Settings menu: which rows exist in the current mode and the short state each one shows. Pure helpers.
 import type { AiSettings, ReviewSettings } from './ai';
-import { WEEKDAYS, type EquipmentProfile, type Gear, type GarminStatus, type GoogleHealthStatus } from './types';
+import { WEEKDAYS, type EquipmentProfile, type Gear, type GarminStatus, type GoogleHealthStatus, type RenphoStatus } from './types';
 
 /** One page of Settings, opened from its row of the menu. */
-export const SETTINGS_PAGES = ['schedule', 'rest', 'equipment', 'gear', 'ai', 'review', 'google-health', 'garmin', 'mcp', 'name', 'notifications'] as const;
+export const SETTINGS_PAGES = ['schedule', 'rest', 'equipment', 'gear', 'ai', 'review', 'google-health', 'renpho', 'garmin', 'mcp', 'name', 'notifications'] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -75,6 +75,7 @@ export interface MenuInput {
   aiSaved?: AiSettings | null;
   review?: Pick<ReviewSettings, 'mode' | 'weekday' | 'hour'>;
   googleHealth?: Pick<GoogleHealthStatus, 'available' | 'connected'> | null;
+  renpho?: Pick<RenphoStatus, 'available' | 'connected'> | null;
   garmin?: Pick<GarminStatus, 'available' | 'connected'> | null;
   mcpTokens?: number | null;
   /** the server can send notifications (`boot.push`) */
@@ -120,6 +121,7 @@ export function settingsMenu(m: MenuInput): MenuGroup[] {
 
   const links: MenuRow[] = [];
   if (m.googleHealth !== null) links.push(page('google-health', 'Google Health', m.googleHealth ? linkSummary(m.googleHealth) : ''));
+  if (m.renpho !== null) links.push(page('renpho', 'Balance Renpho', m.renpho ? linkSummary(m.renpho) : ''));
   if (m.garmin !== null) links.push(page('garmin', 'Garmin Connect', m.garmin ? linkSummary(m.garmin) : ''));
   if (m.mcpTokens !== null) links.push(page('mcp', 'Assistants (MCP)', m.mcpTokens === undefined ? '' : tokensSummary(m.mcpTokens)));
   if (links.length > 0) groups.push({ title: 'Connexions', rows: links });

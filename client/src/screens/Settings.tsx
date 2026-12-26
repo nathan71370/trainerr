@@ -3,10 +3,11 @@ import { Select } from '@azrodorza/inkrr/react';
 import { api } from '../api';
 import { useStore } from '../store';
 import type { AiSettings, ReviewSettings } from '../ai';
-import { WEEKDAYS, type GarminStatus, type GoogleHealthStatus } from '../types';
+import { WEEKDAYS, type GarminStatus, type GoogleHealthStatus, type RenphoStatus } from '../types';
 import { menuPages, restSummary, settingsMenu, type MenuRow, type SettingsPage } from '../settingsMenu';
 import { GarminSection } from './GarminSection';
 import { GoogleHealthSection } from './GoogleHealthSection';
+import { RenphoSection } from './RenphoSection';
 import { McpSection } from './McpSection';
 import { AiSection } from './AiSection';
 import { Top } from '../components/ui';
@@ -31,6 +32,7 @@ const PAGES: Record<SettingsPage, { title: string; help?: string }> = {
   ai: { title: 'Service d’IA', help: 'Ta clé est chiffrée. Seules tes données d’entraînement partent : ni ton nom, ni rien sur les autres membres.' },
   review: { title: 'Bilan de la semaine', help: 'Le coach relit ta semaine et propose des changements. Rien ne change sans ton accord.' },
   'google-health': { title: 'Google Health', help: 'Ton poids arrive tout seul depuis ton compte Google. Trainerr ne lit que tes pesées, et toi seul les vois.' },
+  renpho: { title: 'Balance Renpho', help: 'Poids et composition corporelle arrivent depuis ta balance. Toi seul les vois : jamais dans le fil ni chez les autres membres.' },
   garmin: { title: 'Garmin Connect', help: 'Chaque séance arrive dans Garmin Connect, série par série.' },
   mcp: { title: 'Assistants (MCP)', help: 'Un jeton permet à un assistant de lire tes séances et ton programme.' },
   name: { title: 'Nom affiché', help: 'Tel que les autres membres le voient.' },
@@ -42,6 +44,7 @@ interface Remote {
   aiSaved?: AiSettings | null;
   review?: ReviewSettings;
   googleHealth?: GoogleHealthStatus | null;
+  renpho?: RenphoStatus | null;
   garmin?: GarminStatus | null;
   mcpTokens?: number | null;
   pushOn?: boolean;
@@ -79,6 +82,7 @@ export function Settings({ page }: { page?: SettingsPage }) {
     let alive = true;
     const put = (patch: Partial<Remote>) => alive && tell(patch);
     api.googleHealth().then((googleHealth) => put({ googleHealth })).catch(() => put({ googleHealth: null }));
+    api.renpho().then((renpho) => put({ renpho })).catch(() => put({ renpho: null }));
     api.garmin().then((garmin) => put({ garmin })).catch(() => put({ garmin: null }));
     api.mcpTokens().then((t) => put({ mcpTokens: t.length })).catch(() => put({ mcpTokens: null }));
     if (aiEnabled) api.aiSettings().then((aiSaved) => put({ aiSaved })).catch(() => {});
@@ -111,6 +115,7 @@ export function Settings({ page }: { page?: SettingsPage }) {
     aiSaved: remote.aiSaved,
     review: remote.review,
     googleHealth: remote.googleHealth,
+    renpho: remote.renpho,
     garmin: remote.garmin,
     mcpTokens: remote.mcpTokens,
     push: canPush,
@@ -216,6 +221,8 @@ function Page({ page, tell }: { page: SettingsPage; tell: (patch: Partial<Remote
       return <AiReviewSettings onSettings={(review) => tell({ review })} />;
     case 'google-health':
       return <GoogleHealthSection onStatus={(googleHealth) => tell({ googleHealth })} />;
+    case 'renpho':
+      return <RenphoSection onStatus={(renpho) => tell({ renpho })} />;
     case 'garmin':
       return <GarminSection onStatus={(garmin) => tell({ garmin })} />;
     case 'mcp':
