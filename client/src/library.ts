@@ -63,6 +63,20 @@ export function disciplinesFor(all: Exercise[], profile: EquipmentProfile | null
   return DISCIPLINES.filter((d) => d === 'strength' || all.some((ex) => ex.discipline === d && available(ex.equipment, profile)));
 }
 
+/** Where the discipline last chosen in the library or the picker is kept (per device). */
+export const DISCIPLINE_KEY = 'trainerr.discipline';
+
+/** The discipline to start on: the one stored while the member can still do it, strength otherwise. */
+export function startDiscipline(stored: string | null, availableList: Discipline[]): Discipline {
+  return availableList.find((d) => d === stored) ?? 'strength';
+}
+
+/** The group chips of a discipline: strength keeps the 12, another one shows only the groups it has exercises in. */
+export function groupsOf(all: Exercise[], discipline: Discipline): MuscleGroup[] {
+  if (discipline === 'strength') return [...MUSCLE_GROUPS];
+  return MUSCLE_GROUPS.filter((g) => all.some((ex) => ex.discipline === discipline && ex.group === g));
+}
+
 /** One discipline, search (every word, no case or accents), one group (personal ones only without a group), my equipment. */
 export function filterExercises(all: Exercise[], f: LibraryFilter, profile: EquipmentProfile | null): Exercise[] {
   const words = fold(f.query).split(/\s+/).filter(Boolean);
@@ -79,13 +93,13 @@ export function filterExercises(all: Exercise[], f: LibraryFilter, profile: Equi
 }
 
 /**
- * What can stand in for `current` during a session: the same muscle group, doable with the member's
+ * What can stand in for `current` during a session: the same discipline and muscle group, doable with the member's
  * equipment, not already part of the session. The ones counted the same way (reps or time) come first.
  * A personal exercise has no group: nothing is suggested, the whole library stays one tap away.
  */
 export function substitutes(all: Exercise[], current: Exercise, profile: EquipmentProfile | null, inSession: ReadonlySet<number>): Exercise[] {
   if (current.group === null) return [];
   return all
-    .filter((ex) => ex.id !== current.id && ex.group === current.group && !inSession.has(ex.id) && available(ex.equipment, profile))
+    .filter((ex) => ex.id !== current.id && ex.discipline === current.discipline && ex.group === current.group && !inSession.has(ex.id) && available(ex.equipment, profile))
     .sort((a, b) => Number(b.mode === current.mode) - Number(a.mode === current.mode) || a.name.localeCompare(b.name, 'fr'));
 }

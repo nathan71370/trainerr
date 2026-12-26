@@ -3,7 +3,7 @@ import { DISCIPLINES as SERVER_DISCIPLINES, EQUIPMENT as SERVER_EQUIPMENT, MAX_S
 import { KNOWN_ANIMS } from '../../server/src/catalog/anims.ts';
 import { DISCIPLINES, EQUIPMENT, MAX_SPRINGS, MUSCLE_GROUPS } from './types';
 import { ANIM_LIST } from './anim/catalog';
-import { DISCIPLINE_LABELS, EQUIPMENT_LABELS, GROUP_LABELS, disciplinesFor, filterExercises, substitutes, type LibraryFilter } from './library';
+import { DISCIPLINE_LABELS, EQUIPMENT_LABELS, GROUP_LABELS, disciplinesFor, filterExercises, groupsOf, startDiscipline, substitutes, type LibraryFilter } from './library';
 import type { Equipment, Exercise, MuscleGroup } from './types';
 
 describe('exercise library', () => {
@@ -94,6 +94,18 @@ describe('disciplines', () => {
     expect(disciplinesFor(WITH_PILATES, { mode: 'home', items: ['reformer'] })).toEqual(['strength', 'pilates']);
     expect(disciplinesFor(ALL, { mode: 'gym', extras: ['reformer'] })).toEqual(['strength']);
   });
+  test('groupsOf: strength shows the 12 groups, another discipline only the groups it has', () => {
+    const bike: Exercise = { ...ex(10, 'Vélo', 'quadriceps', ['exercise-bike']), discipline: 'cardio' };
+    expect(groupsOf([...WITH_PILATES, bike], 'cardio')).toEqual(['quadriceps']);
+    expect(groupsOf([...WITH_PILATES, bike], 'strength')).toEqual([...MUSCLE_GROUPS]);
+    expect(groupsOf(WITH_PILATES, 'pilates')).toEqual(['quadriceps']);
+  });
+  test('a stored discipline that is no longer available falls back to strength', () => {
+    expect(startDiscipline('pilates', ['strength', 'pilates'])).toBe('pilates');
+    expect(startDiscipline('pilates', ['strength'])).toBe('strength');
+    expect(startDiscipline(null, ['strength', 'pilates'])).toBe('strength');
+    expect(startDiscipline('yoga', ['strength', 'pilates'])).toBe('strength');
+  });
   test("a member's own exercise (no tags) is strength", () => {
     expect(ids(filterExercises(WITH_PILATES, F({ discipline: 'pilates' }), null))).not.toContain(5);
     expect(ids(filterExercises(WITH_PILATES, F({ discipline: 'strength' }), null))).toContain(5);
@@ -120,6 +132,17 @@ describe('what can replace an exercise during a session', () => {
   test('exercises counted the same way come first', () => {
     const timed = { ...ex(90, 'Aaa tenu', 'chest'), mode: 'time' as const };
     expect(substitutes([...ALL, timed], ALL[1], null, none).map((e) => e.id)).toEqual([3, 4, 90]);
+  });
+
+  test('substitutes stay in the discipline', () => {
+    const plank = ex(20, 'Gainage', 'core', ['bodyweight']);
+    const hundred: Exercise = { ...ex(21, 'Hundred', 'core', ['reformer']), discipline: 'pilates', load: 'springs', defaultSprings: 2 };
+    const teaser: Exercise = { ...ex(22, 'Teaser', 'core', ['reformer']), discipline: 'pilates', load: 'springs', defaultSprings: 1 };
+    const crunch = ex(23, 'Crunch', 'core', ['bodyweight']);
+    const list = [plank, hundred, teaser, crunch];
+    const reformer = { mode: 'gym' as const, extras: ['reformer'] as Equipment[] };
+    expect(ids(substitutes(list, plank, reformer, none))).toEqual([23]);
+    expect(ids(substitutes(list, hundred, reformer, none))).toEqual([22]);
   });
 
   test('a personal exercise has no group: no suggestion', () => {

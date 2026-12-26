@@ -1,21 +1,57 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { GROUP_LABELS, filterExercises, type LibraryFilter } from '../library';
+import { DISCIPLINE_KEY, DISCIPLINE_LABELS, GROUP_LABELS, disciplinesFor, filterExercises, groupsOf, startDiscipline, type LibraryFilter } from '../library';
 import { plural } from '../format';
-import { MUSCLE_GROUPS, type EquipmentProfile, type Exercise, type MuscleGroup } from '../types';
+import type { Discipline, EquipmentProfile, Exercise, MuscleGroup } from '../types';
 import { ExerciseAnim } from '../anim/ExerciseAnim';
 import { ANIMS } from '../anim/catalog';
 import { Toggle } from './ui';
 
-/** "Mon matériel" is on by default once the member has said what they have (and means something at home only). */
-export const initialFilter = (profile: EquipmentProfile | null): LibraryFilter => ({ query: '', group: null, mineOnly: profile !== null, discipline: 'strength' });
+const storedDiscipline = () => {
+  try {
+    return localStorage.getItem(DISCIPLINE_KEY);
+  } catch {
+    return null;
+  }
+};
 
 /**
- * Search, the muscle groups as one row of chips that scrolls sideways, and the "my equipment" switch.
- * Shared by the Exercises screen and the picker of the workout editor; the state lives in the screen.
+ * "Mon matériel" is on by default once the member has said what they have (shown at home, and at the gym outside strength).
+ * The discipline is the one last chosen on this device while the member can still do it, strength otherwise.
  */
-export function ExerciseFilter({ filter, onChange, profile }: { filter: LibraryFilter; onChange: (f: LibraryFilter) => void; profile: EquipmentProfile | null }) {
+export const initialFilter = (profile: EquipmentProfile | null, all: Exercise[]): LibraryFilter => ({
+  query: '',
+  group: null,
+  mineOnly: profile !== null,
+  discipline: startDiscipline(storedDiscipline(), disciplinesFor(all, profile)),
+});
+
+/**
+ * Search, the disciplines the member can do (only once a new machine opens a second one), the muscle groups of
+ * that discipline as one row of chips that scrolls sideways, and the "my equipment" switch.
+ * Shared by the Exercises screen, the picker of the workout editor and the swap sheet; the state lives in the screen.
+ */
+export function ExerciseFilter({ filter, onChange, profile, all }: { filter: LibraryFilter; onChange: (f: LibraryFilter) => void; profile: EquipmentProfile | null; all: Exercise[] }) {
   const row = useRef<HTMLDivElement>(null);
-  const showMine = profile !== null && profile.mode === 'home';
+  // at the gym everything is there for strength; the switch matters there only for the reformer's box or the bike
+  const showMine = profile !== null && (profile.mode === 'home' || filter.discipline !== 'strength');
+  const disciplines = disciplinesFor(all, profile);
+  const groups = groupsOf(all, filter.discipline);
+
+  // a machine unticked meanwhile: back to strength rather than a list of what can no longer be done
+  const lost = !disciplines.includes(filter.discipline);
+  useEffect(() => {
+    if (lost) onChange({ ...filter, discipline: 'strength', group: null });
+    // only when it becomes lost: the filter of that render is the one to correct
+  }, [lost]);
+
+  const pickDiscipline = (discipline: Discipline) => {
+    try {
+      localStorage.setItem(DISCIPLINE_KEY, discipline);
+    } catch {
+      // private browsing: chosen for this visit only
+    }
+    onChange({ ...filter, discipline, group: null });
+  };
 
   // keep the selected chip in sight (it may sit past the right edge of a phone)
   useEffect(() => {
@@ -24,7 +60,7 @@ export function ExerciseFilter({ filter, onChange, profile }: { filter: LibraryF
     if (!el || !chip) return;
     const left = chip.offsetLeft - (el.clientWidth - chip.offsetWidth) / 2;
     if (typeof el.scrollTo === 'function') el.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
-  }, [filter.group]);
+  }, [filter.group, filter.discipline]);
 
   const chip = (group: MuscleGroup | null, label: string) => (
     <button key={group ?? 'all'} type="button" className="chip" aria-pressed={filter.group === group} onClick={() => onChange({ ...filter, group })}>
@@ -56,9 +92,18 @@ export function ExerciseFilter({ filter, onChange, profile }: { filter: LibraryF
         </span>
         {showMine && <Toggle label="Mon matériel" value={filter.mineOnly} onChange={(mineOnly) => onChange({ ...filter, mineOnly })} />}
       </div>
+      {disciplines.length > 1 && (
+        <div className="chips lib-groups lib-disciplines" role="group" aria-label="Disciplines">
+          {disciplines.map((d) => (
+            <button key={d} type="button" className="chip" aria-pressed={filter.discipline === d} onClick={() => filter.discipline !== d && pickDiscipline(d)}>
+              {DISCIPLINE_LABELS[d]}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="chips lib-groups" ref={row} role="group" aria-label="Groupes musculaires">
         {chip(null, 'Tous')}
-        {MUSCLE_GROUPS.map((g) => chip(g, GROUP_LABELS[g]))}
+        {groups.map((g) => chip(g, GROUP_LABELS[g]))}
       </div>
     </div>
   );

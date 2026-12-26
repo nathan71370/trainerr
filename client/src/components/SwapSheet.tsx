@@ -102,7 +102,7 @@ export function SwapSheet({
         </>
       ) : (
         <>
-          <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} />
+          <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} all={all} />
           <LibraryResults all={others} filter={filter} onChange={setFilter} profile={profile} onPick={onPick} aside={equipmentLine} />
         </>
       )}

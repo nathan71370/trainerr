@@ -12,7 +12,7 @@ export function Exercises() {
   const boot = useStore((s) => s.boot)!;
   const go = useStore((s) => s.go);
   const profile = boot.settings.equipment;
-  const [filter, setFilter] = useState<LibraryFilter>(() => initialFilter(profile));
+  const [filter, setFilter] = useState<LibraryFilter>(() => initialFilter(profile, boot.exercises));
   // the card stays for the whole visit once shown, so ticking "À la maison" does not make it vanish
   const [asking, setAsking] = useState(profile === null);
   const hadProfile = useRef(profile !== null);
@@ -43,7 +43,7 @@ export function Exercises() {
         </section>
       )}
       <div className="library">
-        <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} />
+        <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} all={boot.exercises} />
         <LibraryResults all={boot.exercises} filter={filter} onChange={setFilter} profile={profile} onPick={(ex) => go({ name: 'exercise', id: ex.id })} />
       </div>
     </>
@@ -59,7 +59,7 @@ export function ExerciseEdit({ id }: { id: number | null }) {
 
 /** A catalogue exercise is shared by every member: shown, never edited. */
 function CatalogueSheet({ exercise }: { exercise: Exercise }) {
-  const details = [exercise.mode === 'time' ? 'au temps' : '', exercise.weighted ? 'avec charge' : '', exercise.unilateral ? 'par côté' : ''].filter(Boolean);
+  const details = [exercise.mode === 'time' ? 'au temps' : '', exercise.load === 'springs' ? 'résistance en ressorts' : exercise.weighted ? 'avec charge' : '', exercise.unilateral ? 'par côté' : ''].filter(Boolean);
   return (
     <>
       <Top title={exercise.name}>

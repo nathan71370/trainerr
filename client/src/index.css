@@ -1638,6 +1638,19 @@ body {
     grid-template-columns: 1fr 1fr;
   }
 }
+/* gym mode: the machines a gym does not always have, ticked one by one */
+.equip-extras {
+  margin-top: 18px;
+}
+.equip-extras-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.equip-extras .equip-list {
+  margin-top: 8px;
+}
 .equip-item {
   display: flex;
   align-items: center;

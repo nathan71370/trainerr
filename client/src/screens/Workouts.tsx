@@ -80,7 +80,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
   const [picking, setPicking] = useState(false);
   const profile = boot.settings.equipment;
   // the group and the switch stay between two picks of the same edit (several chest exercises in a row), the search is cleared
-  const [filter, setFilter] = useState<LibraryFilter>(() => initialFilter(profile));
+  const [filter, setFilter] = useState<LibraryFilter>(() => initialFilter(profile, boot.exercises));
   const pickerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // bring the picker to the top of the screen: search and chips first, results under them
@@ -287,7 +287,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                 Fermer
               </button>
             </div>
-            <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} />
+            <ExerciseFilter filter={filter} onChange={setFilter} profile={profile} all={boot.exercises} />
             <LibraryResults
               all={boot.exercises}
               filter={filter}
