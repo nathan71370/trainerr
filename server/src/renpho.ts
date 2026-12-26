@@ -143,6 +143,8 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
     let session = given ?? sessionOf(userId, row.token_cipher);
     let loggedIn = !!given;
     async function login(): Promise<RenphoSession> {
+      // one login attempt per import, whatever came of it: a second need for one is an unexpected answer, nothing is sent
+      if (loggedIn) throw new RenphoError('refused', undefined, 'a second login in one import');
       const creds = loginOf(userId, sealedLogin);
       if (!creds) throw new Unreadable();
       const every = asker === 'beat' ? BEAT_LOGIN_EVERY_MS : SYNC_LOGIN_EVERY_MS;
@@ -293,6 +295,8 @@ export function createRenpho(o: { db: DatabaseSync; config: RenphoConfig; now: (
         session = await cloud.login(email, password);
       } catch (err) {
         if (err instanceof RenphoError && err.kind === 'credentials') throw new RenphoConnectError(400, WRONG_LOGIN);
+        // a login tried without a usable answer may have gone through all the same: the link already there counts it
+        db.prepare('UPDATE renpho SET last_login_at = ? WHERE user_id = ?').run(loggedInAt, userId);
         logFailure(err);
         throw new RenphoConnectError(502, err instanceof RenphoError ? sentenceOf(err.kind) : SERVER_FAILED);
       }

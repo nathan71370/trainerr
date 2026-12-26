@@ -196,6 +196,41 @@ test('a token refused right after a login gives one login for that run', async (
   cleanup();
 });
 
+test('one import run sends one login at most, whatever its outcome', async () => {
+  const answers: [string, (call: FakeCall) => Response | void][] = [
+    ['the login answer lost', (call) => { if (call.path === LOGIN) throw new Error('socket hang up'); }],
+    ['the login answered by an unexpected code', (call) => (call.path === LOGIN ? new Response(JSON.stringify({ code: 500, msg: 'system error' })) : undefined)],
+  ];
+  for (const [label, after] of answers) {
+    const { connect, json, tick, advance, at, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)], classic: [classicRow(1)] });
+    await connect();
+    advance(25 * HOUR);
+    fake.killToken();
+    hook.after = after;
+    const before = logins();
+    await tick(at());
+    assert.equal(logins() - before, 1, label);
+    const s = (await json('/api/renpho')).body;
+    assert.equal(s.connected, true, label);
+    assert.equal(typeof s.lastError, 'string', label);
+    cleanup();
+  }
+});
+
+test('a reconnect whose login fails without an answer still counts as a login', async () => {
+  const { connect, tick, advance, at, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)] });
+  await connect();
+  advance(25 * HOUR);
+  fake.killToken();
+  hook.after = (call) => { if (call.path === LOGIN) throw new Error('socket hang up'); };
+  assert.equal((await connect()).status, 502);
+  hook.after = null;
+  const before = logins();
+  await tick(at());
+  assert.equal(logins(), before, 'the beat does not log in again right after the tried login');
+  cleanup();
+});
+
 test('a 403 does not trigger a login', async () => {
   const { connect, json, advance, logins, hook, cleanup } = scene({ body: [bodyRow(1)] });
   await connect();
