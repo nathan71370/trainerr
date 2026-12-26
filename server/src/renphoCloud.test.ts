@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRenphoCloud, decrypt, encrypt, HOST, RenphoError, type RawMeasure, type RenphoErrorKind } from './renphoCloud.ts';
 import { fakeRenpho, FAKE_TABLE, FAKE_USER_ID } from './renphoFake.ts';
+import { probe, ProbeFailure } from '../scripts/renpho-probe.ts';
 
 const EMAIL = 'member@example.com';
 const PASSWORD = 'correct-horse-battery';
@@ -330,4 +331,56 @@ test('no error message contains the password or the token', async () => {
     for (const secret of [PASSWORD, session.token, live.token, EMAIL, encrypt({ password: PASSWORD })]) assert.equal(text.includes(secret), false, `${err.kind}: ${secret}`);
     assert.equal(err.cause, undefined, 'the original error is not carried along');
   }
+});
+
+// ---- the probe script (scripts/renpho-probe.ts) ----
+
+test('the probe prints the field names of the newest measurement of each store, and neither the password nor the token', async () => {
+  const classic = [classicRow(1), { ...classicRow(2), mac: 'AA:BB:CC:DD:EE:FF', userName: 'Member' }];
+  const { fake, cloud } = scene({ body: [bodyRow(1), bodyRow(2)], classic });
+  const output = await probe(cloud, EMAIL, PASSWORD);
+  const lines = output.split('\n');
+  assert.ok(lines.includes('login: ok'), output);
+  assert.ok(lines.includes('body composition store: 2 measurements on page 1'), output);
+  assert.ok(lines.includes('classic tables: 1'), output);
+  assert.ok(lines.includes('classic table 1: 2 measurements on page 1'), output);
+  assert.ok(lines.includes('  laMuscleMass = 3.2'), output);
+  assert.ok(lines.includes('  sinew = 55.3'), 'the classic store too');
+  // every field of the newest row of each store, sorted by name
+  const from = lines.indexOf('newest body composition measurement:');
+  const names = lines.slice(from + 1, from + 1 + Object.keys(bodyRow(1)).length).map((l) => l.trim().split(' = ')[0]);
+  assert.deepEqual(names, Object.keys(bodyRow(1)).sort());
+  assert.ok(lines.includes(`  timeStamp = ${bodyRow(1).timeStamp}`), 'the newest one');
+  assert.ok(lines.includes(`  timeStamp = ${classicRow(2).timeStamp}`), 'the classic store comes oldest first: the newest of the page');
+  // what could name the account is not printed: ids, device addresses, names
+  assert.ok(lines.includes('  id = (id, 19 digits)'), output);
+  assert.ok(lines.includes('  mac = (hidden, 17 characters)'), output);
+  assert.ok(lines.includes('  userName = (hidden, 6 characters)'), output);
+  for (const secret of [PASSWORD, EMAIL, 'FAKE-TOKEN', FAKE_USER_ID, FAKE_TABLE, 'AA:BB']) assert.equal(output.includes(secret), false, secret);
+  // one login, one page of each store, nothing else
+  assert.deepEqual(fake.calls.map((c) => c.path), [LOGIN, COUNT, BODY, CLASSIC]);
+});
+
+test('the probe fails with the error kind: at the login, or later with what it could read before', async () => {
+  const wrong = scene();
+  await assert.rejects(probe(wrong.cloud, EMAIL, 'wrong-password'), (err: unknown) => {
+    assert.ok(err instanceof ProbeFailure);
+    assert.equal(err.kind, 'credentials');
+    assert.equal(err.output, 'login: failed (credentials)');
+    assert.equal(`${err.message} ${err.output}`.includes('wrong-password'), false);
+    return true;
+  });
+  // the session dies after the login: both stores say so, the login line stays
+  const later = scene({ body: [bodyRow(1)] });
+  const login = later.cloud.login.bind(later.cloud);
+  later.cloud.login = async (email, password) => { const s = await login(email, password); later.fake.killToken(); return s; };
+  await assert.rejects(probe(later.cloud, EMAIL, PASSWORD), (err: unknown) => {
+    assert.ok(err instanceof ProbeFailure);
+    assert.equal(err.kind, 'token');
+    assert.deepEqual(err.output.split('\n'), ['login: ok', 'body composition store: failed (token)', 'classic tables: failed (token)']);
+    return true;
+  });
+  // an account with nothing in it is not a failure
+  const empty = await probe(scene({ tables: [] }).cloud, EMAIL, PASSWORD);
+  assert.ok(empty.includes('body composition store: 0 measurements on page 1') && empty.includes('classic tables: 0'), empty);
 });
