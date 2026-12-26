@@ -278,3 +278,16 @@ test('« Temps tenu » counts holds only, never the bike\'s minutes', () => {
   // the bike keeps its own duration on its line
   assert.equal(b.exercises.find((e) => e.name === bike)!.week!.seconds, 1200);
 });
+
+test('Pilates and the bike never get a trend: more reps or a longer ride is neither progress nor a step back', () => {
+  const db = openDb(':memory:');
+  const footwork = nameOf(db, 'reformer-footwork-heels');
+  const bike = nameOf(db, 'exercise-bike');
+  addSession(db, 'Séance A', '2026-11-30', [{ ex: 'Tractions', reps: 5 }, { ex: footwork, reps: 8, springs: 3 }, { ex: bike, seconds: 1800 }]);
+  addSession(db, 'Séance A', '2026-12-08', [{ ex: 'Tractions', reps: 6 }, { ex: footwork, reps: 10, springs: 2 }, { ex: bike, seconds: 1200 }]);
+  const b = weeklySummary(db, 1, '2026-12-09');
+  assert.deepEqual(Object.fromEntries(b.exercises.map((e) => [e.name, e.tendance])), { Tractions: 'progression', [footwork]: 'stable', [bike]: 'stable' });
+  // new and missed stay facts
+  const one = weeklySummary(db, 1, '2026-12-01');
+  assert.equal(one.exercises.find((e) => e.name === footwork)!.tendance, 'nouveau');
+});

@@ -183,9 +183,11 @@ function exerciseWeek(sets: SetRow[]): ExerciseWeek {
   };
 }
 
-function tendanceOf(week: ExerciseWeek | null, previous: ExerciseWeek | null): Tendance {
+/** Off strength there is no trend: more reps on Pilates or a longer ride is neither progress nor a step back. */
+function tendanceOf(week: ExerciseWeek | null, previous: ExerciseWeek | null, discipline: Discipline): Tendance {
   if (!week) return 'absent';
   if (!previous) return 'nouveau';
+  if (discipline !== 'strength') return 'stable';
   if (!week.best || !previous.best) return week.best ? 'progression' : previous.best ? 'recul' : 'stable';
   const c = compareSets(week.best, previous.best);
   return c > 0 ? 'progression' : c < 0 ? 'recul' : 'stable';
@@ -264,7 +266,7 @@ export function weeklySummary(db: DatabaseSync, userId: number, date: string): W
       name: g.name,
       kind,
       discipline: g.discipline,
-      tendance: tendanceOf(w, p),
+      tendance: tendanceOf(w, p, g.discipline),
       week: w,
       previous: p,
       delta:

@@ -190,7 +190,7 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     slug: 'reformer-backstroke', name: 'Backstroke', group: 'core', muscles: 'Abdominaux, épaules, fléchisseurs de hanche', equipment: ['reformer', 'reformer-box'],
     mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-backstroke', garmin: null,
     discipline: 'pilates', load: 'springs', defaultSprings: 2,
-    notes: 'Assis sur le long box, dos aux sangles, une sangle dans chaque main, dos arrondi, genoux ramenés vers la poitrine, mains devant le front. Tends en même temps bras et jambes vers le plafond, ouvre-les sur les côtés et ramène-les en cercle jusqu’à la position de départ. Le dos reste arrondi : la tête et les épaules ne retombent pas en arrière.',
+    notes: 'Assis sur le long box, dos aux sangles, une sangle dans chaque main, dos arrondi, genoux ramenés vers la poitrine, mains devant le front. Tends en même temps bras et jambes vers le plafond en V, puis replie-les jusqu’à la position de départ, genoux vers la poitrine et mains devant le front. Le dos reste arrondi : la tête et les épaules ne retombent pas en arrière.',
   },
   {
     slug: 'reformer-short-box-round-back', name: 'Short box dos rond', group: 'core', muscles: 'Abdominaux, fléchisseurs de hanche', equipment: ['reformer', 'reformer-box'],
@@ -208,7 +208,7 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     slug: 'reformer-short-box-side-reach', name: 'Short box inclinaison latérale', group: 'core', muscles: 'Obliques, carré des lombes, dorsaux', equipment: ['reformer', 'reformer-box'],
     mode: 'reps', weighted: false, unilateral: true, anim: 'reformer-short-box-side-reach', garmin: null,
     discipline: 'pilates', load: 'springs', defaultSprings: 4,
-    notes: 'Assis de côté sur le short box posé en travers du chariot, pieds glissés sous la sangle l’un devant l’autre, bras tendus au-dessus de la tête. Incline le buste sur le côté vers le sol en gardant les bras dans le prolongement, puis remonte et étire-toi de l’autre côté ; change de côté à la fin de la série. Le buste ne tourne pas : il reste de face.',
+    notes: 'Assis de côté sur le short box posé en travers du chariot, pieds glissés sous la sangle l’un devant l’autre, bras tendus au-dessus de la tête. Incline le buste sur le côté vers le sol en gardant les bras dans le prolongement, puis remonte jusqu’à être assis droit ; change de côté à la fin de la série. Le buste ne tourne pas : il reste de face.',
   },
   {
     slug: 'reformer-hamstring-curl', name: 'Leg curl sur le box', group: 'hamstrings', muscles: 'Ischio-jambiers, fessiers', equipment: ['reformer', 'reformer-box'],
@@ -232,7 +232,7 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     slug: 'reformer-up-stretch', name: 'Up stretch', group: 'core', muscles: 'Abdominaux, épaules, ischio-jambiers', equipment: ['reformer'],
     mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-up-stretch', garmin: null,
     discipline: 'pilates', load: 'springs', defaultSprings: 2,
-    notes: 'Debout en appui sur le chariot, mains sur la barre, bras tendus, l’avant des pieds contre les cale-épaules, hanches hautes et jambes tendues, comme un V renversé. Descends les hanches en poussant le chariot jusqu’à la planche, épaules au-dessus des mains, puis remonte les hanches en ramenant le chariot. Les épaules restent au-dessus des mains : elles ne reculent pas quand les hanches montent.',
+    notes: 'Debout en appui sur le chariot, mains sur la barre, bras tendus, l’avant des pieds contre les cale-épaules, hanches hautes et jambes tendues, comme un V renversé. Descends les hanches en poussant le chariot jusqu’à la planche, épaules au-dessus des mains, puis remonte les hanches en ramenant le chariot. En planche, les épaules s’arrêtent au-dessus des mains : elles ne passent pas devant et le bassin ne s’affaisse pas.',
   },
   {
     slug: 'reformer-elephant', name: 'Éléphant', group: 'hamstrings', muscles: 'Ischio-jambiers, mollets, abdominaux', equipment: ['reformer'],
@@ -244,13 +244,13 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     slug: 'reformer-knee-stretches-round', name: 'Knee stretches dos rond', group: 'core', muscles: 'Abdominaux, fléchisseurs de hanche, quadriceps', equipment: ['reformer'],
     mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-knee-stretches-round', garmin: null,
     discipline: 'pilates', load: 'springs', defaultSprings: 2,
-    notes: 'À genoux sur le chariot, l’avant des pieds contre les cale-épaules, mains sur la barre, bras tendus, dos arrondi, menton vers la poitrine. Pousse le chariot vers l’arrière avec les cuisses puis ramène les genoux sous les hanches, à un rythme vif, sans bouger le haut du corps. Le dos reste rond : il ne se creuse pas quand les genoux partent en arrière.',
+    notes: 'À genoux sur le chariot, l’avant des pieds contre les cale-épaules, mains sur la barre, bras tendus, dos arrondi, menton vers la poitrine. Pousse le chariot vers l’arrière avec les cuisses puis ramène les genoux juste devant les hanches, à un rythme vif, sans bouger le haut du corps. Le dos reste rond : il ne se creuse pas quand les genoux partent en arrière.',
   },
   {
     slug: 'reformer-knee-stretches-arched', name: 'Knee stretches dos cambré', group: 'core', muscles: 'Abdominaux, extenseurs du dos, fessiers', equipment: ['reformer'],
     mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-knee-stretches-arched', garmin: null,
     discipline: 'pilates', load: 'springs', defaultSprings: 2,
-    notes: 'À genoux sur le chariot, l’avant des pieds contre les cale-épaules, mains sur la barre, bras tendus, dos légèrement cambré, poitrine ouverte, regard devant toi. Pousse le chariot vers l’arrière avec les cuisses puis ramène les genoux sous les hanches, sans bouger le buste. Le ventre reste rentré : la cambrure vient du haut du dos, les lombaires ne s’écrasent pas.',
+    notes: 'À genoux sur le chariot, l’avant des pieds contre les cale-épaules, mains sur la barre, bras tendus, dos légèrement cambré, poitrine ouverte, regard devant toi. Pousse le chariot vers l’arrière avec les cuisses puis ramène les genoux juste devant les hanches, sans bouger le buste. Le ventre reste rentré : la cambrure vient du haut du dos, les lombaires ne s’écrasent pas.',
   },
   {
     slug: 'reformer-scooter', name: 'Scooter', group: 'glutes', muscles: 'Fessiers, ischio-jambiers, quadriceps', equipment: ['reformer'],
@@ -274,6 +274,6 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     slug: 'reformer-side-lying-leg-press', name: 'Presse jambe allongé sur le côté', group: 'glutes', muscles: 'Fessiers, quadriceps, abdominaux', equipment: ['reformer'],
     mode: 'reps', weighted: false, unilateral: true, anim: 'reformer-side-lying-leg-press', garmin: null,
     discipline: 'pilates', load: 'springs', defaultSprings: 2,
-    notes: 'Allongé sur le côté sur le chariot, épaule contre le cale-épaule, tête dans la main du dessous, coude posé, jambe du dessous repliée, pied de la jambe du dessus sur la barre, main du dessus devant la poitrine. Pousse la barre jusqu’à tendre la jambe, puis reviens lentement ; change de côté à la fin de la série. Le bassin reste empilé : la hanche du dessus ne bascule pas en arrière.',
+    notes: 'Allongé sur le côté sur le chariot, épaule contre les cale-épaules, tête dans la main du dessous, coude posé, jambe du dessous repliée, pied de la jambe du dessus sur la barre, main du dessus devant la poitrine. Pousse la barre jusqu’à tendre la jambe, puis reviens lentement ; change de côté à la fin de la série. Le bassin reste empilé : la hanche du dessus ne bascule pas en arrière.',
   },
 ];

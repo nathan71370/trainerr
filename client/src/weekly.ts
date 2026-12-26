@@ -54,3 +54,9 @@ export const TENDANCE_LABEL: Record<Tendance, string> = {
   nouveau: 'Nouveau',
   absent: 'Pas fait',
 };
+
+/** The badge of an exercise's line: off strength no trend of any kind, only « Nouveau » and « Pas fait » (facts). */
+export function trendTag(e: { tendance: Tendance; discipline: Discipline }): Tendance | null {
+  if (e.discipline !== 'strength' && e.tendance !== 'nouveau' && e.tendance !== 'absent') return null;
+  return e.tendance;
+}

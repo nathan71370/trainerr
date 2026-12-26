@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange, shiftDate } from './weekly';
+import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange, shiftDate, trendTag } from './weekly';
 
 describe('weekly review: formatting', () => {
   it('shifts a date by a week, even across two months or two years', () => {
@@ -39,5 +39,16 @@ describe('weekly review: formatting', () => {
     expect(fmtBest({ weight: null, reps: null, seconds: 1200 }, 'cardio')).toBe('20 min');
     expect(fmtBest({ weight: 10, reps: 8, seconds: null }, 'strength')).toBe('10 kg × 8');
     expect(fmtBest({ weight: null, reps: 8, seconds: null }, 'pilates')).toBe('8 reps');
+  });
+
+  it('a trend badge on strength only: Pilates and the bike show new or missed, never progress, stable or a step back', () => {
+    expect(trendTag({ tendance: 'progression', discipline: 'strength' })).toBe('progression');
+    expect(trendTag({ tendance: 'recul', discipline: 'strength' })).toBe('recul');
+    expect(trendTag({ tendance: 'stable', discipline: 'strength' })).toBe('stable');
+    for (const discipline of ['pilates', 'cardio'] as const) {
+      for (const tendance of ['progression', 'stable', 'recul'] as const) expect(trendTag({ tendance, discipline })).toBeNull();
+      expect(trendTag({ tendance: 'nouveau', discipline })).toBe('nouveau');
+      expect(trendTag({ tendance: 'absent', discipline })).toBe('absent');
+    }
   });
 });

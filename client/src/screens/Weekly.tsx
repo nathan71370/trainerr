@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, localDate } from '../api';
 import { useStore } from '../store';
 import { fmtDuration, fmtLongDate, fmtMinutes, fmtShortDate, plural } from '../format';
-import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange, shiftDate, TENDANCE_LABEL } from '../weekly';
+import { deltaTone, fmtBest, fmtDelta, fmtNum, fmtWeekRange, shiftDate, TENDANCE_LABEL, trendTag } from '../weekly';
 import { Top } from '../components/ui';
 import type { Delta, WeeklyExercise, WeeklySummary } from '../types';
 
@@ -195,11 +195,12 @@ function ExerciseRow({ e }: { e: WeeklyExercise }) {
   const p = e.previous;
   const total = (x: NonNullable<WeeklyExercise['week']>) =>
     e.discipline === 'cardio' ? fmtMinutes(x.seconds) : e.kind === 'temps' ? `${x.seconds} s tenues` : e.kind === 'charge' ? `${plural(x.reps, 'rep')} · ${fmtNum(x.volumeKg)} kg de volume` : plural(x.reps, 'rep');
+  const tag = trendTag(e);
   return (
     <li className={e.tendance}>
       <div className="head">
         <b>{e.name}</b>
-        <span className={`tag ${e.tendance}`}>{TENDANCE_LABEL[e.tendance]}</span>
+        {tag && <span className={`tag ${tag}`}>{TENDANCE_LABEL[tag]}</span>}
       </div>
       {w ? (
         <p className="num">
