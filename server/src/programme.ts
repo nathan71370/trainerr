@@ -1,10 +1,14 @@
 /** What the editor routes, the "copy a programme" route and the AI routes share: the item check, inserting workouts, the schedule. */
 import type { DatabaseSync } from 'node:sqlite';
 import { isImplement, type Implement } from './gear.ts';
+import { MAX_SPRINGS } from './catalog/types.ts';
 
 type Json = Record<string, unknown>;
 const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v);
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** A number of springs a set or an item can hold: an integer from 0 to MAX_SPRINGS. */
+export const isSprings = (v: unknown): v is number => isInt(v) && v >= 0 && v <= MAX_SPRINGS;
+export const SPRINGS_ERROR = `ressorts entre 0 et ${MAX_SPRINGS}`;
 
 export type ItemInput = {
   exerciseId: number;
@@ -12,13 +16,15 @@ export type ItemInput = {
   targetMin: number | null;
   targetMax: number | null;
   weight: number | null;
-  /** null = the member's general rest */
+  /** null = the member's general rest; 0 = straight on to the next set */
   restSeconds: number | null;
   note: string;
   /** null = automatic, from the exercise's equipment tags */
   implement: Implement | null;
   /** superset: done back to back with the next exercise, the rest only comes after the pair; absent = false */
   superset?: boolean;
+  /** springs exercises only: the springs planned, 0 to MAX_SPRINGS; null or absent = not set */
+  springs?: number | null;
 };
 
 /**
@@ -36,11 +42,12 @@ export const MAX_NOTE_LENGTH = 200;
 /** The items of a workout as the editor sends them: a message in French when something is wrong. */
 export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemInput[] | string {
   if (!Array.isArray(v)) return 'liste d’exercices attendue';
-  const exercise = db.prepare('SELECT id FROM exercises WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
+  const exercise = db.prepare('SELECT id, load_kind FROM exercises WHERE id = ? AND (user_id IS NULL OR user_id = ?)');
   const out: ItemInput[] = [];
   for (const raw of v) {
     const it = (raw ?? {}) as Json;
-    if (!isInt(it.exerciseId) || !exercise.get(it.exerciseId, userId)) return 'exercice inconnu';
+    const ex = isInt(it.exerciseId) ? (exercise.get(it.exerciseId, userId) as { id: number; load_kind: string | null } | undefined) : undefined;
+    if (!ex) return 'exercice inconnu';
     if (!isInt(it.sets) || it.sets < 1 || it.sets > 20) return 'nombre de séries entre 1 et 20';
     const tMin = it.targetMin == null ? null : isInt(it.targetMin) && it.targetMin > 0 ? it.targetMin : NaN;
     const tMax = it.targetMax == null ? null : isInt(it.targetMax) && it.targetMax > 0 ? it.targetMax : NaN;
@@ -48,13 +55,20 @@ export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemIn
     if (tMin !== null && tMax !== null && tMin > tMax) return 'objectif min > max';
     const weight = it.weight == null ? null : isNum(it.weight) && it.weight >= 0 ? it.weight : NaN;
     if (Number.isNaN(weight)) return 'charge invalide';
-    if (it.restSeconds != null && (!isInt(it.restSeconds) || it.restSeconds < 10 || it.restSeconds > 600)) return 'repos entre 10 et 600 s';
+    if (it.restSeconds != null && (!isInt(it.restSeconds) || (it.restSeconds !== 0 && (it.restSeconds < 10 || it.restSeconds > 600)))) return 'repos entre 10 et 600 s, ou 0 pour enchaîner';
     if (it.note != null && typeof it.note !== 'string') return 'consigne invalide';
     const note = (it.note ?? '').trim();
     if (note.length > MAX_NOTE_LENGTH) return `consigne trop longue (${MAX_NOTE_LENGTH} caractères au plus)`;
     if (it.implement != null && !isImplement(it.implement)) return 'matériel de l’exercice inconnu';
     if (it.superset != null && typeof it.superset !== 'boolean') return 'superset invalide';
-    out.push({ exerciseId: it.exerciseId, sets: it.sets, targetMin: tMin, targetMax: tMax, weight, restSeconds: it.restSeconds ?? null, note, implement: it.implement ?? null, superset: it.superset === true });
+    if (it.springs != null && !isSprings(it.springs)) return SPRINGS_ERROR;
+    // springs only on an exercise loaded in springs, kilograms and an implement only on the others
+    const onSprings = ex.load_kind === 'springs';
+    const springs = isSprings(it.springs) ? it.springs : null;
+    out.push({
+      exerciseId: ex.id, sets: it.sets, targetMin: tMin, targetMax: tMax, weight: onSprings ? null : weight, restSeconds: it.restSeconds ?? null, note,
+      implement: onSprings ? null : it.implement ?? null, superset: it.superset === true, springs: onSprings ? springs : null,
+    });
   }
   pairLinks(out.map((it) => it.superset === true)).forEach((linked, i) => (out[i].superset = linked));
   return out;
@@ -62,9 +76,9 @@ export function parseItems(db: DatabaseSync, v: unknown, userId: number): ItemIn
 
 export function replaceItems(db: DatabaseSync, workoutId: number, items: ItemInput[]): void {
   db.prepare('DELETE FROM workout_items WHERE workout_id = ?').run(workoutId);
-  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement, superset) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const ins = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement, superset, springs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const links = pairLinks(items.map((it) => it.superset === true));
-  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight, it.restSeconds, it.note, it.implement, links[i] ? 1 : 0));
+  items.forEach((it, i) => ins.run(workoutId, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.weight, it.restSeconds, it.note, it.implement, links[i] ? 1 : 0, it.springs ?? null));
 }
 
 export const nextWorkoutPosition = (db: DatabaseSync, userId: number): number =>
@@ -103,17 +117,17 @@ export type NewWorkout = {
   name: string;
   subtitle: string;
   warmup: string;
-  items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; restSeconds?: number | null; note?: string; implement?: Implement | null; superset?: boolean }[];
+  items: { exerciseId: number; sets: number; targetMin: number | null; targetMax: number | null; restSeconds?: number | null; note?: string; implement?: Implement | null; superset?: boolean; springs?: number | null }[];
 };
 
-/** Appends workouts after the member's existing ones (weights NULL; rest, note, implement and supersets kept when given); returns their ids in order. Call inside a transaction. */
+/** Appends workouts after the member's existing ones (weights NULL; rest, note, implement, supersets and springs kept when given); returns their ids in order. Call inside a transaction. */
 export function appendWorkouts(db: DatabaseSync, userId: number, createdAt: number, workouts: NewWorkout[]): number[] {
   let pos = nextWorkoutPosition(db, userId);
-  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement, superset) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)');
+  const insI = db.prepare('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight, rest_seconds, note, implement, superset, springs) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)');
   return workouts.map((w) => {
     const id = insertWorkout(db, { name: w.name, subtitle: w.subtitle, warmup: w.warmup, position: pos++, createdAt, userId });
     const links = pairLinks(w.items.map((it) => it.superset === true));
-    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.restSeconds ?? null, it.note ?? '', it.implement ?? null, links[i] ? 1 : 0));
+    w.items.forEach((it, i) => insI.run(id, it.exerciseId, i, it.sets, it.targetMin, it.targetMax, it.restSeconds ?? null, it.note ?? '', it.implement ?? null, links[i] ? 1 : 0, it.springs ?? null));
     return id;
   });
 }

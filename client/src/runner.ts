@@ -3,7 +3,7 @@
  * state (current step, phase, end of the rest, log of the sets done).
  * Everything is pure: the state is serialisable and survives a reload.
  */
-import type { Exercise, Implement, Mode, PerformedSet, Workout, WorkoutItem } from './types';
+import { MAX_SPRINGS, type Exercise, type Implement, type Mode, type PerformedSet, type Workout, type WorkoutItem } from './types';
 import { autoImplement, implementOf } from './plates';
 import { pairLinks } from './superset';
 
@@ -16,12 +16,14 @@ export interface Step {
   targetMin: number | null;
   targetMax: number | null;
   weight: number | null;
-  /** rest after this set, in seconds; null = the member's general rest */
+  /** rest after this set, in seconds; null = the member's general rest; 0 = straight on to the next set */
   restSeconds: number | null;
   /** the instruction written for this exercise in the workout; empty when none (or when the exercise is replaced) */
   note: string;
   /** what the set is loaded on (bar, dumbbells…): decides the discs to prepare */
   implement: Implement;
+  /** springs planned for this set (springs exercises); null when none, and on a replacement */
+  springs: number | null;
   /** the exercise of the program when this set is done on another one (replaced for this session) */
   plannedExerciseId?: number;
   /** what the progress bar and "skip" treat as one block: the item, or the first item of its superset */
@@ -124,6 +126,7 @@ function itemSteps(item: WorkoutItem, itemIndex: number, byId: Map<number, Exerc
         restSeconds: item.restSeconds ?? null,
         note: '',
         implement: autoImplement(other.equipment),
+        springs: null,
         plannedExerciseId: planned.id,
         group,
       });
@@ -141,6 +144,7 @@ function itemSteps(item: WorkoutItem, itemIndex: number, byId: Map<number, Exerc
       restSeconds: item.restSeconds ?? null,
       note: item.note ?? '',
       implement: implementOf(item, planned),
+      springs: item.springs ?? null,
       group,
     });
   }
@@ -185,6 +189,7 @@ export function endWarmup(state: RunState): RunState {
  * `generalRest`: the member's rest in seconds, used when the exercise just done has none of its own.
  * The rest is the one of the exercise just done, also before the first set of the next exercise.
  * In a superset, the first exercise of a round chains into the second with no rest: the timer starts after the pair.
+ * A rest of 0 (a flowing Pilates session) opens the next set at once, with no rest screen.
  */
 export function completeSet(state: RunState, steps: Step[], result: PerformedSet, now: number, generalRest: number): RunState {
   const step = steps[state.stepIndex];
@@ -193,7 +198,7 @@ export function completeSet(state: RunState, steps: Step[], result: PerformedSet
   const log = [...state.log, { exerciseId: step.exerciseId, setIndex: step.setIndex, ...result, doneAt: now }];
   const next = state.stepIndex + 1;
   if (next >= steps.length) return { ...state, log, phase: 'done', restEndsAt: null };
-  if (step.chain) return { ...state, log, stepIndex: next, phase: 'work', restEndsAt: null };
+  if (step.chain || restSeconds === 0) return { ...state, log, stepIndex: next, phase: 'work', restEndsAt: null };
   return { ...state, log, stepIndex: next, phase: 'rest', restEndsAt: now + restSeconds * 1000 };
 }
 
@@ -246,6 +251,14 @@ export function totalSets(steps: Step[]): number {
 }
 
 type LastSets = { date?: string; sets: PerformedSet[] } | undefined;
+
+/** the last set done of that exercise (this run, then last time), else the planned springs, else the entry's default, else 0 */
+export function startSprings(step: Pick<Step, 'springs'>, exercise: Pick<Exercise, 'defaultSprings'>, previousInRun: PerformedSet[], last: { sets: PerformedSet[] } | undefined): number {
+  const lastDone = (sets: PerformedSet[]) => sets.findLast((s) => typeof s.springs === 'number')?.springs ?? null;
+  const n = lastDone(previousInRun) ?? lastDone(last?.sets ?? []) ?? step.springs ?? exercise.defaultSprings ?? 0;
+  // a value stored before a change of the limit, or by hand, still lands on the stepper
+  return Math.min(MAX_SPRINGS, Math.max(0, Math.round(n)));
+}
 
 /** Value shown at the start of a set (reps or seconds), before any manual adjustment. */
 export function startValue(step: Pick<Step, 'setIndex' | 'targetMin' | 'targetMax'> & { setCount?: number }, mode: Mode, last: LastSets): number {

@@ -117,3 +117,15 @@ test('an old database gains exercises.discipline and load_kind', () => {
   // a built-in gets both from the catalogue
   assert.deepEqual({ ...one(db, "SELECT discipline, load_kind FROM exercises WHERE slug = 'pullup'") }, { discipline: 'strength', load_kind: 'none' });
 });
+
+test('an old database gains workout_items.springs and session_sets.springs', () => {
+  const raw = legacyDb();
+  raw.exec('INSERT INTO workout_items (workout_id, exercise_id, position, sets, target_min, target_max, weight) VALUES (1, 1, 0, 3, 8, 12, 20)');
+  const db = openDb(raw);
+  const names = (table: string) => (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name);
+  assert.ok(names('workout_items').includes('springs'));
+  assert.ok(names('session_sets').includes('springs'));
+  // the rows from before keep their values and have no springs
+  assert.deepEqual({ ...one(db, 'SELECT weight, springs FROM workout_items WHERE workout_id = 1') }, { weight: 20, springs: null });
+  assert.deepEqual({ ...one(db, 'SELECT reps, springs FROM session_sets WHERE session_id = 1') }, { reps: 8, springs: null });
+});

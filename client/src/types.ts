@@ -121,7 +121,7 @@ export interface WorkoutItem {
   targetMin: number | null;
   targetMax: number | null;
   weight: number | null;
-  /** rest after each set of this exercise, in seconds; null or absent = the general rest of the settings */
+  /** rest after each set of this exercise, in seconds; null or absent = the general rest of the settings; 0 = straight on */
   restSeconds?: number | null;
   /** a free instruction for this exercise in this workout (« pieds surélevés ») */
   note?: string;
@@ -129,6 +129,8 @@ export interface WorkoutItem {
   implement?: Implement | null;
   /** superset: done back to back with the next exercise of the workout, the rest only comes after the pair (see superset.ts) */
   superset?: boolean;
+  /** springs exercises only: the springs planned, 0 to MAX_SPRINGS; null or absent = not set */
+  springs?: number | null;
 }
 
 export interface Workout {
@@ -169,6 +171,8 @@ export interface SessionSet {
   reps: number | null;
   seconds: number | null;
   weight: number | null;
+  /** springs of a set on a reformer; null on any other set */
+  springs: number | null;
   /** end of the set (ms); null for sessions from before the timestamps */
   doneAt: number | null;
 }
@@ -215,6 +219,8 @@ export interface PerformedSet {
   reps: number | null;
   seconds: number | null;
   weight: number | null;
+  /** springs of a set on a reformer; null or absent on any other set (and on sets kept from before) */
+  springs?: number | null;
 }
 
 /** The signed-in member (the local one without sign-in). */

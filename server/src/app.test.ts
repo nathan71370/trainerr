@@ -324,7 +324,7 @@ test('finishing a workout saves the sets, credits the XP and marks the day done'
   assert.equal(after.recentSessions[0].workoutName, 'Séance B');
   assert.equal(after.recentSessions[0].setsDone, 3);
   assert.equal(after.recentSessions[0].durationSeconds, 600);
-  assert.deepEqual(after.lastPerformance[String(b.items[1].exerciseId)].sets, [{ reps: 10, seconds: null, weight: 12 }]);
+  assert.deepEqual(after.lastPerformance[String(b.items[1].exerciseId)].sets, [{ reps: 10, seconds: null, weight: 12, springs: null }]);
 
   const detail = (await json(`/api/sessions/${body.id}`)).body;
   assert.equal(detail.sets.length, 3);
@@ -1297,5 +1297,143 @@ test('GET /api/body is the member\'s own', async () => {
 test('GET /api/body: 400 on a bad date', async () => {
   const { json, cleanup } = setup();
   for (const q of ['from=2026-13-01', 'to=nope', 'from=', 'from=2026-11-07&to=2026-11-06']) assert.equal((await json(`/api/body?${q}`)).status, 400, q);
+  cleanup();
+});
+
+// ---- Pilates: springs on items and sets, a rest of 0 ----
+/** A seeded built-in turned into an exercise loaded in springs, for these tests only. */
+const springsExercise = (db: ReturnType<typeof openDb>) => {
+  const id = (db.prepare("SELECT id FROM exercises WHERE slug = 'pullup'").get() as { id: number }).id;
+  db.prepare("UPDATE exercises SET load_kind = 'springs', discipline = 'pilates' WHERE id = ?").run(id);
+  return id;
+};
+const kgExercise = (db: ReturnType<typeof openDb>) => {
+  const slug = CATALOG.find((e) => e.weighted && e.mode === 'reps')!.slug;
+  return (db.prepare('SELECT id FROM exercises WHERE slug = ?').get(slug) as { id: number }).id;
+};
+
+test('springs range on an item', async () => {
+  const { json, db, cleanup } = setup();
+  const SPRINGS_ID = springsExercise(db);
+  const item = (springs: unknown) => ({ exerciseId: SPRINGS_ID, sets: 1, targetMin: 6, targetMax: 10, weight: null, springs });
+  let r = await json('/api/workouts', post({ name: 'Reformer', items: [item(0), item(5), item(null)] }));
+  assert.equal(r.status, 201);
+  assert.deepEqual(r.body.items.map((i: Body) => i.springs), [0, 5, null]);
+  const again = (await json('/api/bootstrap?date=2026-11-06')).body.workouts.find((w: Body) => w.id === r.body.id);
+  assert.deepEqual(again.items.map((i: Body) => i.springs), [0, 5, null]);
+  for (const bad of [6, -1, 2.5, '3']) {
+    r = await json('/api/workouts', post({ name: 'Reformer', items: [item(bad)] }));
+    assert.equal(r.status, 400, JSON.stringify(bad));
+    assert.equal(r.body.error, 'ressorts entre 0 et 5');
+  }
+  cleanup();
+});
+
+test('springs on a kilogram exercise are dropped, a weight on a springs exercise is dropped', async () => {
+  const { json, db, cleanup } = setup();
+  const SPRINGS_ID = springsExercise(db);
+  const r = await json('/api/workouts', post({ name: 'Mixte', items: [
+    { exerciseId: kgExercise(db), sets: 3, targetMin: 8, targetMax: 12, weight: 20, springs: 3, implement: 'barbell' },
+    { exerciseId: SPRINGS_ID, sets: 1, targetMin: 6, targetMax: 10, weight: 20, springs: 2, implement: 'barbell' },
+  ] }));
+  assert.equal(r.status, 201);
+  assert.deepEqual(r.body.items.map((i: Body) => [i.weight, i.springs, i.implement]), [[20, null, 'barbell'], [null, 2, null]]);
+  cleanup();
+});
+
+test('a rest of 0 is accepted on an item', async () => {
+  const { json, db, cleanup } = setup();
+  const base = { exerciseId: springsExercise(db), sets: 1, targetMin: 6, targetMax: 10, weight: null };
+  let r = await json('/api/workouts', post({ name: 'Reformer', items: [{ ...base, restSeconds: 0 }, { ...base, restSeconds: 10 }] }));
+  assert.equal(r.status, 201);
+  assert.deepEqual(r.body.items.map((i: Body) => i.restSeconds), [0, 10]);
+  assert.deepEqual((await json('/api/bootstrap?date=2026-11-06')).body.workouts.find((w: Body) => w.id === r.body.id).items[0].restSeconds, 0);
+  r = await json('/api/workouts', post({ name: 'Reformer', items: [{ ...base, restSeconds: 5 }] }));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'repos entre 10 et 600 s, ou 0 pour enchaîner');
+  cleanup();
+});
+
+test('the general rest refuses 0', async () => {
+  const { json, cleanup } = setup();
+  const r = await json('/api/settings', put({ restSeconds: 0 }));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'repos entre 10 et 600 s');
+  cleanup();
+});
+
+/** A workout with one springs exercise and one kilogram exercise, and a session of it. */
+async function springsSession(json: ReturnType<typeof setup>['json'], db: ReturnType<typeof openDb>, sets?: Body[]) {
+  const SPRINGS_ID = springsExercise(db);
+  const KG_ID = kgExercise(db);
+  const w = (await json('/api/workouts', post({ name: 'Reformer', items: [
+    { exerciseId: SPRINGS_ID, sets: 1, targetMin: 6, targetMax: 10, weight: null, springs: 3 },
+    { exerciseId: KG_ID, sets: 1, targetMin: 8, targetMax: 12, weight: 20 },
+  ] }))).body;
+  const r = await json('/api/sessions', post({ workoutId: w.id, date: '2026-11-06', startedAt: 1, finishedAt: 2, sets: sets ?? [
+    { exerciseId: SPRINGS_ID, setIndex: 0, reps: 8, weight: 12, springs: 3 },
+    { exerciseId: KG_ID, setIndex: 0, reps: 10, weight: 20, springs: 4 },
+  ] }));
+  return { SPRINGS_ID, KG_ID, r };
+}
+
+test('springs are saved on the set and come back as the last performance', async () => {
+  const { json, db, cleanup } = setup();
+  const { SPRINGS_ID, KG_ID, r } = await springsSession(json, db);
+  assert.equal(r.status, 201);
+  const sets = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.deepEqual(sets.map((s: Body) => [s.springs, s.weight]), [[3, null], [null, 20]]);
+  const last = (await json('/api/bootstrap?date=2026-11-06')).body.lastPerformance;
+  assert.equal(last[SPRINGS_ID].sets[0].springs, 3);
+  assert.equal(last[SPRINGS_ID].sets[0].weight, null);
+  assert.deepEqual(last[KG_ID].sets[0], { reps: 10, seconds: null, weight: 20, springs: null });
+  cleanup();
+});
+
+test('a set posted without springs by an older client is saved', async () => {
+  const { json, db, cleanup } = setup();
+  const SPRINGS_ID = springsExercise(db);
+  const { r } = await springsSession(json, db, [{ exerciseId: SPRINGS_ID, setIndex: 0, reps: 8 }, { exerciseId: SPRINGS_ID, setIndex: 1, reps: 8, springs: 9 }]);
+  assert.equal(r.status, 201);
+  const sets = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.deepEqual(sets.map((s: Body) => [s.springs, s.weight]), [[null, null], [null, null]]);
+  cleanup();
+});
+
+test('correcting a session can change the springs', async () => {
+  const { json, db, cleanup } = setup();
+  const { r } = await springsSession(json, db);
+  const sets = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  const fix = (body: unknown) => json(`/api/sessions/${r.body.id}/sets`, put(body));
+  // springs on the springs set; springs on the kilogram set are ignored
+  let res = await fix({ sets: [{ id: sets[0].id, reps: 8, springs: 1 }, { id: sets[1].id, reps: 10, weight: 20, springs: 5 }] });
+  assert.equal(res.status, 200);
+  let after = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.deepEqual(after.map((s: Body) => [s.springs, s.weight]), [[1, null], [null, 20]]);
+  // absent: unchanged; 0 is a value
+  assert.equal((await fix({ sets: [{ id: sets[0].id, reps: 9 }] })).status, 200);
+  assert.equal((await json(`/api/sessions/${r.body.id}`)).body.sets[0].springs, 1);
+  assert.equal((await fix({ sets: [{ id: sets[0].id, reps: 9, springs: 0 }] })).status, 200);
+  after = (await json(`/api/sessions/${r.body.id}`)).body.sets;
+  assert.equal(after[0].springs, 0);
+  for (const bad of [6, -1, 2.5]) {
+    res = await fix({ sets: [{ id: sets[0].id, reps: 8, springs: bad }] });
+    assert.equal(res.status, 400, String(bad));
+    assert.equal(res.body.error, 'ressorts entre 0 et 5');
+  }
+  cleanup();
+});
+
+test('a copied programme keeps springs and a rest of 0', async () => {
+  const { db, as, cleanup } = setupMembers();
+  const ada = as('a', { admin: true });
+  const bob = as('b');
+  await ada('/api/bootstrap?date=2026-11-06');
+  await bob('/api/bootstrap?date=2026-11-06');
+  const SPRINGS_ID = springsExercise(db);
+  await ada('/api/workouts', post({ name: 'Reformer', items: [{ exerciseId: SPRINGS_ID, sets: 1, targetMin: 6, targetMax: 10, weight: null, springs: 2, restSeconds: 0 }] }));
+  assert.equal((await bob('/api/members/1/program/copy', { method: 'POST' })).status, 200);
+  const copy = (await bob('/api/bootstrap?date=2026-11-06')).body.workouts.find((w: Body) => w.name === 'Reformer');
+  assert.deepEqual([copy.items[0].springs, copy.items[0].restSeconds], [2, 0]);
   cleanup();
 });

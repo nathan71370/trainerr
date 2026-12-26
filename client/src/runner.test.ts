@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, startRun, startValue, swapExercise, warmupLines } from './runner';
+import { buildSteps, completeSet, earnedXp, endWarmup, extendRest, setMarks, skipExercise, skipRest, prepFor, adviceFor, startRun, startSprings, startValue, swapExercise, warmupLines } from './runner';
 import type { Exercise, Workout } from './types';
 
 const exercises: Exercise[] = [
@@ -477,5 +477,85 @@ describe('supersets', () => {
     const swapped = buildSteps(w, exercises, state.swaps);
     expect(swapped.map((x) => `${x.exerciseId}.${x.setIndex}${x.chain ? '>' : ''}`).join(' ')).toBe('3.0> 2.0 3.1> 2.1 3.2> 2.2 3.0');
     expect(swapped[0]).toMatchObject({ plannedExerciseId: 1, partner: 1, group: 0, restSeconds: 120 });
+  });
+});
+
+describe('a rest of 0 and springs', () => {
+  const set = { reps: 8, seconds: null, weight: null };
+  const atZero = (rests: (number | null)[], superset = false): Workout => ({
+    ...workout,
+    items: rests.map((restSeconds, i) => ({ id: 20 + i, exerciseId: (i % 3) + 1, position: i, sets: 2, targetMin: 6, targetMax: 10, weight: null, restSeconds, superset: superset && i === 0 })),
+  });
+
+  test('a step whose rest is 0 goes straight to the next one', () => {
+    const s = buildSteps(atZero([0, 0]), exercises);
+    const state = completeSet(startRun(7, T0), s, set, T0 + 5000, 90);
+    expect(state.phase).toBe('work');
+    expect(state.stepIndex).toBe(1);
+    expect(state.restEndsAt).toBeNull();
+    expect(state.log).toEqual([{ exerciseId: 1, setIndex: 0, ...set, doneAt: T0 + 5000 }]);
+  });
+
+  test('rest 0 on the last set ends the session', () => {
+    const s = buildSteps(atZero([0]), exercises);
+    let state = completeSet(startRun(7, T0), s, set, T0 + 1000, 90);
+    state = completeSet(state, s, set, T0 + 2000, 90);
+    expect(state).toMatchObject({ phase: 'done', restEndsAt: null });
+    expect(state.log.map((l) => l.doneAt)).toEqual([T0 + 1000, T0 + 2000]);
+  });
+
+  test('after a superset pair with rest 0 the next round opens at once', () => {
+    const s = buildSteps(atZero([0, null], true), exercises);
+    let state = completeSet(startRun(7, T0), s, set, T0 + 1000, 90);
+    expect(state).toMatchObject({ stepIndex: 1, phase: 'work', restEndsAt: null });
+    // the second exercise has no rest of its own: the pair's 0 applies
+    state = completeSet(state, s, set, T0 + 2000, 90);
+    expect(state).toMatchObject({ stepIndex: 2, phase: 'work', restEndsAt: null });
+    expect(setMarks(s, state).slice(0, 3)).toEqual(['done', 'done', 'current']);
+  });
+
+  test('a general rest is still a rest', () => {
+    const s = buildSteps(atZero([null]), exercises);
+    const state = completeSet(startRun(7, T0), s, set, T0, 90);
+    expect(state).toMatchObject({ phase: 'rest', restEndsAt: T0 + 90_000 });
+  });
+
+  test('a whole workout at rest 0 never enters the rest phase', () => {
+    const s = buildSteps(atZero([0, 0, 0]), exercises);
+    let state = startRun(7, T0);
+    const phases: string[] = [];
+    for (let i = 0; i < s.length; i++) {
+      state = completeSet(state, s, set, T0 + i * 1000, 90);
+      phases.push(state.phase);
+    }
+    expect(phases).not.toContain('rest');
+    expect(state.phase).toBe('done');
+    expect(state.log).toHaveLength(6);
+    expect(state.log.every((l) => typeof l.doneAt === 'number')).toBe(true);
+    expect(setMarks(s, state).every((m) => m === 'done')).toBe(true);
+  });
+
+  test('a step carries the springs of its item, none on a replacement', () => {
+    const w = atZero([0]);
+    w.items[0] = { ...w.items[0], springs: 2 };
+    const s = buildSteps(w, exercises);
+    expect(s.map((x) => x.springs)).toEqual([2, 2]);
+    const state = swapExercise(startRun(7, T0), w, s, 3);
+    expect(buildSteps(w, exercises, state.swaps)[0].springs).toBeNull();
+    expect(buildSteps(atZero([0]), exercises)[0].springs).toBeNull();
+  });
+
+  test('startSprings', () => {
+    const done = (springs: number | null) => ({ reps: 8, seconds: null, weight: null, springs });
+    const planned = { springs: 1 };
+    const none = { springs: null };
+    const entry = { defaultSprings: 3 };
+    const noDefault = { defaultSprings: null };
+    expect(startSprings(planned, entry, [done(1), done(4)], { sets: [done(2)] })).toBe(4);
+    expect(startSprings(planned, entry, [], { sets: [done(2)] })).toBe(2);
+    expect(startSprings(planned, entry, [], undefined)).toBe(1);
+    expect(startSprings(none, entry, [], { sets: [{ reps: 8, seconds: null, weight: null }] })).toBe(3);
+    expect(startSprings(none, noDefault, [], undefined)).toBe(0);
+    expect(startSprings(none, noDefault, [done(9)], undefined)).toBe(5);
   });
 });

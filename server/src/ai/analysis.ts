@@ -119,13 +119,13 @@ const noteText = (v: unknown): string | null => {
 function editItems(db: DatabaseSync, userId: number, workoutId: number, change: (list: ItemInput[], workout: Workout) => boolean): boolean {
   const workout = programmeView(db, userId, workoutId)[0];
   if (!workout) return false;
-  const rows = db.prepare('SELECT exercise_id, sets, target_min, target_max, weight, rest_seconds, note, implement, superset FROM workout_items WHERE workout_id = ? ORDER BY position').all(workoutId) as {
-    exercise_id: number; sets: number; target_min: number | null; target_max: number | null; weight: number | null; rest_seconds: number | null; note: string; implement: string | null; superset: number;
+  const rows = db.prepare('SELECT exercise_id, sets, target_min, target_max, weight, rest_seconds, note, implement, superset, springs FROM workout_items WHERE workout_id = ? ORDER BY position').all(workoutId) as {
+    exercise_id: number; sets: number; target_min: number | null; target_max: number | null; weight: number | null; rest_seconds: number | null; note: string; implement: string | null; superset: number; springs: number | null;
   }[];
-  // the rest, the note, the implement and the superset link of each exercise go through untouched unless the change is about them
+  // the rest, the note, the implement, the superset link and the springs of each exercise go through untouched unless the change is about them
   const list: ItemInput[] = rows.map((r) => ({
     exerciseId: r.exercise_id, sets: r.sets, targetMin: r.target_min, targetMax: r.target_max, weight: r.weight,
-    restSeconds: r.rest_seconds, note: r.note, implement: isImplement(r.implement) ? r.implement : null, superset: r.superset === 1,
+    restSeconds: r.rest_seconds, note: r.note, implement: isImplement(r.implement) ? r.implement : null, superset: r.superset === 1, springs: r.springs,
   }));
   if (!change(list, workout)) return false;
   const checked = parseItems(db, list, userId);

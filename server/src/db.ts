@@ -51,6 +51,8 @@ export interface WorkoutItemRow {
   implement: string | null;
   /** 1 = superset: done back to back with the next exercise of the workout, the rest only comes after the pair */
   superset: number;
+  /** springs exercises only: the springs of the reformer, 0 to MAX_SPRINGS; NULL = not set (and always on any other exercise) */
+  springs: number | null;
 }
 
 export interface WorkoutRow {
@@ -120,7 +122,8 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       weight REAL,
       rest_seconds INTEGER,
       note TEXT NOT NULL DEFAULT '',
-      implement TEXT
+      implement TEXT,
+      springs INTEGER
     );
     CREATE INDEX IF NOT EXISTS workout_items_by_workout ON workout_items (workout_id, position);
     CREATE TABLE IF NOT EXISTS schedule (
@@ -180,7 +183,8 @@ export function openDb(pathOrDb: string | DatabaseSync): DatabaseSync {
       set_index INTEGER NOT NULL,
       reps INTEGER,
       seconds INTEGER,
-      weight REAL
+      weight REAL,
+      springs INTEGER
     );
     CREATE INDEX IF NOT EXISTS session_sets_by_exercise ON session_sets (exercise_id, session_id);
     CREATE TABLE IF NOT EXISTS body_weights (
@@ -268,6 +272,8 @@ function migrateSchema(db: DatabaseSync): void {
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS sessions_by_garmin ON sessions (garmin_activity_id)');
   const setCols = (db.prepare('PRAGMA table_info(session_sets)').all() as { name: string }[]).map((c) => c.name);
   if (!setCols.includes('done_at')) db.exec('ALTER TABLE session_sets ADD COLUMN done_at INTEGER');
+  // Pilates: the springs of a set on a reformer, beside its kilograms (NULL on any other set).
+  if (!setCols.includes('springs')) db.exec('ALTER TABLE session_sets ADD COLUMN springs INTEGER');
   // Renpho link: how far each classic table was read.
   const renphoCols = (db.prepare('PRAGMA table_info(renpho)').all() as { name: string }[]).map((c) => c.name);
   if (!renphoCols.includes('classic_rows')) db.exec('ALTER TABLE renpho ADD COLUMN classic_rows TEXT');
@@ -344,6 +350,8 @@ function migrateSchema(db: DatabaseSync): void {
   if (!itemCols.includes('implement')) db.exec('ALTER TABLE workout_items ADD COLUMN implement TEXT');
   // Superset: an exercise linked with the one that follows it in the workout.
   if (!itemCols.includes('superset')) db.exec('ALTER TABLE workout_items ADD COLUMN superset INTEGER NOT NULL DEFAULT 0');
+  // Pilates: the springs planned for an exercise on a reformer.
+  if (!itemCols.includes('springs')) db.exec('ALTER TABLE workout_items ADD COLUMN springs INTEGER');
   // The rest time and the Garmin link are personal.
   db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) SELECT ?, key, value FROM settings WHERE key IN ('restSeconds', 'garmin:name')").run(LOCAL_USER_ID);
   db.exec("DELETE FROM settings WHERE key IN ('restSeconds', 'garmin:name')");

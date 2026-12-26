@@ -14,7 +14,7 @@ import { cleanBodyKg, deleteBodyWeight, latestBodyWeights, listBodyWeights, MANU
 import { levelFor, sessionXp } from './xp.ts';
 import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
-import { appendWorkouts, fillEmptyDays, inTransaction, insertWorkout, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay } from './programme.ts';
+import { appendWorkouts, fillEmptyDays, inTransaction, insertWorkout, isSprings, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay, SPRINGS_ERROR } from './programme.ts';
 import { statsSummary } from './stats.ts';
 import { bodySummary } from './body.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
@@ -126,6 +126,7 @@ function itemJson(r: WorkoutItemRow) {
     note: r.note,
     implement: r.implement,
     superset: r.superset === 1,
+    springs: r.springs,
   };
 }
 
@@ -170,7 +171,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
              (SELECT COUNT(*) FROM session_sets ss WHERE ss.session_id = s.id) AS sets_done
       FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.user_id = ? ORDER BY s.finished_at DESC LIMIT ?`),
     lastPerf: db.prepare(`
-      SELECT ss.exercise_id, ss.session_id, s.local_date, ss.set_index, ss.reps, ss.seconds, ss.weight
+      SELECT ss.exercise_id, ss.session_id, s.local_date, ss.set_index, ss.reps, ss.seconds, ss.weight, ss.springs
       FROM session_sets ss JOIN sessions s ON s.id = ss.session_id
       WHERE ss.exercise_id IS NOT NULL AND s.user_id = ?
         AND ss.session_id = (SELECT ss2.session_id FROM session_sets ss2 JOIN sessions s2 ON s2.id = ss2.session_id
@@ -284,11 +285,12 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const workoutId = schedule[weekday];
     const todaySession = workoutId === null ? undefined : (q.sessionByDate.get(uid, date, workoutId) as { id: number } | undefined);
 
-    const lastPerformance: Record<string, { date: string; sets: { reps: number | null; seconds: number | null; weight: number | null }[] }> = {};
-    for (const r of q.lastPerf.all(uid) as { exercise_id: number; local_date: string; reps: number | null; seconds: number | null; weight: number | null }[]) {
+    type PerfSet = { reps: number | null; seconds: number | null; weight: number | null; springs: number | null };
+    const lastPerformance: Record<string, { date: string; sets: PerfSet[] }> = {};
+    for (const r of q.lastPerf.all(uid) as unknown as ({ exercise_id: number; local_date: string } & PerfSet)[]) {
       const k = String(r.exercise_id);
       lastPerformance[k] ??= { date: r.local_date, sets: [] };
-      lastPerformance[k].sets.push({ reps: r.reps, seconds: r.seconds, weight: r.weight });
+      lastPerformance[k].sets.push({ reps: r.reps, seconds: r.seconds, weight: r.weight, springs: r.springs });
     }
 
     return c.json({
@@ -566,18 +568,21 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const sentEnd = Math.max(isNum(b.finishedAt) ? b.finishedAt : now(), startedAt);
     const finishedAt = Math.min(sentEnd, latest);
     if (!Array.isArray(b.sets) || b.sets.length === 0) return c.json({ error: 'aucune série faite' }, 400);
-    const sets: { exerciseId: number; name: string; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; doneAt: number | null }[] = [];
+    const sets: { exerciseId: number; name: string; setIndex: number; reps: number | null; seconds: number | null; weight: number | null; springs: number | null; doneAt: number | null }[] = [];
     for (const raw of b.sets) {
       const s = (raw ?? {}) as Json;
       const ex = exerciseOf(s.exerciseId, uid);
       if (!ex) return c.json({ error: 'exercice inconnu dans les séries' }, 400);
+      // a set on springs never carries kilograms, any other set never carries springs; an older client may send neither
+      const onSprings = ex.load_kind === 'springs';
       sets.push({
         exerciseId: ex.id,
         name: ex.name,
         setIndex: isInt(s.setIndex) ? s.setIndex : sets.length,
         reps: isInt(s.reps) && s.reps >= 0 ? s.reps : null,
         seconds: isInt(s.seconds) && s.seconds >= 0 ? s.seconds : null,
-        weight: isNum(s.weight) && s.weight >= 0 ? s.weight : null,
+        weight: !onSprings && isNum(s.weight) && s.weight >= 0 ? s.weight : null,
+        springs: onSprings && isSprings(s.springs) ? s.springs : null,
         doneAt: isNum(s.doneAt) && s.doneAt > 0 ? Math.round(s.doneAt) : null,
       });
     }
@@ -594,8 +599,8 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
         db.prepare('INSERT INTO sessions (workout_id, workout_name, local_date, started_at, finished_at, xp, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(w.id, w.name, date, startedAt, finishedAt, xp, uid).lastInsertRowid,
       );
-      const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-      for (const s of sets) ins.run(id, s.exerciseId, s.name, s.setIndex, s.reps, s.seconds, s.weight, s.doneAt);
+      const ins = db.prepare('INSERT INTO session_sets (session_id, exercise_id, exercise_name, set_index, reps, seconds, weight, springs, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+      for (const s of sets) ins.run(id, s.exerciseId, s.name, s.setIndex, s.reps, s.seconds, s.weight, s.springs, s.doneAt);
       // counted once, here: a replay (200 above) never recomputes them
       db.prepare('UPDATE sessions SET records = ? WHERE id = ?').run(sessionRecords(db, id), id);
       db.prepare('COMMIT').run();
@@ -632,6 +637,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       reps: r.reps,
       seconds: r.seconds,
       weight: r.weight,
+      springs: r.springs,
       doneAt: r.done_at,
     }));
     return c.json({ ...sessionSummary({ ...s, sets_done: sets.length }), likes: likeCount(db, id), liked: hasLiked(db, id, me(c)), sets });
@@ -645,9 +651,10 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     if (!owned) return c.json({ error: 'séance inconnue' }, 404);
     const b = (await c.req.json().catch(() => ({}))) as Json;
     if (!Array.isArray(b.sets) || b.sets.length === 0 || b.sets.length > 500) return c.json({ error: 'séries requises' }, 400);
-    type StoredSet = { id: number; reps: number | null; seconds: number | null; weight: number | null };
-    const current = new Map((q.sessionSets.all(id) as unknown as StoredSet[]).map((r) => [r.id, r]));
-    const changes: { id: number; reps: number | null; seconds: number | null; weight: number | null }[] = [];
+    type StoredSet = { id: number; reps: number | null; seconds: number | null; weight: number | null; springs: number | null; load_kind: string | null };
+    // the load kind of the exercise decides whether a set takes springs (an exercise deleted since: none)
+    const current = new Map((db.prepare('SELECT ss.*, e.load_kind FROM session_sets ss LEFT JOIN exercises e ON e.id = ss.exercise_id WHERE ss.session_id = ?').all(id) as unknown as StoredSet[]).map((r) => [r.id, r]));
+    const changes: { id: number; reps: number | null; seconds: number | null; weight: number | null; springs: number | null }[] = [];
     const seen = new Set<number>();
     for (const raw of b.sets) {
       const s = (raw ?? {}) as Json;
@@ -659,13 +666,17 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
       const value = timed ? s.seconds : s.reps;
       if (!isInt(value) || value < 0 || value > (timed ? 36000 : 1000)) return c.json({ error: timed ? 'durée invalide' : 'répétitions invalides' }, 400);
       if (s.weight !== null && s.weight !== undefined && (!isNum(s.weight) || s.weight < 0 || s.weight > 1000)) return c.json({ error: 'charge invalide' }, 400);
-      const weight = s.weight === undefined ? cur.weight : s.weight === null || s.weight === 0 ? null : Math.round(s.weight * 100) / 100;
-      changes.push({ id: cur.id, reps: timed ? cur.reps : value, seconds: timed ? value : cur.seconds, weight });
+      const onSprings = cur.load_kind === 'springs';
+      // springs: only on a set of a springs exercise (ignored elsewhere); absent = unchanged
+      if (onSprings && s.springs != null && !isSprings(s.springs)) return c.json({ error: SPRINGS_ERROR }, 400);
+      const springs = onSprings && isSprings(s.springs) ? s.springs : onSprings && s.springs === null ? null : cur.springs;
+      const weight = onSprings ? null : s.weight === undefined ? cur.weight : s.weight === null || s.weight === 0 ? null : Math.round(s.weight * 100) / 100;
+      changes.push({ id: cur.id, reps: timed ? cur.reps : value, seconds: timed ? value : cur.seconds, weight, springs });
     }
     db.prepare('BEGIN').run();
     try {
-      const up = db.prepare('UPDATE session_sets SET reps = ?, seconds = ?, weight = ? WHERE id = ? AND session_id = ?');
-      for (const ch of changes) up.run(ch.reps, ch.seconds, ch.weight, ch.id, id);
+      const up = db.prepare('UPDATE session_sets SET reps = ?, seconds = ?, weight = ?, springs = ? WHERE id = ? AND session_id = ?');
+      for (const ch of changes) up.run(ch.reps, ch.seconds, ch.weight, ch.springs, ch.id, id);
       // a corrected set can make or unmake a record here and in every session finished after this one
       const later = db.prepare('SELECT id FROM sessions WHERE user_id = ? AND (finished_at > ? OR (finished_at = ? AND id >= ?))').all(uid, owned.finished_at, owned.finished_at, id) as { id: number }[];
       const rec = db.prepare('UPDATE sessions SET records = ? WHERE id = ?');
@@ -858,7 +869,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
 
   // Copies another member's workouts and schedule into the caller's: workouts after the existing ones,
   // only the empty days of the schedule, custom exercises as the caller's own (one of the same name is reused), no weights;
-  // each exercise keeps its rest time, its note and what it is loaded on.
+  // each exercise keeps its rest time, its note, what it is loaded on and its springs.
   app.post('/api/members/:id/program/copy', (c) => {
     const uid = me(c);
     const from = memberParam(c);
@@ -885,6 +896,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
         items: (q.items.all(w.id) as unknown as WorkoutItemRow[]).map((it) => ({
           exerciseId: ownExercise(it.exercise_id), sets: it.sets, targetMin: it.target_min, targetMax: it.target_max,
           restSeconds: it.rest_seconds, note: it.note, implement: isImplement(it.implement) ? it.implement : null, superset: it.superset === 1,
+          springs: it.springs,
         })),
       })));
       source.forEach((w, i) => workoutIds.set(w.id, ids[i]));

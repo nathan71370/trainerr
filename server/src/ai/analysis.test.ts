@@ -791,6 +791,16 @@ test('a superset goes through a change of sets untouched, and is undone when its
   cleanup();
 });
 
+test('applying a "sets" suggestion keeps the springs of the item', async () => {
+  const { ada, db, wid, cleanup } = await withReport((w) => [S({ workoutId: w, kind: 'sets', ref: B1.slug, weight: null, sets: 5 })]);
+  // the exercise is loaded in springs for this test, and its item holds 3 of them
+  db.prepare("UPDATE exercises SET load_kind = 'springs', discipline = 'pilates' WHERE id = ?").run(ex(db, B1.slug));
+  db.prepare('UPDATE workout_items SET springs = 3 WHERE workout_id = ? AND position = 1').run(wid);
+  assert.equal((await suggestion(ada, 1, 'apply')).status, 200);
+  assert.deepEqual({ ...db.prepare('SELECT sets, springs FROM workout_items WHERE workout_id = ? AND position = 1').get(wid) }, { sets: 5, springs: 3 });
+  cleanup();
+});
+
 test('applying an add with a place puts it right after that exercise; outdated once that exercise is gone', async () => {
   const other = FREE.find((e) => e.slug !== B1.slug && e.slug !== B2.slug)!;
   const { ada, db, wid, cleanup } = await withReport((w) => [

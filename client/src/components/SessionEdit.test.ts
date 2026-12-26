@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { changesOf, draftOf } from './SessionEdit';
 import type { SessionSet } from '../types';
 
-const set = (over: Partial<SessionSet>): SessionSet => ({ id: 1, exerciseId: 1, exerciseName: 'Oiseau buste penché', setIndex: 0, reps: 12, seconds: null, weight: 8, doneAt: null, ...over });
+const set = (over: Partial<SessionSet>): SessionSet => ({ id: 1, exerciseId: 1, exerciseName: 'Oiseau buste penché', setIndex: 0, reps: 12, seconds: null, weight: 8, springs: null, doneAt: null, ...over });
 
 describe('correcting a finished session', () => {
   const sets = [set({ id: 1 }), set({ id: 2, setIndex: 1, weight: 7.5 }), set({ id: 3, exerciseName: 'Gainage', reps: null, seconds: 45, weight: null })];
