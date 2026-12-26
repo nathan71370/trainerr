@@ -8,7 +8,7 @@ const status = (patch: Partial<RenphoStatus>): RenphoStatus => ({ available: tru
 
 describe('renphoStateText', () => {
   test('a server without SECRET_KEY says so', () => {
-    expect(renphoStateText(status({ available: false, connected: false }), now)).toBe('Pas disponible sur ce serveur (SECRET_KEY absente).');
+    expect(renphoStateText(status({ available: false, connected: false }), now)).toBe('L’import depuis la balance Renpho n’est pas installé sur ce serveur.');
   });
 
   test('not linked', () => {

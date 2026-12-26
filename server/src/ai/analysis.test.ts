@@ -908,3 +908,10 @@ test('a change under 14 days of hindsight is said not to be known', () => {
   assert.ok(t.user.includes('Body trend over the last 8 weeks - weight (kg): 71.4 (not enough weigh-ins to tell)'));
   assert.ok(t.user.includes('Body trend over the last 8 weeks - body fat (%): 18 (-0.6)'));
 });
+
+test('a change that rounds to zero is written without a sign', () => {
+  const t = analysisTask({ programme: [], history: null, detail: [], profile: null, today: '2026-11-06', body: [{ metric: 'weight (kg)', latest: 71.4, change: -0.04 }, { metric: 'body fat (%)', latest: 18, change: 0.04 }] });
+  assert.ok(t.user.includes('weight (kg): 71.4 (0.0)'));
+  assert.ok(t.user.includes('body fat (%): 18 (0.0)'));
+  assert.equal(t.user.includes('-0.0'), false);
+});

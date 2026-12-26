@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { niceRange, niceTicks } from '../stats';
+import { isolatedTrend } from '../body';
 
 export function useWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
@@ -230,6 +231,7 @@ export function LineChart({ title, summary, tools, points, dots, domain, startLa
         {dots?.map((p) => <circle key={p.key} className="dot raw" cx={x(p.t)} cy={y(p.value)} r={dots.length > 40 ? 2 : 2.5} />)}
         {/* a trend is daily: a day without one breaks its line instead of bridging the gap */}
         {points.length > 1 && <path className="line" d={points.map((p, i) => `${i === 0 || (dots && p.t - points[i - 1].t > 1) ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.value).toFixed(1)}`).join('')} />}
+        {dots && isolatedTrend(points).map((i) => active !== i && <circle key={`iso-${points[i].key}`} className="dot" cx={x(points[i].t)} cy={y(points[i].value)} r={3} />)}
         {points.map((p, i) =>
           dots && points.length > 1 && active !== i ? null : <circle key={p.key} className={`dot${active === i ? ' on' : ''}`} cx={x(p.t)} cy={y(p.value)} r={active === i ? 5.5 : points.length > 40 ? 2.5 : 3.5} />,
         )}

@@ -1,7 +1,7 @@
 // The Renpho scale link: what the Settings section says. Pure helpers.
 import type { RenphoStatus } from './types';
 
-export const RENPHO_UNAVAILABLE = 'Pas disponible sur ce serveur (SECRET_KEY absente).';
+export const RENPHO_UNAVAILABLE = 'L’import depuis la balance Renpho n’est pas installé sur ce serveur.';
 
 /** « à l’instant », « il y a 12 min », « il y a 2 h », « il y a 3 j » */
 function ago(at: number, now: Date): string {

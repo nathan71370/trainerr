@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeText, changeTone, chartMetrics, hasComposition, lastMeasureText, metricText, NOT_ENOUGH, zoneScale } from './body';
+import { isolatedTrend, changeText, changeTone, chartMetrics, hasComposition, lastMeasureText, metricText, NOT_ENOUGH, zoneScale } from './body';
 import type { BodySummary } from './types';
 
 describe('body: change written out', () => {
@@ -103,5 +103,18 @@ describe('body: what is shown', () => {
     expect(hi - lo).toBeGreaterThanOrEqual(0.6 - 1e-9);
     const [lo2, hi2] = zoneScale([24, 27]);
     expect([lo2, hi2]).toEqual([24, 27]);
+  });
+});
+
+describe('body: isolated trend days', () => {
+  it('flags a point with no neighbour within one day on either side', () => {
+    expect(isolatedTrend([{ t: 1 }, { t: 2 }, { t: 3 }, { t: 6 }, { t: 9 }, { t: 10 }])).toEqual([3]);
+  });
+  it('flags nothing for an empty or single series (a single point is drawn anyway)', () => {
+    expect(isolatedTrend([])).toEqual([]);
+    expect(isolatedTrend([{ t: 4 }])).toEqual([]);
+  });
+  it('flags both ends of a gap when each stands alone', () => {
+    expect(isolatedTrend([{ t: 1 }, { t: 5 }])).toEqual([0, 1]);
   });
 });

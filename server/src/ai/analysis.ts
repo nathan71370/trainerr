@@ -449,7 +449,10 @@ function gearLines(g: Gear): string[] {
   ];
 }
 
-const signed = (n: number) => (n > 0 ? '+' : '') + n.toFixed(1);
+const signed = (n: number) => {
+  const text = n.toFixed(1);
+  return n > 0 && Number(text) !== 0 ? '+' + text : text === '-0.0' ? '0.0' : text;
+};
 
 /** One line per trend, then the rule for reading them; nothing when there is none. */
 function bodyLines(body: { metric: string; latest: number; change: number | null }[] | undefined): string[] {
