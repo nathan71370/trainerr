@@ -158,6 +158,16 @@ const PILATES_EXPECTED: [slug: string, group: CatalogEntry['group'], box: boolea
   ['reformer-short-box-flat-back', 'core', true, 'reps', 4, false],
   ['reformer-short-box-side-reach', 'core', true, 'reps', 4, true],
   ['reformer-hamstring-curl', 'hamstrings', true, 'reps', 1, false],
+  ['reformer-long-stretch', 'core', false, 'reps', 2, false],
+  ['reformer-down-stretch', 'back', false, 'reps', 2, false],
+  ['reformer-up-stretch', 'core', false, 'reps', 2, false],
+  ['reformer-elephant', 'hamstrings', false, 'reps', 2, false],
+  ['reformer-knee-stretches-round', 'core', false, 'reps', 2, false],
+  ['reformer-knee-stretches-arched', 'core', false, 'reps', 2, false],
+  ['reformer-scooter', 'glutes', false, 'reps', 2, true],
+  ['reformer-side-splits', 'glutes', false, 'reps', 1, false],
+  ['reformer-lunge', 'quadriceps', false, 'reps', 1, true],
+  ['reformer-side-lying-leg-press', 'glutes', false, 'reps', 2, true],
 ];
 
 test('every listed Pilates entry has its values', () => {
@@ -175,6 +185,11 @@ test('every listed Pilates entry has its values', () => {
 test('the Pilates entries are exactly the listed ones, in order', () => {
   assert.deepEqual(PILATES_ENTRIES.map((e) => e.slug), PILATES_EXPECTED.map(([slug]) => slug));
   assert.deepEqual(CATALOG.filter((e) => disciplineOf(e) === 'pilates'), PILATES_ENTRIES);
+});
+
+test('45 Pilates entries, 46 new entries in all', () => {
+  assert.equal(PILATES_ENTRIES.length, 45);
+  assert.equal(CATALOG.filter((e) => disciplineOf(e) !== 'strength').length, 46);
 });
 
 test('the Pilates entries needing the box are exactly the eight of the table', () => {

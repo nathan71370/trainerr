@@ -313,7 +313,7 @@ describe('animation sets', () => {
 
 /* ---------- the reformer and the bike ---------- */
 
-import { BIKE, BIKE_CRANK, BIKE_HANDLEBAR, BIKE_PEDAL_R, BIKE_SADDLE, REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, footbarToe, reformerRole } from './scenes';
+import { BIKE, BIKE_CRANK, BIKE_HANDLEBAR, BIKE_PEDAL_R, BIKE_SADDLE, REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, REFORMER_RISER, footbarToe, reformerRole } from './scenes';
 import type { Part } from './core';
 
 describe('reformer and bike', () => {
@@ -333,7 +333,8 @@ describe('reformer and bike', () => {
       const a = figure(e.slug);
       expect(a.scene, e.slug).toBe(REFORMER);
       expect((a.parts ?? []).some((p) => reformerRole(p) === 'carriage'), `${e.slug} has a carriage`).toBe(true);
-      expect(a.view, e.slug).toBe(e.slug === 'reformer-side-splits' ? 'front' : 'side');
+      // two figures face the viewer across the machine: the side splits, and the side arm pull kneeling sideways
+      expect(a.view, e.slug).toBe(['reformer-side-splits', 'reformer-side-arm-pull'].includes(e.slug) ? 'front' : 'side');
     }
   });
 
@@ -561,6 +562,109 @@ describe('reformer and bike', () => {
     };
     const [p, q] = a.poses;
     expect(knee(p) - knee(q), 'the knee angle closes').toBeGreaterThan(40);
+  });
+
+  test('side arm pull: the strap crosses to the far hand, which pulls away from the risers', () => {
+    const a = figure('reformer-side-arm-pull');
+    const [p, q] = a.poses;
+    expect(strapsTo(a, 'haL').length, 'a strap to the far hand').toBeGreaterThan(0);
+    expect(p.haL[0], 'pose A: the hand across the body, on the risers side').toBeGreaterThan(p.neck[0]);
+    expect(q.haL[0], 'pose B: the hand out on the footbar side').toBeLessThan(q.neck[0]);
+    expect(q.haL[1], 'pose B: the hand up near the shoulder').toBeLessThan(q.shL[1] + 10);
+    expect(dist(q.haL, REFORMER_RISER) - dist(p.haL, REFORMER_RISER), 'the hand pulls away from the risers').toBeGreaterThan(40);
+  });
+
+  /** how far the hip stands off the neck→foot line */
+  const hipOff = (pose: Pose) => {
+    const [[nx, ny], [hx, hy], [fx, fy]] = [pose.neck, pose.hip, pose.ftL];
+    return Math.abs((fx - nx) * (ny - hy) - (nx - hx) * (fy - ny)) / Math.hypot(fx - nx, fy - ny);
+  };
+  /** both hands on the footbar */
+  const handsOnBar = (slug: string) => {
+    for (const [i, pose] of figure(slug).poses.entries()) for (const ha of [pose.haL, pose.haR]) expect(dist(ha, REFORMER_FOOTBAR), `${slug} pose ${'AB'[i]}: the hands on the footbar`).toBeLessThanOrEqual(4);
+  };
+  /** the carriage slides between the poses */
+  const slides = (slug: string, min = 15) => {
+    const [ca, cb] = carriageEnds(figure(slug));
+    expect(cb - ca, `${slug}: the carriage moves`).toBeGreaterThanOrEqual(min);
+  };
+
+  test('long stretch is a plank on the carriage, hands on the footbar', () => {
+    handsOnBar('reformer-long-stretch');
+    for (const [i, pose] of figure('reformer-long-stretch').poses.entries()) expect(hipOff(pose), `pose ${'AB'[i]}: neck, hip and foot in one line`).toBeLessThanOrEqual(8);
+    slides('reformer-long-stretch');
+  });
+
+  test('down stretch kneels with the chest open, up stretch and elephant pike the hips', () => {
+    for (const slug of ['reformer-down-stretch', 'reformer-up-stretch', 'reformer-elephant']) { handsOnBar(slug); slides(slug); }
+    for (const [i, pose] of figure('reformer-down-stretch').poses.entries()) {
+      expect(Math.abs(pose.knL[1] - (REFORMER_DECK_Y - 4)), `down stretch pose ${'AB'[i]}: the knee on the carriage`).toBeLessThanOrEqual(6);
+      expect(pose.hip[1] - pose.neck[1], `down stretch pose ${'AB'[i]}: the chest up`).toBeGreaterThan(20);
+      expect(pose.head[1], `down stretch pose ${'AB'[i]}: the head lifted`).toBeLessThan(pose.neck[1]);
+    }
+    for (const slug of ['reformer-up-stretch', 'reformer-elephant']) {
+      const p = figure(slug).poses[0];
+      expect(p.hip[1], `${slug}: the hip above the neck in pose A`).toBeLessThan(p.neck[1]);
+    }
+    const [ea, eb] = figure('reformer-elephant').poses;
+    expect(eb.hip[1], 'elephant: the hips stay high in pose B').toBeLessThan(eb.neck[1]);
+    expect(ea.head[1], 'elephant: the back rounded, the head drops below the neck').toBeGreaterThan(ea.neck[1]);
+    const ub = figure('reformer-up-stretch').poses[1];
+    expect(hipOff(ub), 'up stretch: a plank in pose B').toBeLessThanOrEqual(8);
+  });
+
+  test('the two knee stretches differ by the back', () => {
+    for (const slug of ['reformer-knee-stretches-round', 'reformer-knee-stretches-arched']) {
+      handsOnBar(slug);
+      slides(slug);
+      for (const pose of figure(slug).poses) expect(Math.abs(pose.knL[1] - (REFORMER_DECK_Y - 4)), `${slug}: the knee on the carriage`).toBeLessThanOrEqual(6);
+      const [p, q] = figure(slug).poses;
+      expect(q.knL[0] - p.knL[0], `${slug}: the knees drive the carriage back`).toBeGreaterThan(15);
+      expect(dist(p.shL, q.shL), `${slug}: the shoulders stay over the bar`).toBeLessThanOrEqual(3);
+    }
+    for (const pose of figure('reformer-knee-stretches-round').poses) expect(pose.head[1], 'round: the head drops below the neck').toBeGreaterThan(pose.neck[1]);
+    for (const pose of figure('reformer-knee-stretches-arched').poses) expect(pose.head[1], 'arched: the head lifts above the neck').toBeLessThan(pose.neck[1] - 5);
+  });
+
+  test('scooter and lunge keep one foot on the floor', () => {
+    for (const slug of ['reformer-scooter', 'reformer-lunge']) {
+      for (const [i, pose] of figure(slug).poses.entries()) {
+        expect(pose.ftL[1], `${slug} pose ${'AB'[i]}: the near foot on the floor`).toBeGreaterThanOrEqual(194);
+        expect(Math.abs(pose.ftR[1] - (REFORMER_DECK_Y - 4)), `${slug} pose ${'AB'[i]}: the far foot on the carriage`).toBeLessThanOrEqual(6);
+      }
+      expect(figure(slug).poses[0].ftL, `${slug}: the floor foot does not move`).toEqual(figure(slug).poses[1].ftL);
+      slides(slug);
+    }
+    handsOnBar('reformer-scooter');
+    const lunge = figure('reformer-lunge').poses;
+    expect(lunge[1].hip[1] - lunge[0].hip[1], 'lunge: the hips go down').toBeGreaterThan(10);
+    for (const pose of lunge) expect(Math.abs(pose.neck[0] - pose.hip[0]), 'lunge: the trunk upright').toBeLessThan(12);
+  });
+
+  test('side splits stand astride, one foot on the frame and one on the carriage', () => {
+    const a = figure('reformer-side-splits');
+    expect(a.view).toBe('front');
+    const [p, q] = a.poses;
+    expect(dist(q.ftL, q.ftR) - dist(p.ftL, p.ftR), 'the legs open').toBeGreaterThanOrEqual(30);
+    expect(p.ftL, 'the frame foot does not move').toEqual(q.ftL);
+    const [ca, cb] = carriageEnds(a);
+    expect(Math.abs(cb - ca - (q.ftR[0] - p.ftR[0])), 'the carriage moves with the foot on it').toBeLessThanOrEqual(1);
+    for (const pose of a.poses) {
+      expect(pose.ftR[1], 'the carriage foot on the deck').toBeLessThan(REFORMER_DECK_Y);
+      expect(pose.ftL[1], 'the other foot on the frame, lower than the deck').toBeGreaterThan(REFORMER_DECK_Y);
+      expect(pose.head[1], 'standing').toBeLessThan(pose.hip[1] - 50);
+    }
+  });
+
+  test('side-lying leg press: one foot on the bar', () => {
+    const a = figure('reformer-side-lying-leg-press');
+    for (const [i, pose] of a.poses.entries()) {
+      expect(dist(pose.ftL, REFORMER_FOOTBAR), `pose ${'AB'[i]}: the top foot on the bar`).toBeLessThanOrEqual(3);
+      expect(dist(pose.ftR, REFORMER_FOOTBAR), `pose ${'AB'[i]}: the bottom leg off the bar`).toBeGreaterThan(15);
+      expect(Math.abs(pose.neck[1] - pose.hip[1]), `pose ${'AB'[i]}: lying`).toBeLessThanOrEqual(6);
+    }
+    expect(a.poses[1].hip[0] - a.poses[0].hip[0], 'the leg pushes the carriage').toBeGreaterThan(15);
+    slides('reformer-side-lying-leg-press');
   });
 
   test('pulling straps: prone on the long box, a strap in each drawn hand, the hands travel towards the hips', () => {

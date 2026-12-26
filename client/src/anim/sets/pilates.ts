@@ -338,16 +338,33 @@ function hugATree(a: number, closed: boolean): Pose {
 }
 
 /*
- * side arm pull: kneeling sideways to the risers, the strap in the near hand; the straight arm lifts out to the side from
- * the thigh to above the shoulder, the other arm hangs. The trunk faces the viewer; the legs are drawn kneeling as seen
- * from the side, the shins on the deck (from the front they would point at the viewer and vanish).
+ * side arm pull: kneeling sideways on the carriage, facing the viewer (view 'front': the body seen from the front, the
+ * machine still from the side). The strap comes across the front of the body from the risers to the far hand, which
+ * starts by the opposite hip and pulls up and out, away from the risers, to a little above the shoulder; the other hand
+ * behind the head. The shins point away from the viewer and hide behind the thighs.
  */
+const { trunk: TRUNK_F, thigh: THIGH_F, shin: SHIN_F, upperArm: UPPER_ARM_F, forearm: FOREARM_F } = PROPORTIONS.front;
 function sideArmPull(a: number, lifted: boolean): Pose {
-  const k = kneeling(a - 48, 1);
-  const t = upright(k.hip, 1);
-  const shR = shift(t.sh, 4, -3);
-  return side({ ...t, ...arms(t.sh, lifted ? 345 : 84), shR, elR: shift(shR, 1, UPPER_ARM), haR: shift(shR, 2, UPPER_ARM + FOREARM), kn: k.kn, ft: k.ft });
+  const x = a - 52;
+  const kn: Pt = [x - 8, SIT_Y];
+  const knR: Pt = [x + 8, SIT_Y];
+  const hip: Pt = [x, Math.round((SIT_Y - Math.sqrt(THIGH_F ** 2 - 8 ** 2)) * 2) / 2];
+  const neck: Pt = [x, hip[1] - TRUNK_F];
+  const shL: Pt = [x - 21, neck[1] + 6];
+  const shR: Pt = [x + 21, neck[1] + 6];
+  // the strap hand: by the opposite hip, then up and out past the shoulder
+  const haL = lifted ? polar(shL, 200, UPPER_ARM_F + FOREARM_F) : ([x + 8, hip[1] - 8] as Pt);
+  const elL = lifted ? polar(shL, 200, UPPER_ARM_F) : bend(shL, haL, UPPER_ARM_F, FOREARM_F, [shL[0] - 10, shL[1] + 40]);
+  // the other hand behind the head, the elbow up and out
+  const haR: Pt = [x + 7, neck[1] - 16];
+  const elR = bend(shR, haR, UPPER_ARM_F, FOREARM_F, [shR[0] + 40, shR[1] - 30]);
+  return {
+    head: [x, neck[1] - 14], neck, hip, shL, elL, haL, shR, elR, haR,
+    knL: kn, ftL: shift(kn, -2, -(SHIN_F / 2 + 1)), knR, ftR: shift(knR, 2, -(SHIN_F / 2 + 1)),
+  };
 }
+/** The strap of the side arm pull crosses in front of the body. */
+const crossingStrap = Object.assign(strap('haL'), { front: true });
 
 /*
  * stomach massage: sitting on the front edge of the carriage, facing the footbar, the balls of the feet on the bar; the legs
@@ -512,6 +529,198 @@ function hamstringCurl(curled: boolean): Pose {
   return side({ ...t, kn, ft: polar(kn, curled ? 250 : 340, SHIN) });
 }
 
+
+/*
+ * ---------- planks, stretches, legs, side lying: the hands on the footbar, or a foot on the floor beside the machine ----------
+ * The carriage cannot come nearer the footbar than its stopper (HOME): the feet against the shoulder rests sit at least
+ * at HOME - REST_GAP. Pushing the carriage away from the footbar moves it right.
+ */
+
+/** The ankle of a foot pressed against the shoulder rests sits this far left of the head end of the carriage. */
+const REST_GAP = REFORMER_REST_INSET + 3;
+/** Where the far hand holds the footbar: just beside the near one. */
+const FAR_ON_BAR = shift(REFORMER_FOOTBAR, 1.5, -1.5);
+/** The value between `lo` and `hi` where f changes sign (bisection; f has opposite signs at the two ends). */
+function solve(f: (v: number) => number, lo: number, hi: number): number {
+  const neg = f(lo) < 0;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (f(mid) < 0 === neg) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+/** Both hands on the footbar from the shoulder `sh`, the elbows on the side of `toward` when the arms are not straight. */
+function onBar(sh: Pt, toward: Pt) {
+  const shR = shift(sh, 4, -3);
+  return { el: bend(sh, REFORMER_FOOTBAR, UPPER_ARM, FOREARM, toward), ha: REFORMER_FOOTBAR, shR, elR: bend(shR, FAR_ON_BAR, UPPER_ARM, FOREARM, shift(toward, 4, -3)), haR: FAR_ON_BAR };
+}
+/** The trunk direction from `hip` that puts the shoulder at arm's length (60 px) from the footbar, searched between lo and hi. */
+const reachBar = (hip: Pt, lo: number, hi: number) => solve((deg) => Math.hypot(polar(hip, deg, 58)[0] - REFORMER_FOOTBAR[0], polar(hip, deg, 58)[1] - REFORMER_FOOTBAR[1]) - (UPPER_ARM + FOREARM), lo, hi);
+
+/*
+ * long stretch and the end of up stretch: a plank from the feet against the shoulder rests (on the balls, the heels up)
+ * to the hands on the footbar, the arms straight; the body is one line at the angle that gives the arms their length.
+ */
+const PLANK_FT_Y = REFORMER_DECK_Y - 10;
+function plank(ftX: number): Pose {
+  const ft: Pt = [ftX, PLANK_FT_Y];
+  const deg = solve((d) => Math.hypot(polar(ft, d, 136)[0] - REFORMER_FOOTBAR[0], polar(ft, d, 136)[1] - REFORMER_FOOTBAR[1]) - (UPPER_ARM + FOREARM), 195, 240);
+  const neck = polar(ft, deg, 142);
+  const sh = polar(ft, deg, 136);
+  return side({ head: polar(neck, deg - 20, 14), neck, hip: polar(ft, deg, 78), sh, ...onBar(sh, [sh[0] + 20, sh[1] + 20]), kn: polar(ft, deg, 38), ft });
+}
+
+/*
+ * pike (up stretch, elephant): the hips high over the feet, the trunk and the straight arms in one line down to the bar,
+ * an inverted V. Elephant stands on flat feet (heels against the rests) and rounds the back, the head dropped.
+ */
+/** The point at distance r1 from c1 and r2 from c2, the higher of the two. */
+function above(c1: Pt, r1: number, c2: Pt, r2: number): Pt {
+  return bend(c1, c2, r1, r2, [(c1[0] + c2[0]) / 2, -100]);
+}
+function pike(ft: Pt, headDeg: number): Pose {
+  const hip = above(ft, THIGH + SHIN, REFORMER_FOOTBAR, 58 + UPPER_ARM + FOREARM - 0.5);
+  const deg = (Math.atan2(REFORMER_FOOTBAR[1] - hip[1], REFORMER_FOOTBAR[0] - hip[0]) * 180) / Math.PI;
+  const neck = polar(hip, deg, 64);
+  const sh = polar(hip, deg, 58);
+  const kn = polar(hip, (Math.atan2(ft[1] - hip[1], ft[0] - hip[0]) * 180) / Math.PI, THIGH);
+  return side({ head: polar(neck, headDeg, 14), neck, hip, sh, ...onBar(sh, [sh[0] + 20, sh[1] - 20]), kn, ft });
+}
+/** Elephant, pose B: the shoulders stay where pose A has them; the feet go back with the carriage, the hips follow them. */
+function elephantBack(a: Pose, ft: Pt): Pose {
+  const sh = a.shL;
+  const hip = above(sh, 58, ft, THIGH + SHIN);
+  const deg = (Math.atan2(sh[1] - hip[1], sh[0] - hip[0]) * 180) / Math.PI;
+  const neck = polar(hip, deg, 64);
+  const kn = polar(hip, (Math.atan2(ft[1] - hip[1], ft[0] - hip[0]) * 180) / Math.PI, THIGH);
+  return side({ head: polar(neck, deg - 40, 14), neck, hip, sh, ...onBar(sh, [sh[0] + 20, sh[1] - 20]), kn, ft });
+}
+const ELEPHANT_FT_Y = REFORMER_DECK_Y - 6;
+const upPike = pike([HOME - REST_GAP, PLANK_FT_Y], 160);
+const upPlank = plank(HOME - REST_GAP + 20);
+const elephantIn = pike([HOME - REST_GAP, ELEPHANT_FT_Y], 105);
+const elephantOut = elephantBack(elephantIn, [HOME - REST_GAP + 20, ELEPHANT_FT_Y]);
+const longIn = plank(HOME - REST_GAP + 21);
+const longOut = plank(HOME - REST_GAP + 36);
+
+/*
+ * down stretch: kneeling, the soles against the shoulder rests, the hips pressed forward over the knees, the chest open and
+ * the head up; the legs push the carriage back, the straight arms hold the bar, the trunk lowers towards it.
+ */
+function downStretch(a: number): Pose {
+  const kn: Pt = [a - REST_GAP - SHIN, LIE_Y];
+  const hip = polar(kn, 238, THIGH);
+  const deg = reachBar(hip, 195, 260);
+  const t = trunk(hip, deg, deg + 30);
+  return side({ ...t, ...onBar(t.sh, [t.sh[0] + 20, t.sh[1] + 30]), kn, ft: [a - REST_GAP, LIE_Y] });
+}
+
+/*
+ * knee stretches: kneeling on all fours, the balls of the feet against the shoulder rests, the hands on the bar. The hips
+ * and the shoulders stay still; the thighs swing back from the hip and drive the carriage, the knees on the deck.
+ * Round: the back hunched, the chin to the chest; arched: the back hollowed, the chest and the head up.
+ */
+/** Round: the hips high, the back hunched; arched: the hips a little lower, the back hollowed. */
+const KNEE_HIP = { round: [102, 122.5] as Pt, arched: [105.5, 124] as Pt };
+/** The shin from the knee on the deck up to the ankle against the rests. */
+const KNEE_FT = polar([0, 0], 351, SHIN);
+function kneeStretch(back: boolean, rounded: boolean): Pose {
+  const hip = rounded ? KNEE_HIP.round : KNEE_HIP.arched;
+  // the knee on the deck, in front of the hip or behind it
+  const dx = Math.round(Math.sqrt(THIGH ** 2 - (LIE_Y - hip[1]) ** 2) * 2) / 2;
+  const kn: Pt = [hip[0] + (back ? dx : -dx), LIE_Y];
+  const deg = reachBar(hip, 190, 240);
+  const t = rounded ? trunk(hip, deg, 115) : trunk(hip, deg, deg + 45);
+  return side({ ...t, ...onBar(t.sh, [t.sh[0] + 20, t.sh[1] - 20]), kn, ft: shift(kn, KNEE_FT[0], KNEE_FT[1]) });
+}
+/** The head end of the carriage for a foot whose ankle is at x against the rests. */
+const restAt = (x: number) => x + REST_GAP;
+
+/*
+ * scooter: the near foot on the floor beside the machine, the knee bent, the trunk leaning over the bar, the hands on it;
+ * the far foot flat on the carriage against the shoulder rests pushes it back until the leg is nearly straight.
+ */
+const SCOOTER_HIP: Pt = [77, 122];
+const FLOOR_FT_Y = 196;
+const STAND_Y = REFORMER_DECK_Y - 4;
+function scooter(a: number): Pose {
+  const ft: Pt = [72, FLOOR_FT_Y];
+  const t = trunk(SCOOTER_HIP, 212, 200);
+  const ftR: Pt = [a - REST_GAP, STAND_Y];
+  return side({
+    ...t, ...onBar(t.sh, [t.sh[0] + 20, t.sh[1] + 30]),
+    kn: bend(SCOOTER_HIP, ft, THIGH, SHIN, [0, SCOOTER_HIP[1]]), ft,
+    knR: bend(SCOOTER_HIP, ftR, THIGH, SHIN, [SCOOTER_HIP[0], 200]), ftR,
+  });
+}
+
+/*
+ * lunge: the front foot on the floor beside the machine, the ball of the back foot on the carriage against the shoulder
+ * rests, the trunk upright, the hands on the hips; the front knee bends, the hips go down and the carriage slides back.
+ */
+const LUNGE_FT: Pt = [52, FLOOR_FT_Y];
+function lunge(hip: Pt, a: number): Pose {
+  const t = upright(hip, -1);
+  const ha = shift(hip, 3, -8);
+  const ftR: Pt = [a - REST_GAP, PLANK_FT_Y];
+  return side({
+    ...t, el: bend(t.sh, ha, UPPER_ARM, FOREARM, [t.sh[0] + 40, t.sh[1] + 20]), ha,
+    kn: bend(hip, LUNGE_FT, THIGH, SHIN, [0, hip[1]]), ft: LUNGE_FT,
+    knR: bend(hip, ftR, THIGH, SHIN, [hip[0] + 10, 200]), ftR,
+  });
+}
+
+/*
+ * side splits (view 'front'): standing across the machine, facing the viewer, one foot on the frame at the footbar end and
+ * the other on the carriage; the legs open along the machine, the carriage going with its foot, and close again. The
+ * hands on the hips; the body stays centred between the feet and lowers a little as the legs open.
+ */
+const FRAME_FT: Pt = [44, 171];
+const DECK_FT_Y = REFORMER_DECK_Y - 3.5;
+function sideSplits(a: number, hipY: number): Pose {
+  const ftR: Pt = [a - CARRIAGE_LEN + 30, DECK_FT_Y];
+  // the frame foot is lower than the deck: the hips sit a little towards it, so that both legs stay nearly straight
+  const x = (FRAME_FT[0] + ftR[0]) / 2 - 7;
+  const hip: Pt = [x, hipY];
+  const neck: Pt = [x, hipY - TRUNK_F];
+  const shL: Pt = [x - 21, neck[1] + 6];
+  const shR: Pt = [x + 21, neck[1] + 6];
+  const haL: Pt = [x - 12, hipY - 12];
+  const haR: Pt = [x + 12, hipY - 12];
+  return {
+    head: [x, neck[1] - 14], neck, hip,
+    shL, elL: bend(shL, haL, UPPER_ARM_F, FOREARM_F, [x - 60, haL[1] - 10]), haL,
+    shR, elR: bend(shR, haR, UPPER_ARM_F, FOREARM_F, [x + 60, haR[1] - 10]), haR,
+    knL: bend(hip, FRAME_FT, THIGH_F, SHIN_F, [x - 60, 140]), ftL: FRAME_FT,
+    knR: bend(hip, ftR, THIGH_F, SHIN_F, [x + 60, 140]), ftR,
+  };
+}
+
+/*
+ * side-lying leg press: on the side on the carriage, facing the viewer, the shoulder against the rests, the head propped on
+ * the bottom hand (the elbow on the headrest), the top hand on the carriage in front of the chest. The bottom
+ * leg is folded on the carriage; the top foot on the bar pushes it away. The top knee bends forward, towards the viewer:
+ * it stays near the hip-to-foot line, a little below it, and the leg looks short.
+ */
+const SIDE_Y = LIE_Y - 4;
+function sideLying(hipX: number): Pose {
+  const hip: Pt = [hipX, SIDE_Y];
+  const t = trunk(hip, 0, 330);
+  const sh = t.sh;
+  const knR = polar(hip, 172, 34);
+  // the bottom elbow on the headrest past the head, the forearm up, the hand at the side of the head
+  const elR: Pt = [hipX + 82, LIE_Y + 1];
+  return side({
+    ...t, el: [sh[0] - 14, sh[1] - 20], ha: [sh[0] - 24, LIE_Y + 1],
+    shR: shift(sh, 0, 3), elR, haR: shift(elR, 0, -18),
+    kn: scaledKnee(hip, REFORMER_FOOTBAR, -0.4), ft: REFORMER_FOOTBAR,
+    knR, ftR: polar(knR, 354, 30),
+  });
+}
+const sideLyingIn = sideLying(76);
+const sideLyingOut = sideLying(Math.round((REFORMER_FOOTBAR[0] + Math.sqrt((THIGH + SHIN - 1) ** 2 - (SIDE_Y - REFORMER_FOOTBAR[1]) ** 2)) * 2) / 2);
+
 export const PILATES_ANIMS: Anim[] = [
   {
     slug: 'reformer-footwork-heels', label: 'Footwork talons', view: 'side', dur: 2.6, scene: REFORMER,
@@ -646,9 +855,9 @@ export const PILATES_ANIMS: Anim[] = [
     parts: [...carriage(HOME, HOME + 10), strap('haL'), strap('haR')],
   },
   {
-    slug: 'reformer-side-arm-pull', label: 'Tirage latéral d’un bras à genoux', view: 'side', dur: 2.4, scene: REFORMER,
+    slug: 'reformer-side-arm-pull', label: 'Tirage latéral d’un bras à genoux', view: 'front', dur: 2.4, scene: REFORMER,
     poses: [sideArmPull(HOME, false), sideArmPull(HOME + 8, true)],
-    parts: [...carriage(HOME, HOME + 8), strap('haL')],
+    parts: [...carriage(HOME, HOME + 8), crossingStrap],
   },
   {
     slug: 'reformer-stomach-massage-round', label: 'Stomach massage dos rond', view: 'side', dur: 2.4, scene: REFORMER,
@@ -715,5 +924,56 @@ export const PILATES_ANIMS: Anim[] = [
     poses: [hamstringCurl(false), hamstringCurl(true)],
     // the hands on the footbar hold the body: the carriage stays put
     parts: [...carriage(HOME, HOME), ...reformerBox(HOME, HOME, 'long'), strap('ftL'), strap('ftR')],
+  },
+  {
+    slug: 'reformer-long-stretch', label: 'Long stretch', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [longIn, longOut],
+    parts: carriage(restAt(longIn.ftL[0]), restAt(longOut.ftL[0])),
+  },
+  {
+    slug: 'reformer-down-stretch', label: 'Down stretch', view: 'side', dur: 2.8, scene: REFORMER,
+    poses: [downStretch(HOME), downStretch(HOME + 20)],
+    parts: carriage(HOME, HOME + 20),
+  },
+  {
+    slug: 'reformer-up-stretch', label: 'Up stretch', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [upPike, upPlank],
+    parts: carriage(restAt(upPike.ftL[0]), restAt(upPlank.ftL[0])),
+  },
+  {
+    slug: 'reformer-elephant', label: 'Éléphant', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [elephantIn, elephantOut],
+    parts: carriage(restAt(elephantIn.ftL[0]), restAt(elephantOut.ftL[0])),
+  },
+  {
+    slug: 'reformer-knee-stretches-round', label: 'Knee stretches dos rond', view: 'side', dur: 1.6, scene: REFORMER,
+    poses: [kneeStretch(false, true), kneeStretch(true, true)],
+    parts: carriage(restAt(kneeStretch(false, true).ftL[0]), restAt(kneeStretch(true, true).ftL[0])),
+  },
+  {
+    slug: 'reformer-knee-stretches-arched', label: 'Knee stretches dos cambré', view: 'side', dur: 1.6, scene: REFORMER,
+    poses: [kneeStretch(false, false), kneeStretch(true, false)],
+    parts: carriage(restAt(kneeStretch(false, false).ftL[0]), restAt(kneeStretch(true, false).ftL[0])),
+  },
+  {
+    slug: 'reformer-scooter', label: 'Scooter', view: 'side', dur: 2.2, scene: REFORMER,
+    poses: [scooter(HOME), scooter(HOME + 20)],
+    parts: carriage(HOME, HOME + 20),
+  },
+  {
+    slug: 'reformer-side-splits', label: 'Grand écart latéral debout', view: 'front', dur: 3, scene: REFORMER,
+    poses: [sideSplits(HOME, 103), sideSplits(HOME + 34, 110)],
+    parts: carriage(HOME, HOME + 34),
+  },
+  {
+    slug: 'reformer-lunge', label: 'Fente sur le reformer', view: 'side', dur: 3, scene: REFORMER,
+    poses: [lunge([80, 124], HOME + 2), lunge([95, 140], HOME + 32)],
+    parts: carriage(HOME + 2, HOME + 32),
+  },
+  {
+    slug: 'reformer-side-lying-leg-press', label: 'Presse jambe allongé sur le côté', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [sideLyingIn, sideLyingOut],
+    props: [{ kind: 'foot', at: 'ftL', toe: footbarToe('heel') }],
+    parts: carriage(...ride(sideLyingIn, sideLyingOut)),
   },
 ];
