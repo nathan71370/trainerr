@@ -366,7 +366,7 @@ test('the probe fails with the error kind: at the login, or later with what it c
   await assert.rejects(probe(wrong.cloud, EMAIL, 'wrong-password'), (err: unknown) => {
     assert.ok(err instanceof ProbeFailure);
     assert.equal(err.kind, 'credentials');
-    assert.equal(err.output, 'login: failed (credentials)');
+    assert.equal(err.output, 'login: failed (credentials) - login: code 20002');
     assert.equal(`${err.message} ${err.output}`.includes('wrong-password'), false);
     return true;
   });

@@ -58,7 +58,7 @@ export async function probe(cloud: Pick<RenphoCloud, 'login' | 'bodyCompositionP
   let failed: ProbeFailure['kind'] | null = null;
   const fail = (what: string, err: unknown) => {
     failed ??= kindOf(err);
-    lines.push(`${what}: failed (${kindOf(err)})`);
+    lines.push(`${what}: failed (${kindOf(err)})${err instanceof RenphoError && err.where ? ` - ${err.where}` : ''}`);
   };
 
   let session;

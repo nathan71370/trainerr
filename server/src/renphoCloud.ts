@@ -37,17 +37,25 @@ const RATE_MAX_MS = 24 * 3_600_000;
  */
 export type RenphoErrorKind = 'credentials' | 'token' | 'rate' | 'no-answer' | 'refused';
 
-/** The message is the kind and nothing else: never a piece of the request or of the answer. */
+/**
+ * The message is the kind and nothing else: never a piece of the request or of the answer.
+ * `where` says what was unexpected, for a diagnosis: a step, a status, a code, names of fields. Never a value of a field.
+ */
 export class RenphoError extends Error {
   kind: RenphoErrorKind;
   retryAfterMs?: number;
-  constructor(kind: RenphoErrorKind, retryAfterMs?: number) {
+  where?: string;
+  constructor(kind: RenphoErrorKind, retryAfterMs?: number, where?: string) {
     super(kind);
     this.name = 'RenphoError';
     this.kind = kind;
     if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
+    if (where !== undefined) this.where = where;
   }
 }
+
+/** The names of the fields of a value, never what they hold. */
+const shapeOf = (v: unknown): string => (Array.isArray(v) ? `array of ${v.length}` : typeof v === 'object' && v !== null ? `{${Object.keys(v).sort().join(', ')}}` : v === null ? 'null' : typeof v);
 
 /** `expAt` is in milliseconds, null when the cloud gave none that can be used. */
 export interface RenphoSession { token: string; renphoUserId: string; expAt: number | null }
@@ -81,9 +89,14 @@ export function decrypt(b64: string): unknown {
   try {
     const decipher = createDecipheriv('aes-128-ecb', KEY, null);
     const text = Buffer.concat([decipher.update(Buffer.from(b64, 'base64')), decipher.final()]).toString('utf8');
-    return JSON.parse(quoteLongIntegers(text));
-  } catch {
-    throw new RenphoError('refused');
+    try {
+      return JSON.parse(quoteLongIntegers(text));
+    } catch {
+      throw new RenphoError('refused', undefined, `data decrypts to ${text.length} characters that are not JSON`);
+    }
+  } catch (err) {
+    if (err instanceof RenphoError) throw err;
+    throw new RenphoError('refused', undefined, `data does not decrypt (${b64.length} characters of base64)`);
   }
 }
 
@@ -153,14 +166,14 @@ export function createRenphoCloud(o: { fetch?: typeof fetch; now: () => number }
       // an error page, an empty body: handled below
     }
     const code = codeOf(envelope?.code);
-    if (!envelope || Number.isNaN(code)) throw new RenphoError('refused');
+    if (!envelope || Number.isNaN(code)) throw new RenphoError('refused', undefined, `HTTP ${status}, ${envelope ? `envelope ${shapeOf(envelope)}` : `${text.length} characters that are not a JSON object`}`);
     return { code, data: envelope.data };
   }
 
   /** The decrypted `data` of an envelope that says yes; null when it carries none. */
   function open(data: unknown): unknown {
     if (data === undefined || data === null || data === '') return null;
-    if (typeof data !== 'string') throw new RenphoError('refused');
+    if (typeof data !== 'string') throw new RenphoError('refused', undefined, `data is not text: ${shapeOf(data)}`);
     return decrypt(data);
   }
 
@@ -168,7 +181,7 @@ export function createRenphoCloud(o: { fetch?: typeof fetch; now: () => number }
   async function call(path: string, encryptData: string, session: RenphoSession): Promise<unknown> {
     const { code, data } = await post(path, encryptData, session);
     if (TOKEN_DEAD.has(code)) throw new RenphoError('token');
-    if (code !== OK) throw new RenphoError('refused');
+    if (code !== OK) throw new RenphoError('refused', undefined, `${path}: code ${code}`);
     return open(data);
   }
 
@@ -214,11 +227,12 @@ export function createRenphoCloud(o: { fetch?: typeof fetch; now: () => number }
         bindingList: { deviceTypes: [] },
       };
       const { code, data } = await post(LOGIN, encrypt(body), null);
-      if (code !== OK) throw new RenphoError('credentials');
-      const login = obj(obj(open(data))?.login);
+      if (code !== OK) throw new RenphoError('credentials', undefined, `login: code ${code}`);
+      const payload = open(data);
+      const login = obj(obj(payload)?.login);
       const token = typeof login?.token === 'string' ? login.token : '';
       const renphoUserId = idOf(login?.id);
-      if (!token || !renphoUserId) throw new RenphoError('refused');
+      if (!token || !renphoUserId) throw new RenphoError('refused', undefined, `login accepted, answer ${shapeOf(payload)}, login ${shapeOf(login)}, token ${typeof login?.token}, id ${typeof login?.id}`);
       return { token, renphoUserId, expAt: expAtOf(login?.expAt, o.now()) };
     },
 
