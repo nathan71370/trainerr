@@ -3,15 +3,16 @@ import type { DatabaseSync } from 'node:sqlite';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import { isValidDate, weeklySummary } from './weekly.ts';
+import { addDays, isValidDate, weeklySummary } from './weekly.ts';
 import { LOCAL_USER_ID } from './users.ts';
 import { userForMcpToken } from './mcpTokens.ts';
 import { autoImplementOf, isImplement } from './gear.ts';
 import { latestBodyWeights } from './bodyWeight.ts';
+import { bodySummary, type Metric } from './body.ts';
 
 /**
  * Trainerr's MCP server, read-only: an assistant reads the weekly review,
- * the completed sessions, the program and the member's own body weight from it. No tool writes to the database.
+ * the completed sessions, the program and the member's own body weight and body composition trends from it. No tool writes to the database.
  *
  * No session: each HTTP request gets a fresh server and transport
  * (the "stateless" mode of the Streamable HTTP transport).
@@ -204,6 +205,25 @@ export function createMcpServer(db: DatabaseSync, userId: number, now: () => num
     inputSchema: { limit: z.number().int().min(1).max(365).optional().describe('Nombre de pesées (défaut 10, max 365)') },
     annotations: readOnly,
   }, ({ limit }) => run(() => ({ entries: latestBodyWeights(db, userId, limit ?? 10).map((w) => ({ date: w.date, weightKg: w.kg, source: w.source })) })));
+
+  server.registerTool('get_body_composition', {
+    title: 'Composition corporelle',
+    description: 'Les tendances de la composition corporelle du membre (balance connectée) sur les derniers jours : poids, masse grasse en %, masse musculaire en kg et muscle par zone (bras, tronc, jambes, avec gauche et droite), chacune avec sa dernière valeur et son évolution sur la période. Ce sont des tendances sur 7 jours d’estimations par impédancemétrie : à lire sur plusieurs semaines, jamais une valeur isolée. `change` vaut null sous 14 jours de recul. lastMeasureDate : date de la dernière pesée de la balance (null sans mesure).',
+    inputSchema: { days: z.number().int().min(1).max(365).optional().describe('Période en jours se terminant aujourd’hui (défaut 90, max 365)') },
+    annotations: readOnly,
+  }, ({ days }) => run(() => {
+    const today = parisDate(now());
+    const b = bodySummary(db, userId, { from: addDays(today, 1 - (days ?? 90)), to: today });
+    const unit: Partial<Record<Metric, string>> = { weight: 'kg', fat: '%', muscle: 'kg' };
+    return {
+      lastMeasureDate: b.lastMeasureAt === null ? null : parisDate(b.lastMeasureAt),
+      metrics: (['weight', 'fat', 'muscle'] as const).flatMap((metric) => {
+        const m = b.metrics[metric];
+        return m.latest === null ? [] : [{ metric, unit: unit[metric], latest: m.latest, change: m.change }];
+      }),
+      zones: b.zones.flatMap((z) => (z.latestKg === null ? [] : [{ zone: z.zone, latestKg: z.latestKg, change: z.change, left: z.left, right: z.right }])),
+    };
+  }));
 
   return server;
 }

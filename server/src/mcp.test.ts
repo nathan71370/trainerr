@@ -4,6 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDb } from './db.ts';
+import { saveMeasures, type BodyMeasure } from './bodyMeasures.ts';
+import { recordBodyWeight } from './bodyWeight.ts';
+import { addDays } from './weekly.ts';
 import { createApp } from './app.ts';
 import { CATALOG } from './catalog/index.ts';
 import { createMcpServer, parisDate } from './mcp.ts';
@@ -65,13 +68,13 @@ test('missing or wrong token: 401', async () => {
   cleanup();
 });
 
-test('initialisation then tool list: five tools, all read-only', async () => {
+test('initialisation then tool list: six tools, all read-only', async () => {
   process.env.MCP_TOKEN = TOKEN;
   const { rpc, cleanup } = setup();
   const init = await rpc('initialize', initialize.params);
   assert.equal(init.result.serverInfo.name, 'trainerr');
   const { result } = await rpc('tools/list');
-  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['get_weekly_summary', 'get_recent_sessions', 'get_program', 'get_exercise_history', 'get_body_weight']);
+  assert.deepEqual(result.tools.map((t: { name: string }) => t.name), ['get_weekly_summary', 'get_recent_sessions', 'get_program', 'get_exercise_history', 'get_body_weight', 'get_body_composition']);
   for (const t of result.tools) {
     assert.equal(t.annotations.readOnlyHint, true, t.name);
     assert.ok(t.description.length > 20, t.name);
@@ -80,6 +83,9 @@ test('initialisation then tool list: five tools, all read-only', async () => {
   assert.deepEqual(Object.keys(result.tools[1].inputSchema.properties), ['limit']);
   assert.deepEqual(Object.keys(result.tools[3].inputSchema.properties), ['exerciseId', 'exerciseName', 'limit']);
   assert.deepEqual(Object.keys(result.tools[4].inputSchema.properties), ['limit']);
+  assert.deepEqual(Object.keys(result.tools[5].inputSchema.properties), ['days']);
+  assert.match(result.tools[5].description, /7 jours/);
+  assert.match(result.tools[5].description, /14 jours/);
   cleanup();
 });
 
@@ -268,5 +274,55 @@ test('get_body_weight: the latest values, newest first, of the member of the tok
   });
   assert.deepEqual((await call('get_body_weight', { limit: 1 })).data.entries.map((e: { date: string }) => e.date), ['2026-12-07']);
   assert.equal(changes(), written, 'read-only');
+  cleanup();
+});
+
+const scaleMeasure = (date: string, i: number): BodyMeasure => ({
+  sourceId: `m-${date}`, measuredAt: Date.parse(`${date}T07:00:00Z`), date,
+  weightKg: 70 + i * 0.1, fatPct: 20 - i * 0.05, muscleKg: 30 + i * 0.1, skeletalMuscleKg: null, waterPct: 55, boneKg: null, visceral: 5, bmrKcal: null, bodyAge: null,
+  laMuscleKg: 1.5, raMuscleKg: 1.7, trunkMuscleKg: 25 + i * 0.1, llMuscleKg: 8, rlMuscleKg: 8.2,
+  laFatKg: null, raFatKg: null, trunkFatKg: null, llFatKg: null, rlFatKg: null,
+});
+function saveScale(db: any, userId: number, from: string, n: number) {
+  for (let i = 0; i < n; i++) recordBodyWeight(db, userId, addDays(from, i), 70 + i * 0.1, 'renpho');
+  return saveMeasures(db, userId, 'renpho', Array.from({ length: n }, (_, i) => ({ measure: scaleMeasure(addDays(from, i), i), raw: { birthday: '1990-01-01', height: 180, gender: 1, mac: 'aa:bb' } })));
+}
+
+test('get_body_composition: the trends of the token member only, no raw field, read-only', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { db, call, cleanup } = setup();
+  assert.deepEqual((await call('get_body_composition')).data, { lastMeasureDate: null, metrics: [], zones: [] });
+  saveScale(db, 1, '2026-11-01', 37);
+  // another member's measures are never read
+  db.prepare("INSERT INTO users (id, oidc_sub, name, is_admin, created_at) VALUES (2, 'demo-b', 'Bob', 0, 0)").run();
+  saveScale(db, 2, '2026-11-01', 37);
+  db.prepare("UPDATE body_measures SET muscle_kg = 99 WHERE user_id = 2").run();
+  const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+  const written = changes();
+  const r = (await call('get_body_composition')).data;
+  assert.equal(r.lastMeasureDate, '2026-12-07');
+  assert.deepEqual(r.metrics.map((m: any) => [m.metric, m.unit]), [['weight', 'kg'], ['fat', '%'], ['muscle', 'kg']]);
+  const muscle = r.metrics[2];
+  assert.ok(muscle.latest > 33 && muscle.latest < 34, String(muscle.latest));
+  assert.ok(muscle.change > 2 && muscle.change < 3.5, String(muscle.change));
+  assert.deepEqual(r.zones.map((z: any) => z.zone), ['arms', 'trunk', 'legs']);
+  assert.deepEqual([r.zones[0].left, r.zones[0].right, r.zones[0].latestKg], [1.5, 1.7, 3.2]);
+  assert.deepEqual(r.zones[1].left, null);
+  const text = (await call('get_body_composition')).text;
+  assert.equal(/raw|birthday|height|gender|mac|1990|aa:bb|99/.test(text), false, 'nothing personal, nothing of another member');
+  // a short window: not enough hindsight, no change
+  const short = (await call('get_body_composition', { days: 10 })).data;
+  assert.equal(short.metrics[2].change, null);
+  assert.equal(changes(), written, 'read-only');
+  cleanup();
+});
+
+test('get_body_composition: days out of range is refused', async () => {
+  process.env.MCP_TOKEN = TOKEN;
+  const { rpc, cleanup } = setup();
+  for (const days of [0, 366, 1.5]) {
+    const { result, error } = await rpc('tools/call', { name: 'get_body_composition', arguments: { days } });
+    assert.ok(error !== undefined || result?.isError === true, String(days));
+  }
   cleanup();
 });

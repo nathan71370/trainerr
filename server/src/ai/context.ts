@@ -1,6 +1,7 @@
 /** What is sent to the model about a member: their training history, in a compact form. Never a name, e-mail or id. */
 import type { DatabaseSync } from 'node:sqlite';
 import { addDays, isValidDate, weekBounds, weeklySummary, type BestSet } from '../weekly.ts';
+import { bodySummary, type Zone } from '../body.ts';
 
 export const HISTORY_WEEKS = 8;
 
@@ -77,4 +78,27 @@ export function exerciseDetail(db: DatabaseSync, userId: number, today: string):
     d.sessions[d.sessions.length - 1].sets.push({ reps: r.reps, seconds: r.seconds, weight: r.weight });
   }
   return [...out.values()].map(({ last: _last, ...d }) => d);
+}
+
+export type BodyTrend = { metric: string; latest: number; change: number | null };
+
+const ZONE_LABEL: Record<Zone, string> = { arms: 'arms muscle (kg)', trunk: 'trunk muscle (kg)', legs: 'legs muscle (kg)' };
+
+/**
+ * The 7-day trends of the member's body figures over the history window (the first day of the 8 weeks up to `today`):
+ * weight, fat, muscle and the three zones, those that have a value only. undefined when the member has no scale measure
+ * (a fat, a muscle or a zone value): weights alone add nothing, the prompt keeps its own body weight line.
+ */
+export function bodyTrends(db: DatabaseSync, userId: number, today: string): BodyTrend[] | undefined {
+  if (!isValidDate(today)) throw new RangeError('date invalide (YYYY-MM-DD attendu)');
+  const firstStart = addDays(weekBounds(today).start, -7 * (HISTORY_WEEKS - 1));
+  const b = bodySummary(db, userId, { from: firstStart, to: today });
+  const candidates: { metric: string; latest: number | null; change: number | null }[] = [
+    { metric: 'weight (kg)', ...b.metrics.weight },
+    { metric: 'body fat (%)', ...b.metrics.fat },
+    { metric: 'muscle mass (kg)', ...b.metrics.muscle },
+    ...b.zones.map((z) => ({ metric: ZONE_LABEL[z.zone], latest: z.latestKg, change: z.change })),
+  ];
+  const trends = candidates.flatMap((c) => (c.latest === null ? [] : [{ metric: c.metric, latest: c.latest, change: c.change }]));
+  return trends.some((t) => t.metric !== 'weight (kg)') ? trends : undefined;
 }

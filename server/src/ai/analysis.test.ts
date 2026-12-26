@@ -4,7 +4,10 @@ import { CATALOG } from '../catalog/index.ts';
 import type { EquipmentProfile } from '../equipment.ts';
 import { setupMembers, setup, testAi, post, put } from '../testHelpers.ts';
 import { AiFailure } from './ask.ts';
-import { cleanAnalysis, type ProgrammeView } from './analysis.ts';
+import { saveMeasures, type BodyMeasure } from '../bodyMeasures.ts';
+import { recordBodyWeight } from '../bodyWeight.ts';
+import { addDays } from '../weekly.ts';
+import { analysisTask, cleanAnalysis, type ProgrammeView } from './analysis.ts';
 
 const KEY = 'sk-ant-api03-FAKE-0123456789-abcd';
 const WEIGHTED = CATALOG.filter((e) => e.weighted && e.mode === 'reps' && e.equipment.every((t) => t === 'bodyweight' || t === 'dumbbells' || t === 'barbell'));
@@ -848,4 +851,60 @@ test('the prompt holds the rest, note and implement of each exercise, the genera
   assert.equal(/Bars owned|Discs owned|Body weight/.test(prompts[0].user), false);
   assert.ok(prompts[0].user.includes('General rest between sets: 90 s'));
   cleanup();
+});
+
+const scaleMeasure = (date: string, i: number): BodyMeasure => ({
+  sourceId: `m-${date}`, measuredAt: Date.parse(`${date}T07:00:00Z`), date,
+  weightKg: 70 + i * 0.1, fatPct: 20 - i * 0.05, muscleKg: 30 + i * 0.1, skeletalMuscleKg: null, waterPct: null, boneKg: null, visceral: null, bmrKcal: null, bodyAge: null,
+  laMuscleKg: 1.5, raMuscleKg: 1.7, trunkMuscleKg: 25, llMuscleKg: 8, rlMuscleKg: 8.2,
+  laFatKg: null, raFatKg: null, trunkFatKg: null, llFatKg: null, rlFatKg: null,
+});
+function saveScale(db: any, userId: number, from: string, n: number) {
+  for (let i = 0; i < n; i++) recordBodyWeight(db, userId, addDays(from, i), 70 + i * 0.1, 'renpho');
+  return saveMeasures(db, userId, 'renpho', Array.from({ length: n }, (_, i) => ({ measure: scaleMeasure(addDays(from, i), i), raw: {} })));
+}
+
+const BODY_RULE = 'These are impedance estimates smoothed over 7 days: read the direction over weeks, never a single value, and do not draw a conclusion from a change marked as not enough.';
+
+test('the prompt is unchanged without measures', async () => {
+  const { ada, db, cleanup, prompts } = await members();
+  await scene(ada, db);
+  assert.equal((await ada('/api/body-weights/2026-11-05', put({ kg: 71.4 }))).status, 200);
+  assert.equal((await ada(ANALYSE, post({}))).status, 200);
+  // weights alone: the body weight line stays, no body trend line and no rule
+  assert.equal(prompts[0].user.includes('Body trend'), false);
+  assert.equal(prompts[0].user.includes(BODY_RULE), false);
+  assert.ok(prompts[0].user.includes('Body weight: 71.4 kg (measured on 2026-11-05)'));
+  // the builder: no trend, or an empty list, is the same text
+  const base = { programme: [], history: null, detail: [], profile: null, today: '2026-11-06' };
+  assert.equal(analysisTask(base).user, analysisTask({ ...base, body: [] }).user);
+  assert.equal(analysisTask({ ...base, body: undefined }).user.includes('Body trend'), false);
+  cleanup();
+});
+
+test('the prompt carries the body lines and the rule with measures, of the member only', async () => {
+  const { ada, bob, db, cleanup, prompts } = await members();
+  await scene(ada, db);
+  await scene(bob, db, 'Bob');
+  saveScale(db, myId(db, 'Ada Lovelace-Unique'), '2026-09-14', 53);
+  // Bob has a single value: no trend, and nothing of Ada leaks into his prompt
+  saveScale(db, myId(db, 'Bob Babbage-Unique'), '2026-11-05', 1);
+  assert.equal((await ada(ANALYSE, post({}))).status, 200);
+  const lines = prompts[0].user.split('\n').filter((l) => l.startsWith('Body trend over the last 8 weeks - '));
+  assert.deepEqual(lines.map((l) => l.split(':')[0].replace('Body trend over the last 8 weeks - ', '')), ['weight (kg)', 'body fat (%)', 'muscle mass (kg)', 'arms muscle (kg)', 'trunk muscle (kg)', 'legs muscle (kg)']);
+  assert.match(lines[2], /^Body trend over the last 8 weeks - muscle mass \(kg\): \d+\.\d+ \(\+[1-9]\.\d\)$/);
+  assert.match(lines[1], /\(-\d\.\d\)$/);
+  assert.match(lines[4], /: 25 \(0\.0\)$/);
+  assert.equal(prompts[0].user.split(BODY_RULE).length, 2, 'the rule once');
+  assert.ok(prompts[0].user.indexOf(BODY_RULE) > prompts[0].user.indexOf('Body trend over the last 8 weeks - legs'));
+  prompts.length = 0;
+  assert.equal((await bob(ANALYSE, post({}))).status, 200);
+  assert.equal(prompts[0].user.includes('Body trend'), false);
+  cleanup();
+});
+
+test('a change under 14 days of hindsight is said not to be known', () => {
+  const t = analysisTask({ programme: [], history: null, detail: [], profile: null, today: '2026-11-06', body: [{ metric: 'weight (kg)', latest: 71.4, change: null }, { metric: 'body fat (%)', latest: 18, change: -0.6 }] });
+  assert.ok(t.user.includes('Body trend over the last 8 weeks - weight (kg): 71.4 (not enough weigh-ins to tell)'));
+  assert.ok(t.user.includes('Body trend over the last 8 weeks - body fat (%): 18 (-0.6)'));
 });
