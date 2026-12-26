@@ -15,6 +15,7 @@ import { createGarminSync, GarminError, type GarminFor } from './garminSync.ts';
 import { isValidDate, weeklySummary } from './weekly.ts';
 import { appendWorkouts, fillEmptyDays, inTransaction, insertWorkout, nextWorkoutPosition, parseItems, replaceItems, scheduleOf, setScheduleDay } from './programme.ts';
 import { statsSummary } from './stats.ts';
+import { bodySummary } from './body.ts';
 import { cleanName, getUser, LOCAL_USER_ID, memberFor, renameUser } from './users.ts';
 import { noAuth, type AuthLayer } from './auth.ts';
 import { handleMcpRequest } from './mcp.ts';
@@ -532,6 +533,15 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     const date = c.req.param('date');
     if (!isValidDate(date) || !deleteBodyWeight(db, me(c), date)) return c.json({ error: 'pesée inconnue' }, 404);
     return c.json({ ok: true, bodyWeight: bodyWeightJson(me(c)) });
+  });
+
+  // ---- body trends and zones against weekly sets: the caller's own only ----
+  app.get('/api/body', (c) => {
+    const from = c.req.query('from');
+    const to = c.req.query('to') ?? localDate(now());
+    if ((from !== undefined && !isValidDate(from)) || !isValidDate(to)) return c.json({ error: 'date invalide (YYYY-MM-DD)' }, 400);
+    if (from !== undefined && from > to) return c.json({ error: 'la période commence après sa fin' }, 400);
+    return c.json(bodySummary(db, me(c), { from, to }));
   });
 
   // ---- completed sessions (history) ----

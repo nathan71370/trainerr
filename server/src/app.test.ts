@@ -1246,3 +1246,31 @@ test('the sets of a finished session can be corrected: values only, records reco
   assert.equal((await json(`/api/sessions/${first}`)).body.sets[0].weight, null);
   cleanup();
 });
+
+test('GET /api/body is the member\'s own', async () => {
+  const { as, db, cleanup } = setupMembers();
+  const ada = as('demo-a', { name: 'Ada' });
+  const bob = as('demo-b', { name: 'Bob' });
+  await ada('/api/bootstrap?date=2026-11-06');
+  await bob('/api/bootstrap?date=2026-11-06');
+  const [adaId, bobId] = (db.prepare('SELECT id FROM users ORDER BY id').all() as { id: number }[]).slice(-2).map((u) => u.id);
+  for (const d of ['2026-11-01', '2026-11-02', '2026-11-03']) {
+    db.prepare("INSERT INTO body_weights (user_id, local_date, kg, source, created_at) VALUES (?, ?, 71, 'manual', 0)").run(adaId, d);
+    db.prepare("INSERT INTO body_weights (user_id, local_date, kg, source, created_at) VALUES (?, ?, 90, 'manual', 0)").run(bobId, d);
+  }
+  let r = await ada('/api/body?from=2026-11-01&to=2026-11-06');
+  assert.equal(r.status, 200);
+  assert.equal(r.body.metrics.weight.latest, 71);
+  assert.deepEqual(r.body.zones, []);
+  assert.equal((await bob('/api/body?to=2026-11-06')).body.metrics.weight.latest, 90);
+  // without `to`, the period ends today (the app's clock)
+  assert.equal((await ada('/api/body')).body.to, '2026-11-06');
+  assert.equal((await as(null)('/api/body')).status, 401);
+  cleanup();
+});
+
+test('GET /api/body: 400 on a bad date', async () => {
+  const { json, cleanup } = setup();
+  for (const q of ['from=2026-13-01', 'to=nope', 'from=', 'from=2026-11-07&to=2026-11-06']) assert.equal((await json(`/api/body?${q}`)).status, 400, q);
+  cleanup();
+});
