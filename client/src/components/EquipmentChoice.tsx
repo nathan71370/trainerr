@@ -49,7 +49,7 @@ export function EquipmentChoice({ value, onChange }: { value?: EquipmentProfile;
       <div className="equip-modes">
         <button type="button" className="equip-mode" aria-pressed={profile?.mode === 'gym'} onClick={() => choose('gym')}>
           <b>Salle de sport</b>
-          <span>Tout le matériel d’une salle, rien à cocher.</span>
+          <span>Tout le matériel de musculation d’une salle.</span>
         </button>
         <button type="button" className="equip-mode" aria-pressed={home !== null} onClick={() => choose('home')}>
           <b>À la maison</b>

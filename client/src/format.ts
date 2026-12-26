@@ -1,17 +1,28 @@
 import type { Mode, WorkoutItem } from './types';
 import type { Step } from './runner';
 
-/** « 8–12 », « max », « 45–60 s » */
-export function fmtTarget(t: { targetMin: number | null; targetMax: number | null }, mode: Mode): string {
-  const unit = mode === 'time' ? ' s' : '';
-  if (t.targetMin === null && t.targetMax === null) return mode === 'time' ? 'max' : 'max';
-  if (t.targetMin !== null && t.targetMax !== null && t.targetMin !== t.targetMax) return `${t.targetMin}–${t.targetMax}${unit}`;
-  return `${t.targetMax ?? t.targetMin}${unit}`;
+/** « 8–12 », « max », « 45–60 s »; with `minutes` (the bike, targets kept in seconds): « 20 min », « 15–20 min » */
+export function fmtTarget(t: { targetMin: number | null; targetMax: number | null }, mode: Mode, minutes = false): string {
+  if (t.targetMin === null && t.targetMax === null) return 'max';
+  const unit = minutes ? ' min' : mode === 'time' ? ' s' : '';
+  const n = (v: number) => (minutes ? Math.max(1, Math.round(v / 60)) : v);
+  if (t.targetMin !== null && t.targetMax !== null && t.targetMin !== t.targetMax) return `${n(t.targetMin)}–${n(t.targetMax)}${unit}`;
+  return `${n((t.targetMax ?? t.targetMin)!)}${unit}`;
 }
 
-export function fmtSpec(item: WorkoutItem | Step, mode: Mode): string {
+export function fmtSpec(item: WorkoutItem | Step, mode: Mode, minutes = false): string {
   const sets = 'sets' in item ? item.sets : item.setCount;
-  return `${sets} × ${fmtTarget(item, mode)}`;
+  return `${sets} × ${fmtTarget(item, mode, minutes)}`;
+}
+
+/** « 0 ressort », « 1 ressort », « 3 ressorts » */
+export function fmtSprings(n: number): string {
+  return `${n} ${n > 1 ? 'ressorts' : 'ressort'}`;
+}
+
+/** A duration in whole minutes, at least one: « 20 min ». */
+export function fmtMinutes(seconds: number): string {
+  return `${Math.max(1, Math.round(seconds / 60))} min`;
 }
 
 export function fmtWeight(w: number | null): string {

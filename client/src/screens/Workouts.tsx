@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Select } from '@azrodorza/inkrr/react';
 import { selectWorkout, useStore } from '../store';
-import { fmtRest, fmtSpec, fmtWeight, plural } from '../format';
+import { fmtRest, fmtSpec, fmtSprings, fmtWeight, plural } from '../format';
+import { newItem, restChoices } from '../editor';
 import { autoImplement, IMPLEMENT_LABELS } from '../plates';
-import { IMPLEMENTS, type Implement } from '../types';
+import { IMPLEMENTS, MAX_SPRINGS, type Implement } from '../types';
 import * as superset from '../superset';
-import { Confirm, Field, Top } from '../components/ui';
+import { Confirm, Field, Stepper, Top } from '../components/ui';
 import type { ItemInput } from '../api';
 import { WEEKDAYS_SHORT } from '../types';
 import type { LibraryFilter } from '../library';
@@ -52,8 +53,6 @@ export function Workouts() {
 
 type Draft = { name: string; subtitle: string; warmup: string; items: (ItemInput & { key: number })[] };
 
-/** Rest times offered per exercise, in seconds; a value set elsewhere is added to the list. */
-const REST_STEPS = [30, 45, 60, 90, 120, 150, 180, 240, 300];
 const MAX_NOTE = 200;
 
 export function WorkoutEdit({ id }: { id: number | null }) {
@@ -67,6 +66,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     items: (workout?.items ?? []).map((it, i) => ({
       key: i, exerciseId: it.exerciseId, sets: it.sets, targetMin: it.targetMin, targetMax: it.targetMax, weight: it.weight,
       restSeconds: it.restSeconds ?? null, note: it.note ?? '', implement: it.implement ?? null, superset: it.superset === true,
+      springs: it.springs ?? null,
     })),
   }));
   // the items whose rest, note and implement are unfolded
@@ -104,10 +104,9 @@ export function WorkoutEdit({ id }: { id: number | null }) {
     });
   const add = (exerciseId: number) => {
     const ex = byId.get(exerciseId)!;
-    const isTime = ex.mode === 'time';
     setDraft((d) => ({
       ...d,
-      items: [...d.items, { key: Date.now(), exerciseId, sets: 3, targetMin: isTime ? 30 : 8, targetMax: isTime ? 45 : 12, weight: null, restSeconds: null, note: '', implement: null, superset: false }],
+      items: [...d.items, { key: Date.now(), exerciseId, ...newItem(ex), note: '', implement: null, superset: false }],
     }));
     setPicking(false);
   };
@@ -125,7 +124,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
         warmup: draft.warmup.trim(),
         items: draft.items
           .filter((it) => byId.has(it.exerciseId))
-          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement, superset: linked }) => ({ exerciseId, sets, targetMin, targetMax, weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null, superset: linked === true })),
+          .map(({ exerciseId, sets, targetMin, targetMax, weight, restSeconds, note, implement, superset: linked, springs }) => ({ exerciseId, sets, targetMin, targetMax, weight, restSeconds: restSeconds ?? null, note: (note ?? '').trim(), implement: implement ?? null, superset: linked === true, springs: springs ?? null })),
       });
       notify('Séance enregistrée.');
       go({ name: 'workouts' });
@@ -167,13 +166,17 @@ export function WorkoutEdit({ id }: { id: number | null }) {
             const ex = byId.get(it.exerciseId);
             if (!ex) return null;
             const isTime = ex.mode === 'time';
+            // the bike: one duration in minutes, kept in seconds (min = max)
+            const inMinutes = ex.discipline === 'cardio';
+            const onSprings = ex.load === 'springs';
+            const springs = it.springs ?? ex.defaultSprings ?? 0;
             const isMax = it.targetMin === null && it.targetMax === null;
             const rest = it.restSeconds ?? null;
             const note = it.note ?? '';
             const open = more.has(it.key);
             const restOptions = [
               { value: '', label: `Général (${fmtRest(boot.settings.restSeconds)})` },
-              ...[...new Set(rest === null ? REST_STEPS : [...REST_STEPS, rest])].sort((a, b) => a - b).map((s) => ({ value: String(s), label: fmtRest(s) })),
+              ...restChoices(ex, rest).map((s) => ({ value: String(s), label: s === 0 ? 'Enchaîner' : fmtRest(s) })),
             ];
             const implementOptions = [
               { value: '', label: `Automatique (${IMPLEMENT_LABELS[autoImplement(ex.equipment)].toLowerCase()})` },
@@ -186,10 +189,11 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                   <span className="title">{ex.name}</span>
                   <br />
                   <span className="muted num small">
-                    {fmtSpec({ ...it, id: 0, position: i }, ex.mode)}
+                    {fmtSpec({ ...it, id: 0, position: i }, ex.mode, inMinutes)}
                     {it.weight !== null ? ` · ${fmtWeight(it.weight)}` : ''}
+                    {onSprings && it.springs != null ? ` · ${fmtSprings(it.springs)}` : ''}
                     {ex.unilateral ? ' · par côté' : ''}
-                    {rest !== null ? ` · repos ${fmtRest(rest)}` : ''}
+                    {rest === 0 ? ' · enchaîné' : rest !== null ? ` · repos ${fmtRest(rest)}` : ''}
                   </span>
                   {note.trim() && !open && <span className="item-note">{note.trim()}</span>}
                 </span>
@@ -219,7 +223,23 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                       </button>
                     </div>
                   )}
-                  {!isMax && (
+                  {inMinutes ? (
+                    <label>
+                      <span>Durée (min)</span>
+                      <input
+                        className="field"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        value={it.targetMax === null ? '' : Math.max(1, Math.round(it.targetMax / 60))}
+                        onChange={(e) => {
+                          const min = numOrNull(e.target.value);
+                          const seconds = min === null ? null : Math.max(1, Math.round(min)) * 60;
+                          update(it.key, { targetMin: seconds, targetMax: seconds });
+                        }}
+                      />
+                    </label>
+                  ) : !isMax && (
                     <>
                       <label>
                         <span>{isTime ? 'De (s)' : 'De'}</span>
@@ -231,6 +251,7 @@ export function WorkoutEdit({ id }: { id: number | null }) {
                       </label>
                     </>
                   )}
+                  {onSprings && <Stepper label="Ressorts" value={springs} min={0} max={MAX_SPRINGS} step={1} onChange={(v) => update(it.key, { springs: v })} />}
                   {ex.weighted && (
                     <label>
                       <span>Charge (kg)</span>

@@ -61,6 +61,7 @@ export function Stepper({
   onChange,
   step = 1,
   min = 0,
+  max,
   unit,
   format,
 }: {
@@ -69,6 +70,8 @@ export function Stepper({
   onChange: (v: number) => void;
   step?: number;
   min?: number;
+  /** none by default */
+  max?: number;
   unit?: string;
   format?: (v: number) => string;
 }) {
@@ -83,7 +86,7 @@ export function Stepper({
         {format ? format(value) : value}
         {unit && <small>{unit}</small>}
       </span>
-      <button type="button" aria-label={`${label} : plus`} onClick={() => onChange(round(value + step))}>
+      <button type="button" aria-label={`${label} : plus`} onClick={() => onChange(max === undefined ? round(value + step) : Math.min(max, round(value + step)))}>
         +
       </button>
     </div>

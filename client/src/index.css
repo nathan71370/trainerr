@@ -1356,6 +1356,15 @@ body {
 .item .controls .seg {
   display: inline-grid;
 }
+/* the springs of a Pilates item: the stepper of the run screen, at the size of the fields beside it */
+.item .controls .stepper .lbl {
+  margin-right: 2px;
+  font-size: 14px;
+}
+.item .controls .stepper .val {
+  min-width: 32px;
+  font-size: 22px;
+}
 .iconbtn {
   width: 44px;
   height: 44px;

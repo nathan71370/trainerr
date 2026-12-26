@@ -1,5 +1,5 @@
 import { useStore } from '../store';
-import { estimateMinutes, fmtDuration, fmtLongDate, fmtShortDate, fmtSpec, fmtWeight, plural } from '../format';
+import { estimateMinutes, fmtDuration, fmtLongDate, fmtShortDate, fmtSpec, fmtSprings, fmtWeight, plural } from '../format';
 import { WEEKDAYS_SHORT } from '../types';
 import { otherWorkouts } from '../home';
 import { places, ssClass } from '../superset';
@@ -51,8 +51,9 @@ export function Home() {
                       {ex.unilateral && <span className="muted"> · par côté</span>}
                     </span>
                     <span className="spec num">
-                      <b>{fmtSpec(it, ex.mode)}</b>
+                      <b>{fmtSpec(it, ex.mode, ex.discipline === 'cardio')}</b>
                       {it.weight !== null && <> · {fmtWeight(it.weight)}</>}
+                      {ex.load === 'springs' && it.springs != null && <> · {fmtSprings(it.springs)}</>}
                     </span>
                   </li>
                 );
