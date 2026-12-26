@@ -158,9 +158,20 @@ test('a token past its expAt is still used and costs no login', async () => {
 });
 
 test('a beat every 30 minutes over two days, nightly reads, a token that dies every time: at most two logins', async () => {
-  const { connect, json, setAuto, tickAt, at, logins, fake, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 07:00') });
+  const { connect, json, setAuto, setAt, tickAt, at, logins, fake, hook, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 07:00') });
   await connect();
   await setAuto('daily');
+  // 20:00 local: « Synchroniser » logs in again, then Renpho fails on the data: the last import stays at 07:00
+  setAt(paris('2026-11-06 20:00'));
+  fake.killToken();
+  let loggedIn = false;
+  hook.after = (call) => {
+    if (call.path === LOGIN) loggedIn = true;
+    else if (loggedIn) return new Response('<html>oops</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+  await json('/api/renpho/sync', post({}));
+  hook.after = null;
+  assert.equal(logins(), 2, 'the sync logged in');
   const before = logins();
   let refusedOnce = false;
   for (let i = 0; i < 96; i++) {
@@ -171,7 +182,7 @@ test('a beat every 30 minutes over two days, nightly reads, a token that dies ev
     if (s.lastError === TICK_TOO_SOON) refusedOnce = true;
   }
   assert.ok(logins() - before <= 2, `${logins() - before} logins`);
-  // the first night (20 h after the login of connect) is inside the day: it says so, the next night logs in
+  // the first night (7 h after the login of the sync) is inside the 20 h: it says so, the next night logs in
   assert.ok(refusedOnce, 'a dead token inside the day says so');
   cleanup();
 });
@@ -342,6 +353,24 @@ test('daily: the night is 03:00 to 05:00 local, 05:00 excluded (ticks at 02:59, 
     assert.equal(await tickAt(paris(local)), reads, local);
     cleanup();
   }
+});
+
+test('daily: seven nights in a row at 04:00 local, the session dying every day: seven imports, one login a night at most', async () => {
+  // linked during the day (07:00 local): the first night comes 21 h after the login of connect
+  const { connect, json, setAuto, tickAt, logins, fake, cleanup } = scene({ body: [bodyRow(1)], at: paris('2026-11-06 07:00') });
+  await connect();
+  await setAuto('daily');
+  for (let night = 1; night <= 7; night++) {
+    // the phone app signed in during the day: the session kept here is dead
+    fake.killToken();
+    const at = paris(`2026-11-${String(6 + night).padStart(2, '0')} 04:00`);
+    const before = logins();
+    assert.equal(await tickAt(at), true, `night ${night}`);
+    assert.ok(logins() - before <= 1, `night ${night}: ${logins() - before} logins`);
+    const s = (await json('/api/renpho')).body;
+    assert.deepEqual([s.lastSyncAt, s.lastError], [at, null], `night ${night} imported`);
+  }
+  cleanup();
 });
 
 test('daily: not again within 20 hours of the last import (04:00 local, 19 h after)', async () => {

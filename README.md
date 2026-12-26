@@ -100,7 +100,7 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `AI_ALLOWED_HOSTS` | hosts on a private network that members may use as their AI service, comma-separated (`host` or `host:port`); public hosts need nothing | unset |
 | `GOOGLE_HEALTH_CLIENT_ID`, `GOOGLE_HEALTH_CLIENT_SECRET` | OAuth client used to read the members' body weight from Google Health (see [Google Health](#google-health)); needs `SECRET_KEY` and `APP_URL` | unset |
 | `OIDC_SCOPES` | scopes asked at sign-in; `groups` is what tells an admin | `openid profile email groups` |
-| `TRAINERR_TZ` | time zone used for the local start time of Garmin activities | `Europe/Paris` |
+| `TRAINERR_TZ` | time zone used for the local start time of Garmin activities and for the nightly Renpho read (03:00 to 05:00) | `Europe/Paris` |
 | `TRAINERR_PORT` | port published by `compose.yaml` | `3000` |
 | `TRAINERR_HOST` | hostname routed by `compose.traefik.yaml` | required there |
 | `TRAEFIK_NETWORK` | Traefik's external Docker network, in `compose.traefik.yaml` | `traefik` |

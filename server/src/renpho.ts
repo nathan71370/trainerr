@@ -7,7 +7,7 @@
  * (SECRET_KEY) like the AI keys, and so is the session token, reused until the cloud says it is dead (its `expAt` is
  * not trusted). Renpho keeps one session per account: a login signs the member's phone app out, and a sign-in on the
  * phone ends the session kept here. So there are as few logins as possible: the background beat reads by itself only
- * as often as the member chose (each night, each week, or never), only at night, and logs in again at most once a day;
+ * as often as the member chose (each night, each week, or never), only at night, and logs in again at most once in 20 hours (a nightly read logs in every night);
  * « Synchroniser » not within the hour after a login; a token refused right after the login that gave it is an
  * unexpected answer, not a reason for another one. A password or a token is never logged, never returned, never in an
  * error.
@@ -47,8 +47,8 @@ const NOT_CONNECTED = 'Renpho n’est pas connecté.';
 const SERVER_FAILED = 'L’import a échoué sur le serveur. Nouvel essai plus tard.';
 /** how long to stay away after a 429 that did not say */
 const RATE_FALLBACK_MS = 15 * 60_000;
-/** the background beat logs in again at most this often */
-const BEAT_LOGIN_EVERY_MS = 24 * 3_600_000;
+/** the background beat logs in again at most this often: less than a day, so that a nightly read can log in every night */
+const BEAT_LOGIN_EVERY_MS = 20 * 3_600_000;
 /** « Synchroniser » does not log in again within this time after a login */
 const SYNC_LOGIN_EVERY_MS = 3_600_000;
 const BEAT_TOO_SOON = 'La session Renpho a pris fin (connexion depuis l’application ?). Nouvel essai demain, ou appuie sur Synchroniser.';
