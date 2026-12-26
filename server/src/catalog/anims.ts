@@ -168,6 +168,13 @@ export const KNOWN_ANIMS: readonly string[] = [
   // pilates
   'reformer-footwork-heels',
   'reformer-pulling-straps',
+  'reformer-footwork-toes',
+  'reformer-footwork-v',
+  'reformer-footwork-wide',
+  'reformer-footwork-single-leg',
+  'reformer-calf-raises',
+  'reformer-bridge',
+  'reformer-single-leg-bridge',
   // cardio
   'exercise-bike',
 ];

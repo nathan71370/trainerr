@@ -125,6 +125,13 @@ test('a Pilates entry without the reformer is a problem', () => {
 const PILATES_EXPECTED: [slug: string, group: CatalogEntry['group'], box: boolean, mode: CatalogEntry['mode'], defaultSprings: number, unilateral: boolean][] = [
   ['reformer-footwork-heels', 'quadriceps', false, 'reps', 3, false],
   ['reformer-pulling-straps', 'back', true, 'reps', 1, false],
+  ['reformer-footwork-toes', 'quadriceps', false, 'reps', 3, false],
+  ['reformer-footwork-v', 'quadriceps', false, 'reps', 3, false],
+  ['reformer-footwork-wide', 'glutes', false, 'reps', 3, false],
+  ['reformer-footwork-single-leg', 'quadriceps', false, 'reps', 2, true],
+  ['reformer-calf-raises', 'calves', false, 'reps', 3, false],
+  ['reformer-bridge', 'glutes', false, 'reps', 3, false],
+  ['reformer-single-leg-bridge', 'glutes', false, 'reps', 2, true],
 ];
 
 test('every listed Pilates entry has its values', () => {

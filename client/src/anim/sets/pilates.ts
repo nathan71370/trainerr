@@ -13,7 +13,7 @@
  * - straps: `strap('haL')`, `strap('haR')` (or a foot) run from the risers to the hand.
  * Then shoot it with the figure-sheet harness and look at it at 44 px (.superpowers/sdd/2026-12-26-pilates-reformer/tools).
  */
-import { polar, side, type Anim, type Pose, type Pt } from '../core';
+import { polar, shift, side, type Anim, type Pose, type Pt } from '../core';
 import { bend } from '../poses';
 import { REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, REFORMER_REST_INSET, carriage, reformerBox, strap } from '../scenes';
 
@@ -61,6 +61,87 @@ function pullingStraps(hipX: number, lift: number, armDeg: number): Pose {
 const strapsForward = pullingStraps(80, 0, 30);
 const strapsBack = pullingStraps(94, 8, 183);
 
+/* ---------- footwork, the other foot positions: same body as the heels, the feet and the knees change ---------- */
+
+/** A pointed foot: from the ball of the foot on the bar, the toes past it, down over the far side of the bar. */
+const TOES_OVER: Pt = [10, 153];
+/**
+ * The knee of a leg bent off the picture plane, scaled from the knee of the same leg bent in the plane: `k` < 1 brings it
+ * nearer the hip-to-foot line (it turns towards the viewer: the thigh and the shin look shorter), `k` > 1 takes it further.
+ */
+function scaledKnee(hip: Pt, ft: Pt, k: number): Pt {
+  const up = bend(hip, ft, 40, 38, [hip[0] - 20, 0]);
+  const t = ((hip[0] - ft[0]) * (up[0] - ft[0]) + (hip[1] - ft[1]) * (up[1] - ft[1])) / ((hip[0] - ft[0]) ** 2 + (hip[1] - ft[1]) ** 2);
+  const on: Pt = [ft[0] + (hip[0] - ft[0]) * t, ft[1] + (hip[1] - ft[1]) * t];
+  return [Math.round((on[0] + (up[0] - on[0]) * k) * 2) / 2, Math.round((on[1] + (up[1] - on[1]) * k) * 2) / 2];
+}
+/**
+ * Footwork with the legs turned out (Pilates V, wide second). Seen a little from above, as every side figure is, the near
+ * knee opens towards the viewer and shows low (`near` < 1), the far one opens away and shows high (`far` > 1): the
+ * diamond between the two legs says "knees apart" at a glance. Legs long, the two knees meet again.
+ */
+function footworkOpen(hipX: number, near: number, far: number): Pose {
+  const hip: Pt = [hipX, LIE_Y];
+  const t = trunk(hip, 0, 335);
+  const kn = scaledKnee(hip, REFORMER_FOOTBAR, near);
+  const knR = shift(scaledKnee(hip, REFORMER_FOOTBAR, far), 4, -3);
+  return side({ ...t, el: [t.sh[0] - 30, LIE_Y + 1], ha: [t.sh[0] - 60, LIE_Y + 1], kn, knR, ft: REFORMER_FOOTBAR });
+}
+// toes: the body of the heels figure, the foot prop makes the difference (pointed, over the bar)
+const toesBent = footworkHeels(66);
+const toesLong = footworkHeels(96);
+const vBent = footworkOpen(62, 0.75, 1.2);
+const vLong = footworkOpen(96, 0.75, 1.2);
+const wideBent = footworkOpen(60, 0.65, 1.25);
+const wideLong = footworkOpen(96, 0.65, 1.25);
+
+/* ---------- single-leg footwork: one heel on the bar, the other leg in tabletop over the hip ---------- */
+
+function footworkSingle(hipX: number): Pose {
+  const p = footworkHeels(hipX);
+  const knR: Pt = [hipX - 2, LIE_Y - 40];
+  return { ...p, knR, ftR: [knR[0] - 38, knR[1]] };
+}
+const singleBent = footworkSingle(64);
+const singleLong = footworkSingle(96);
+
+/* ---------- calf raises: legs long, the balls of the feet on the bar, the heels drop under it then rise ---------- */
+
+/** Length of the foot, heel to ball (the foot prop of the heels figure). */
+const FOOT = 14;
+/** Legs straight, the ball of the foot on the bar, the heel at `deg` around it (90 = straight under the bar). */
+function calfRaise(deg: number): Pose {
+  const ft = polar(REFORMER_FOOTBAR, deg, FOOT);
+  const dy = LIE_Y - ft[1];
+  const hip: Pt = [Math.round((ft[0] + Math.sqrt((40 + 38) ** 2 - dy * dy)) * 2) / 2, LIE_Y];
+  const t = trunk(hip, 0, 335);
+  const kn = polar(hip, (Math.atan2(ft[1] - hip[1], ft[0] - hip[0]) * 180) / Math.PI, 40);
+  return side({ ...t, el: [t.sh[0] - 30, LIE_Y + 1], ha: [t.sh[0] - 60, LIE_Y + 1], kn, ft });
+}
+const calfLow = calfRaise(100);
+const calfHigh = calfRaise(55);
+
+/* ---------- bridges: shoulders on the carriage, feet on the bar, the hips roll up; the carriage stays still ---------- */
+
+/** The neck stays where the footwork puts it, the shoulders against the rests; the trunk rises `deg` degrees from it. */
+const BRIDGE_NECK: Pt = [128, LIE_Y];
+function bridge(deg: number): Pose {
+  const hip = polar(BRIDGE_NECK, 180 + deg, 64);
+  const sh = polar(hip, deg, 58);
+  const kn = bend(hip, REFORMER_FOOTBAR, 40, 38, [hip[0] - 10, 0]);
+  return side({ hip, neck: BRIDGE_NECK, head: polar(BRIDGE_NECK, 340, 14), sh, el: [sh[0] - 30, LIE_Y + 1], ha: [sh[0] - 60, LIE_Y + 1], kn, ft: REFORMER_FOOTBAR });
+}
+const bridgeDown = bridge(0);
+const bridgeUp = bridge(30);
+/** The other leg straight up to the ceiling, from the hip. */
+function bridgeSingle(deg: number): Pose {
+  const p = bridge(deg);
+  const knR = polar(p.hip, 265, 40);
+  return { ...p, knR, ftR: polar(knR, 265, 38) };
+}
+const singleBridgeDown = bridgeSingle(0);
+const singleBridgeUp = bridgeSingle(30);
+
 export const PILATES_ANIMS: Anim[] = [
   {
     slug: 'reformer-footwork-heels', label: 'Footwork talons', view: 'side', dur: 2.6, scene: REFORMER,
@@ -78,5 +159,49 @@ export const PILATES_ANIMS: Anim[] = [
       strap('haL'),
       strap('haR'),
     ],
+  },
+  {
+    slug: 'reformer-footwork-toes', label: 'Footwork pointes de pieds', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [toesBent, toesLong],
+    // the ball of the foot on the bar, the toes over it, the heel high
+    props: [{ kind: 'foot', at: 'ftL', toe: TOES_OVER }],
+    parts: carriage(...ride(toesBent, toesLong)),
+  },
+  {
+    slug: 'reformer-footwork-v', label: 'Footwork en V Pilates', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [vBent, vLong],
+    props: [{ kind: 'foot', at: 'ftL', toe: TOES_OVER }],
+    parts: carriage(...ride(vBent, vLong)),
+  },
+  {
+    slug: 'reformer-footwork-wide', label: 'Footwork pieds écartés', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [wideBent, wideLong],
+    props: [{ kind: 'foot', at: 'ftL', toe: [15, 131] }],
+    parts: carriage(...ride(wideBent, wideLong)),
+  },
+  {
+    slug: 'reformer-footwork-single-leg', label: 'Footwork sur une jambe', view: 'side', dur: 2.6, scene: REFORMER,
+    poses: [singleBent, singleLong],
+    props: [{ kind: 'foot', at: 'ftL', toe: [15, 131] }],
+    parts: carriage(...ride(singleBent, singleLong)),
+  },
+  {
+    slug: 'reformer-calf-raises', label: 'Montées de mollets au reformer', view: 'side', dur: 2, scene: REFORMER,
+    poses: [calfLow, calfHigh],
+    // the heel turns around the ball of the foot, which stays on the bar
+    props: [{ kind: 'foot', at: 'ftL', toe: REFORMER_FOOTBAR }],
+    parts: carriage(...ride(calfLow, calfHigh)),
+  },
+  {
+    slug: 'reformer-bridge', label: 'Pont sur la barre du reformer', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [bridgeDown, bridgeUp],
+    props: [{ kind: 'foot', at: 'ftL', toe: TOES_OVER }],
+    parts: carriage(...ride(bridgeDown, bridgeDown)),
+  },
+  {
+    slug: 'reformer-single-leg-bridge', label: 'Pont sur une jambe au reformer', view: 'side', dur: 3.2, scene: REFORMER,
+    poses: [singleBridgeDown, singleBridgeUp],
+    props: [{ kind: 'foot', at: 'ftL', toe: TOES_OVER }],
+    parts: carriage(...ride(singleBridgeDown, singleBridgeDown)),
   },
 ];

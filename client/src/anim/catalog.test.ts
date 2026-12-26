@@ -373,6 +373,70 @@ describe('reformer and bike', () => {
     }
   });
 
+  /** the head end of the carriage in pose A and pose B (its deck is the first carriage shape) */
+  const carriageEnds = (a: Anim) => roleShapes(a, 'carriage').map((s) => Math.max(...shapePoints(s[0]).map(([x]) => x)));
+  /** how far the knee of the near leg stands off the hip→foot line */
+  const kneeOff = (pose: Pose) => {
+    const [[hx, hy], [kx, ky], [fx, fy]] = [pose.hip, pose.knL, pose.ftL];
+    return Math.abs((fx - hx) * (hy - ky) - (hx - kx) * (fy - hy)) / Math.hypot(fx - hx, fy - hy);
+  };
+
+  test('the footwork variations keep the feet on the footbar', () => {
+    for (const slug of ['reformer-footwork-heels', 'reformer-footwork-toes', 'reformer-footwork-v', 'reformer-footwork-wide']) {
+      const a = figure(slug);
+      const [p, q] = a.poses;
+      expect(p.ftL, slug).toEqual(q.ftL);
+      expect(dist(p.ftL, REFORMER_FOOTBAR), slug).toBeLessThanOrEqual(3);
+      const dx = q.hip[0] - p.hip[0];
+      expect(Math.abs(dx), slug).toBeGreaterThan(20);
+      expect(Math.abs(q.hip[1] - p.hip[1]), slug).toBeLessThanOrEqual(2);
+      const [sa, sb] = roleShapes(a, 'carriage');
+      expect(sa.length, slug).toBeGreaterThan(0);
+      for (const [i, s] of sa.entries()) {
+        const [from, to] = [shapePoints(s), shapePoints(sb[i])];
+        for (const k of [0, 1]) {
+          expect(Math.abs(to[k][0] - from[k][0] - dx), `${slug} carriage shape ${i}`).toBeLessThanOrEqual(1);
+          expect(to[k][1], `${slug} carriage shape ${i} stays on the rails`).toBe(from[k][1]);
+        }
+      }
+    }
+  });
+
+  test('single-leg footwork: one foot on the bar, the other leg off it', () => {
+    const a = figure('reformer-footwork-single-leg');
+    for (const pose of a.poses) {
+      expect(dist(pose.ftL, REFORMER_FOOTBAR)).toBeLessThanOrEqual(3);
+      expect(dist(pose.ftR, REFORMER_FOOTBAR)).toBeGreaterThan(15);
+    }
+    const [p, q] = a.poses;
+    expect(Math.abs(q.hip[0] - p.hip[0]), 'the working leg pushes the carriage').toBeGreaterThan(20);
+  });
+
+  test('calf raises: legs straight, the carriage moves a little', () => {
+    const a = figure('reformer-calf-raises');
+    for (const pose of a.poses) expect(kneeOff(pose)).toBeLessThanOrEqual(4);
+    const [ca, cb] = carriageEnds(a);
+    expect(cb - ca).toBeGreaterThanOrEqual(4);
+    expect(cb - ca).toBeLessThanOrEqual(14);
+  });
+
+  test('bridges: shoulders on the deck, feet on the bar, the hips rise', () => {
+    for (const slug of ['reformer-bridge', 'reformer-single-leg-bridge']) {
+      const a = figure(slug);
+      const [p, q] = a.poses;
+      expect(p.hip[1] - q.hip[1], `${slug}: the hip rises`).toBeGreaterThanOrEqual(20);
+      for (const pose of a.poses) {
+        expect(Math.abs(pose.neck[1] - REFORMER_DECK_Y), `${slug}: the shoulders stay on the deck`).toBeLessThanOrEqual(6);
+        expect(dist(pose.ftL, REFORMER_FOOTBAR), `${slug}: a foot on the bar`).toBeLessThanOrEqual(3);
+      }
+    }
+    for (const pose of figure('reformer-bridge').poses) expect(dist(pose.ftR, REFORMER_FOOTBAR), 'both feet on the bar').toBeLessThanOrEqual(8);
+    for (const pose of figure('reformer-single-leg-bridge').poses) {
+      expect(dist(pose.ftR, REFORMER_FOOTBAR), 'one leg off the bar').toBeGreaterThan(15);
+      expect(REFORMER_DECK_Y - pose.ftR[1], 'that leg in the air').toBeGreaterThan(40);
+    }
+  });
+
   test('pulling straps: prone on the long box, a strap in each drawn hand, the hands travel towards the hips', () => {
     const a = figure('reformer-pulling-straps');
     const straps = (a.parts ?? []).filter((p) => reformerRole(p) === 'strap');
