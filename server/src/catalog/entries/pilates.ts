@@ -60,4 +60,52 @@ export const PILATES_ENTRIES: CatalogEntry[] = [
     discipline: 'pilates', load: 'springs', defaultSprings: 2,
     notes: 'Allongé sur le dos sur le chariot, épaules contre les cale-épaules, un pied sur la barre, l’autre jambe tendue vers le plafond. Monte le bassin en poussant sur le pied posé jusqu’à la ligne épaules-genou, puis redescends lentement en gardant la jambe en l’air immobile. Les hanches restent à la même hauteur : le bassin ne penche pas du côté de la jambe levée.',
   },
+  {
+    slug: 'reformer-frog', name: 'Grenouille', group: 'glutes', muscles: 'Fessiers, adducteurs, ischio-jambiers', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-frog', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, tête sur l’appui-tête, une sangle à chaque pied, talons serrés, genoux pliés et ouverts, bras longs sur le chariot. Tends les jambes en diagonale en serrant l’intérieur des cuisses, puis replie les genoux lentement en résistant aux sangles. Le bas du dos reste posé : il ne se creuse pas quand les jambes s’allongent.',
+  },
+  {
+    slug: 'reformer-leg-circles', name: 'Cercles de jambes dans les sangles', group: 'core', muscles: 'Abdominaux, adducteurs, fessiers, ischio-jambiers', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-leg-circles', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, tête sur l’appui-tête, une sangle à chaque pied, jambes tendues serrées vers le plafond. Ouvre les jambes, descends-les en cercle et ramène-les serrées au centre puis vers le haut ; change de sens à mi-série. Le bassin reste immobile : le cercle se fait aux hanches, il ne fait pas rouler le bassin.',
+  },
+  {
+    slug: 'reformer-leg-lowers', name: 'Descentes de jambes dans les sangles', group: 'hamstrings', muscles: 'Ischio-jambiers, fessiers, abdominaux', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-leg-lowers', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, tête sur l’appui-tête, une sangle à chaque pied, jambes tendues serrées vers le plafond. Descends les jambes tendues aussi bas que le dos reste posé, puis remonte-les en appuyant dans les sangles avec l’arrière des cuisses. Ne va pas plus bas que ce que ton dos tolère : il ne doit jamais se décoller du chariot.',
+  },
+  {
+    slug: 'reformer-short-spine', name: 'Short spine', group: 'core', muscles: 'Abdominaux, ischio-jambiers, dos', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-short-spine', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, tête sur l’appui-tête, une sangle à chaque pied, jambes tendues en diagonale. Passe les jambes au-dessus de la tête en enroulant le dos jusqu’à avoir les hanches au-dessus des épaules, plie les genoux, puis déroule le dos vertèbre par vertèbre avant de retendre les jambes. Le poids reste sur les épaules, jamais sur la nuque.',
+  },
+  {
+    slug: 'reformer-hundred', name: 'Le hundred', group: 'core', muscles: 'Abdominaux, épaules, dos', equipment: ['reformer'],
+    mode: 'time', weighted: false, unilateral: false, anim: 'reformer-hundred', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, une sangle dans chaque main, bras tendus le long des hanches, tête et épaules enroulées, jambes tendues en diagonale. Fais battre les bras tendus de quelques centimètres en inspirant sur cinq battements et en expirant sur cinq. La nuque ne force pas : le regard va vers le ventre et ce sont les abdominaux qui tiennent la tête.',
+  },
+  {
+    slug: 'reformer-coordination', name: 'Coordination', group: 'core', muscles: 'Abdominaux, triceps, adducteurs', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-coordination', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, une sangle dans chaque main, coudes pliés posés sur le chariot, jambes en table. Enroule la tête et les épaules en tendant les bras le long des hanches et les jambes en diagonale, ouvre et ferme les jambes, puis replie les genoux, les coudes et repose la tête. Le haut du dos reste enroulé tant que les jambes sont tendues.',
+  },
+  {
+    slug: 'reformer-supine-arm-pulls', name: 'Tirage des bras allongé', group: 'back', muscles: 'Dos, triceps, arrière d’épaule', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-supine-arm-pulls', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 2,
+    notes: 'Allongé sur le dos sur le chariot, tête sur l’appui-tête, une sangle dans chaque main, bras tendus vers le plafond, jambes en table. Ramène les bras tendus jusqu’au chariot le long des hanches, puis laisse-les remonter lentement à la verticale en résistant aux sangles. Les côtes restent basses : le dos ne se cambre pas quand les bras remontent.',
+  },
+  {
+    slug: 'reformer-supine-arm-circles', name: 'Cercles de bras allongé', group: 'shoulders', muscles: 'Épaules, dos, pectoraux', equipment: ['reformer'],
+    mode: 'reps', weighted: false, unilateral: false, anim: 'reformer-supine-arm-circles', garmin: null,
+    discipline: 'pilates', load: 'springs', defaultSprings: 1,
+    notes: 'Allongé sur le dos sur le chariot, tête sur l’appui-tête, une sangle dans chaque main, bras tendus vers le plafond, jambes en table. Monte les bras tendus au-dessus de la tête, ouvre-les sur les côtés et ramène-les en cercle jusqu’aux hanches ; change de sens à mi-série. Les côtes ne s’ouvrent pas quand les bras passent derrière la tête.',
+  },
 ];

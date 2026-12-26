@@ -290,6 +290,14 @@ export const REFORMER_DECK_Y = 164;
 export const REFORMER_BOX_H = 24;
 /** Top of the footbar (the bar seen end-on): where the heels, the toes or the hands press. */
 export const REFORMER_FOOTBAR: Pt = [20, 144];
+/**
+ * The toe tip of a foot pressing on the footbar (the `toe` of a `foot` prop at the ankle on the bar), placed from the bar:
+ * 'heel' on the bar, the toes point up; 'ball' of the foot on the bar, the toes curl over it.
+ */
+export function footbarToe(press: 'heel' | 'ball'): Pt {
+  const [dx, dy] = press === 'heel' ? [-5, -13] : [-10, 9];
+  return [REFORMER_FOOTBAR[0] + dx, REFORMER_FOOTBAR[1] + dy];
+}
 /** The pulley at the top of the risers: where the straps leave the frame. */
 export const REFORMER_RISER: Pt = [192, 140];
 /** Static part of the reformer: floor, frame on its feet, footbar, risers. Combine with carriage(), and reformerBox() or strap() when needed. */

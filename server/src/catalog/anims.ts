@@ -175,6 +175,14 @@ export const KNOWN_ANIMS: readonly string[] = [
   'reformer-calf-raises',
   'reformer-bridge',
   'reformer-single-leg-bridge',
+  'reformer-frog',
+  'reformer-leg-circles',
+  'reformer-leg-lowers',
+  'reformer-short-spine',
+  'reformer-hundred',
+  'reformer-coordination',
+  'reformer-supine-arm-pulls',
+  'reformer-supine-arm-circles',
   // cardio
   'exercise-bike',
 ];

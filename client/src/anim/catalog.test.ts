@@ -313,7 +313,7 @@ describe('animation sets', () => {
 
 /* ---------- the reformer and the bike ---------- */
 
-import { BIKE, BIKE_CRANK, BIKE_HANDLEBAR, BIKE_PEDAL_R, BIKE_SADDLE, REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, reformerRole } from './scenes';
+import { BIKE, BIKE_CRANK, BIKE_HANDLEBAR, BIKE_PEDAL_R, BIKE_SADDLE, REFORMER, REFORMER_BOX_H, REFORMER_DECK_Y, REFORMER_FOOTBAR, footbarToe, reformerRole } from './scenes';
 import type { Part } from './core';
 
 describe('reformer and bike', () => {
@@ -435,6 +435,38 @@ describe('reformer and bike', () => {
       expect(dist(pose.ftR, REFORMER_FOOTBAR), 'one leg off the bar').toBeGreaterThan(15);
       expect(REFORMER_DECK_Y - pose.ftR[1], 'that leg in the air').toBeGreaterThan(40);
     }
+  });
+
+  test('the footwork feet are placed from the footbar', () => {
+    expect(footbarToe('heel')).toEqual([REFORMER_FOOTBAR[0] - 5, REFORMER_FOOTBAR[1] - 13]);
+    expect(footbarToe('ball')).toEqual([REFORMER_FOOTBAR[0] - 10, REFORMER_FOOTBAR[1] + 9]);
+    const toe = (slug: string) => (figure(slug).props ?? []).find((p) => p.kind === 'foot');
+    for (const slug of ['reformer-footwork-heels', 'reformer-footwork-wide', 'reformer-footwork-single-leg']) expect(toe(slug), slug).toEqual({ kind: 'foot', at: 'ftL', toe: footbarToe('heel') });
+    for (const slug of ['reformer-footwork-toes', 'reformer-footwork-v', 'reformer-bridge', 'reformer-single-leg-bridge']) expect(toe(slug), slug).toEqual({ kind: 'foot', at: 'ftL', toe: footbarToe('ball') });
+  });
+
+  /** the strap parts of a figure that end at `to` */
+  const strapsTo = (a: Anim, to: string) => (a.parts ?? []).filter((p) => reformerRole(p) === 'strap' && p.kind === 'cable' && p.to === to);
+  /** the head of the footwork figure, lying flat on the carriage */
+  const lyingHead = () => figure('reformer-footwork-heels').poses[0].head;
+
+  test('straps on the feet: a strap ends at a foot', () => {
+    for (const slug of ['reformer-frog', 'reformer-leg-circles', 'reformer-leg-lowers', 'reformer-short-spine']) expect(strapsTo(figure(slug), 'ftL').length, slug).toBeGreaterThan(0);
+  });
+
+  test('straps in the hands: a strap ends at a hand', () => {
+    for (const slug of ['reformer-hundred', 'reformer-coordination', 'reformer-supine-arm-pulls', 'reformer-supine-arm-circles']) expect(strapsTo(figure(slug), 'haL').length, slug).toBeGreaterThan(0);
+  });
+
+  test('the hundred and coordination lift the head and shoulders', () => {
+    const head = lyingHead();
+    for (const [i, pose] of figure('reformer-hundred').poses.entries()) expect(head[1] - pose.head[1], `hundred pose ${'AB'[i]}`).toBeGreaterThanOrEqual(8);
+    expect(head[1] - figure('reformer-coordination').poses[1].head[1], 'coordination pose B').toBeGreaterThanOrEqual(8);
+  });
+
+  test('short spine rolls the hips over the shoulders', () => {
+    const b = figure('reformer-short-spine').poses[1];
+    expect(b.neck[1] - b.hip[1]).toBeGreaterThan(30);
   });
 
   test('pulling straps: prone on the long box, a strap in each drawn hand, the hands travel towards the hips', () => {

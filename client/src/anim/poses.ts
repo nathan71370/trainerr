@@ -81,8 +81,8 @@ export const SQUAT_FRONT: Half = { head: [100, 88], neck: [100, 102], hip: [100,
 /**
  * The middle joint of a two-segment limb (a knee, an elbow) whose ends are `a` and `c`, segments `l1` (from a) and `l2`
  * (to c), on the side of `toward` (the two possible joints mirror each other across a→c). Rounded to 0.5. When a and c
- * are too far apart the limb is straight, pointing at c. Keeps the reference lengths exact while the ends are where the
- * exercise needs them (feet on a bar, hands on a handlebar):
+ * are too far apart the limb is straight, pointing at c; when they coincide there is no direction, and the joint is c.
+ * Keeps the reference lengths exact while the ends are where the exercise needs them (feet on a bar, hands on a handlebar):
  *   kn: bend(hip, ft, 40, 38, [hip[0], 0])  // the knee up
  */
 export function bend(a: Pt, c: Pt, l1: number, l2: number, toward: Pt): Pt {
@@ -90,6 +90,7 @@ export function bend(a: Pt, c: Pt, l1: number, l2: number, toward: Pt): Pt {
   const dx = c[0] - a[0];
   const dy = c[1] - a[1];
   const d = Math.hypot(dx, dy);
+  if (d === 0) return [round(c[0]), round(c[1])];
   const ux = dx / d;
   const uy = dy / d;
   if (d >= l1 + l2) return [round(a[0] + ux * l1), round(a[1] + uy * l1)];

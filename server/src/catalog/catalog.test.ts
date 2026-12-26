@@ -132,6 +132,14 @@ const PILATES_EXPECTED: [slug: string, group: CatalogEntry['group'], box: boolea
   ['reformer-calf-raises', 'calves', false, 'reps', 3, false],
   ['reformer-bridge', 'glutes', false, 'reps', 3, false],
   ['reformer-single-leg-bridge', 'glutes', false, 'reps', 2, true],
+  ['reformer-frog', 'glutes', false, 'reps', 2, false],
+  ['reformer-leg-circles', 'core', false, 'reps', 2, false],
+  ['reformer-leg-lowers', 'hamstrings', false, 'reps', 2, false],
+  ['reformer-short-spine', 'core', false, 'reps', 2, false],
+  ['reformer-hundred', 'core', false, 'time', 2, false],
+  ['reformer-coordination', 'core', false, 'reps', 2, false],
+  ['reformer-supine-arm-pulls', 'back', false, 'reps', 2, false],
+  ['reformer-supine-arm-circles', 'shoulders', false, 'reps', 1, false],
 ];
 
 test('every listed Pilates entry has its values', () => {
