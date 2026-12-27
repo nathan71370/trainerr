@@ -840,16 +840,71 @@ body {
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* a button, so that a tap opens the whole text: it must not look like one */
+  display: block;
+  width: 100%;
+  margin: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font-family: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
   padding: 12px 16px 14px;
   font-size: 15px;
   line-height: 1.4;
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
+.media .notes-more {
+  display: none;
+}
 @media (max-width: 760px), (orientation: portrait) {
   .media .notes {
     font-size: 14px;
     padding: 8px 14px 10px;
+  }
+}
+/* the instructions in full, over the session */
+.reader {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.reader-panel {
+  width: 100%;
+  max-width: 640px;
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 20px clamp(16px, 3vw, 28px) calc(env(safe-area-inset-bottom) + 24px);
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  border-radius: 18px 18px 0 0;
+  outline: none;
+}
+.reader-muscles {
+  margin-top: 6px;
+  font-size: 15px;
+}
+.reader-text {
+  margin-top: 14px;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+@media (min-width: 761px) and (orientation: landscape) {
+  .reader {
+    align-items: center;
+  }
+  .reader-panel {
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding-bottom: 24px;
   }
 }
 .media .anim {
@@ -2976,13 +3031,27 @@ button.split-row[aria-pressed='true'] {
   .run-body.on-springs .media .notes {
     flex: none;
     overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    gap: 10px;
+  }
+  .run-body.on-springs .media .notes-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    /* the clamped lines still paint in the padding: a transparent border keeps the space and hides them */
-    padding-bottom: 0;
-    border-bottom: 10px solid transparent;
+  }
+  /* the text is cut here: say that a tap shows the rest */
+  .run-body.on-springs .media .notes-more {
+    display: block;
+    flex: none;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
 }
 .prep-plates {

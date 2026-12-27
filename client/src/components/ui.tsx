@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createTheme } from '@azrodorza/inkrr';
 import { ThemeToggle } from '@azrodorza/inkrr/react';
 import type { Exercise, Profile } from '../types';
@@ -39,6 +39,7 @@ export function LevelBadge({ profile, wide, className }: { profile: Profile; wid
 }
 
 export function Media({ exercise, showNotes }: { exercise: Exercise; showNotes?: boolean }) {
+  const [reading, setReading] = useState(false);
   const visual = exercise.media ? <img src={exercise.media} alt={exercise.name} /> : exercise.anim ? <ExerciseAnim slug={exercise.anim} title={exercise.name} /> : null;
   return (
     <div className="media">
@@ -50,7 +51,44 @@ export function Media({ exercise, showNotes }: { exercise: Exercise; showNotes?:
           {exercise.notes ? <span>{exercise.notes}</span> : <span className="muted">Ajoute une photo, un gif ou une silhouette dans Exercices.</span>}
         </div>
       )}
-      {visual && showNotes && exercise.notes && <p className="notes">{exercise.notes}</p>}
+      {visual && showNotes && exercise.notes && (
+        // where the box is short the instructions are cut: a tap opens them whole
+        <button type="button" className="notes" aria-haspopup="dialog" aria-label={`Lire les consignes : ${exercise.name}`} onClick={() => setReading(true)}>
+          <span className="notes-text">{exercise.notes}</span>
+          <span className="notes-more">Lire</span>
+        </button>
+      )}
+      {reading && <NotesReader exercise={exercise} onClose={() => setReading(false)} />}
+    </div>
+  );
+}
+
+/** The instructions of an exercise in full, over the screen; closes on its button, on Escape or on a tap outside the text. */
+function NotesReader({ exercise, onClose }: { exercise: Exercise; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="reader" onClick={onClose}>
+      <div className="reader-panel" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Consignes : ${exercise.name}`} onClick={(e) => e.stopPropagation()}>
+        <div className="swap-head">
+          <div>
+            <p className="kicker">Consignes</p>
+            <h2>{exercise.name}</h2>
+          </div>
+          <button type="button" className="btn btn-quiet btn-sm" onClick={onClose}>
+            Fermer
+          </button>
+        </div>
+        {exercise.muscles && <p className="muted reader-muscles">{exercise.muscles}</p>}
+        <p className="reader-text">{exercise.notes}</p>
+      </div>
     </div>
   );
 }
