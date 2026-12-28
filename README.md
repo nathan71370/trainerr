@@ -33,7 +33,7 @@ A self-hosted web app that runs your home workouts set by set, for people who tr
 - **Notifications**: when a member finishes a session, the others get a push notification on the devices where they turned them on, and a like notifies the session's owner. Each member chooses whose sessions notify them and whether likes do. Needs sign-in (`AUTH_MODE=oidc`) and HTTPS; sessions saved more than 12 hours after they ended stay silent.
 - **Body weight**: note it yourself or let it arrive from Google Health; it stays private, draws a curve in the Stats and gives the real load on pull-ups and dips.
 - **Body composition**: link a Renpho scale and the fat, muscle, water and per-zone measurements arrive by themselves; only smoothed trends are shown, a "Body" block in the Stats sets them against training, and they stay private.
-- **Garmin Connect**: every finished session becomes a strength activity in Garmin Connect, with its strength sets, and the whole history can be sent in one click, without duplicates. A Pilates or bike session is not sent.
+- **Garmin Connect**: every finished session becomes an activity in Garmin Connect (strength with its sets, Pilates, indoor cycling), and the whole history can be sent in one click, without duplicates.
 - **MCP server**: a read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint lets an assistant read your program, sessions and weekly review.
 - **Installable**: a PWA with light and dark themes, made for a phone in the hand or a tablet across the room.
 
@@ -133,7 +133,7 @@ A token can also come from the environment: `MCP_TOKEN=…` (for example `openss
 
 ## Garmin Connect
 
-Every finished session becomes a strength activity in Garmin Connect, with its strength sets (exercise, reps, weight); a Pilates or bike session is not sent. The account is linked from the settings, where the whole history can also be sent in one click.
+Every finished session becomes an activity in Garmin Connect: a strength activity with its strength sets (exercise, reps, weight), a Pilates activity for a Pilates session, an indoor cycling activity for the bike alone; the last two carry their time and duration, no sets. The account is linked from the settings, where the whole history can also be sent in one click.
 
 - **Unofficial API**: the bridge `server/garmin/bridge.py` uses [python-garminconnect](https://github.com/cyberjunky/python-garminconnect), which is not an official Garmin API and can break whenever Garmin changes its login. Saving a session never depends on Garmin.
 - **Token**: the password only passes through to log in; only the token returned by Garmin is written, in `DATA_DIR/garmin/`. Treat that folder like a password.

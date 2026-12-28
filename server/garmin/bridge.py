@@ -124,14 +124,15 @@ class Bridge:
         return {"ok": True, "activityId": str(activity_id), "adopted": False}
 
     def _find(self, garmin: Any, match: dict[str, Any]) -> Any:
-        """Strength activity already there at the session time, so as not to create it twice."""
+        """Activity of the same kind already there at the session time, so as not to create it twice."""
         want = _parse_local(match.get("startLocal"))
         date = match.get("date")
         if want is None or not date:
             return None
+        kind = match.get("typeKey") or "strength_training"
         self._wait()
         for activity in garmin.get_activities_by_date(date, date) or []:
-            if (activity.get("activityType") or {}).get("typeKey") != "strength_training":
+            if (activity.get("activityType") or {}).get("typeKey") != kind:
                 continue
             start = _parse_local(activity.get("startTimeLocal"))
             if start is not None and abs((start - want).total_seconds()) <= MATCH_SECONDS:

@@ -136,7 +136,7 @@ test('the history goes in one run, oldest to newest, and each session keeps its 
     { id: s3, activity: '102', ok: 1 },
   ]);
   const last = t.calls[4];
-  assert.deepEqual(last.match, { date: '2026-12-02', startLocal: '2026-12-02T18:00:00' });
+  assert.deepEqual(last.match, { date: '2026-12-02', startLocal: '2026-12-02T18:00:00', typeKey: 'strength_training' });
   assert.equal(last.payload.summaryDTO.startTimeLocal, '2026-12-02T18:00:00.000');
   assert.equal(last.payload.summaryDTO.duration, 1800);
   assert.equal(last.payload.activityName, 'Séance B : Poussée');
@@ -375,7 +375,7 @@ test('a deleted exercise keeps the name fallback', async () => {
   t.cleanup();
 });
 
-// ---- Pilates and the bike stay off Garmin ----
+// ---- Pilates and the bike: an activity of their own kind, without sets ----
 const bySlug = (t: ReturnType<typeof setup>, slug: string) => (t.db.prepare('SELECT id, name FROM exercises WHERE slug = ?').get(slug) as { id: number; name: string });
 /** A finished session posted like the run screen does, its sets 5 minutes apart from 18:00. */
 const postSession = (t: ReturnType<typeof setup>, sets: Record<string, unknown>[]) =>
@@ -387,35 +387,57 @@ const postSession = (t: ReturnType<typeof setup>, sets: Record<string, unknown>[
     }),
   });
 
-test('a Pilates session is not sent and nothing says so', async () => {
+test('a Pilates session becomes a Pilates activity, without sets', async () => {
   const t = setup();
-  t.past('2026-11-09');
   await connect(t);
-  t.garmin.start();
-  await t.garmin.idle();
-  const before = (await t.json('/api/garmin')).body;
-  t.calls.length = 0;
   const footwork = bySlug(t, 'reformer-footwork-heels').id;
   const { status, body } = await postSession(t, [{ exerciseId: footwork, reps: 8, springs: 3 }, { exerciseId: footwork, reps: 8, springs: 3 }]);
   assert.equal(status, 201);
   await t.garmin.idle();
+  assert.deepEqual(t.calls.map((c) => c.cmd), ['activity'], 'no sets: Garmin only keeps them on strength');
+  assert.equal(t.calls[0].payload.activityTypeDTO.typeKey, 'pilates');
+  assert.equal(t.calls[0].payload.summaryDTO.duration, 2400);
+  assert.equal(t.calls[0].match.typeKey, 'pilates');
+  assert.deepEqual(t.links(), [{ id: body.id, activity: '100', ok: 1 }]);
+  const st = (await t.json('/api/garmin')).body;
+  assert.deepEqual([st.total, st.sent, st.pending, st.error], [1, 1, 0, null]);
+  // asking again sends nothing more
+  t.calls.length = 0;
   t.garmin.start();
   await t.garmin.idle();
-  assert.deepEqual(t.calls, [], 'the bridge receives nothing');
-  const after = (await t.json('/api/garmin')).body;
-  assert.deepEqual([after.total, after.sent, after.pending, after.error], [before.total, before.sent, 0, null]);
-  assert.equal((t.db.prepare('SELECT garmin_error IS NULL AS clean, garmin_activity_id FROM sessions WHERE id = ?').get(body.id) as { clean: number }).clean, 1);
+  assert.deepEqual(t.calls, []);
   t.cleanup();
 });
 
-test('a bike session is not sent', async () => {
+test('a bike session becomes an indoor cycling activity', async () => {
   const t = setup();
   await connect(t);
   const bike = bySlug(t, 'exercise-bike').id;
-  assert.equal((await postSession(t, [{ exerciseId: bike, seconds: 1200 }])).status, 201);
+  const { body } = await postSession(t, [{ exerciseId: bike, seconds: 1200 }]);
   await t.garmin.idle();
-  assert.deepEqual(t.calls, []);
-  assert.deepEqual([(await t.json('/api/garmin')).body.total, (await t.json('/api/garmin')).body.pending], [0, 0]);
+  assert.deepEqual(t.calls.map((c) => c.cmd), ['activity']);
+  assert.equal(t.calls[0].payload.activityTypeDTO.typeKey, 'indoor_cycling');
+  assert.equal(t.calls[0].match.typeKey, 'indoor_cycling');
+  assert.deepEqual(t.links(), [{ id: body.id, activity: '100', ok: 1 }]);
+  t.cleanup();
+});
+
+test('Pilates with some bike is a Pilates activity', async () => {
+  const t = setup();
+  await connect(t);
+  await postSession(t, [{ exerciseId: bySlug(t, 'exercise-bike').id, seconds: 600 }, { exerciseId: bySlug(t, 'reformer-footwork-heels').id, reps: 8, springs: 3 }]);
+  await t.garmin.idle();
+  assert.deepEqual(t.calls.map((c) => [c.cmd, c.payload.activityTypeDTO.typeKey]), [['activity', 'pilates']]);
+  t.cleanup();
+});
+
+test('a refused Pilates activity is kept for the next try', async () => {
+  const t = setup((cmd) => (cmd.cmd === 'activity' ? { ok: false, error: 'refus', kind: 'other' } : undefined));
+  await connect(t);
+  const { body } = await postSession(t, [{ exerciseId: bySlug(t, 'reformer-footwork-heels').id, reps: 8, springs: 3 }]);
+  await t.garmin.idle();
+  assert.deepEqual(t.links(), [{ id: body.id, activity: null, ok: 0 }]);
+  assert.equal((await t.json('/api/garmin')).body.pending, 1);
   t.cleanup();
 });
 
@@ -433,6 +455,7 @@ test('a mixed session sends its strength sets only', async () => {
   ]);
   await t.garmin.idle();
   assert.deepEqual(t.calls.map((c) => c.cmd), ['activity', 'sets']);
+  assert.equal(t.calls[0].payload.activityTypeDTO.typeKey, 'strength_training');
   // the activity is the whole session
   assert.equal(t.calls[0].payload.summaryDTO.duration, 2400);
   const active = t.calls[1].payload.exerciseSets.filter((s: Cmd) => s.setType === 'ACTIVE');

@@ -111,9 +111,12 @@ export function activityName(s: SyncSession): string {
 
 export const durationSeconds = (s: SyncSession) => Math.max(1, Math.round((s.finishedAt - s.startedAt) / 1000));
 
-export function buildActivity(s: SyncSession, timeZone: string) {
+/** Garmin activity type of a session; only a strength activity carries sets. */
+export type ActivityKind = 'strength_training' | 'pilates' | 'indoor_cycling';
+
+export function buildActivity(s: SyncSession, timeZone: string, kind: ActivityKind = 'strength_training') {
   return {
-    activityTypeDTO: { typeKey: 'strength_training' },
+    activityTypeDTO: { typeKey: kind },
     accessControlRuleDTO: { typeId: 2, typeKey: 'private' },
     timeZoneUnitDTO: { unitKey: timeZone },
     activityName: activityName(s),

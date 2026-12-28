@@ -132,6 +132,18 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(reply, {"ok": True, "activityId": "555", "adopted": False})
         self.assertIn(("create", "Séance C"), self.world.log)
 
+    def test_only_an_activity_of_the_asked_kind_is_adopted(self):
+        self.world.activities = [
+            {"activityId": 9001, "activityType": {"typeKey": "strength_training"}, "startTimeLocal": "2026-12-02 18:00:20"},
+            {"activityId": 9002, "activityType": {"typeKey": "pilates"}, "startTimeLocal": "2026-12-02 18:00:30"},
+        ]
+        match = {"date": "2026-12-02", "startLocal": "2026-12-02T18:00:00", "typeKey": "pilates"}
+        reply = self.bridge.handle({"cmd": "activity", "payload": {"activityName": "Pilates"}, "match": match})
+        self.assertEqual(reply, {"ok": True, "activityId": "9002", "adopted": True})
+        self.world.activities = self.world.activities[:1]
+        reply = self.bridge.handle({"cmd": "activity", "payload": {"activityName": "Pilates"}, "match": match})
+        self.assertEqual(reply, {"ok": True, "activityId": "555", "adopted": False})
+
     def test_activite_deja_presente_a_la_meme_heure_est_reprise_sans_doublon(self):
         self.world.activities = [{"activityId": 9001, "activityType": {"typeKey": "strength_training"}, "startTimeLocal": "2026-12-02 18:00:20"}]
         reply = self.bridge.handle({"cmd": "activity", "payload": {"activityName": "Séance C"}, "match": {"date": "2026-12-02", "startLocal": "2026-12-02T18:00:00"}})
