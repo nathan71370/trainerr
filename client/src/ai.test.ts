@@ -55,7 +55,7 @@ describe('keyPlaceholder', () => {
     expect(keyPlaceholder(null, 'anthropic')).toBe('Colle ta clé');
   });
   test('default model', () => {
-    expect(AI_DEFAULT_MODEL).toBe('claude-opus-5-5');
+    expect(AI_DEFAULT_MODEL).toBe('claude-opus-5-6');
   });
 });
 

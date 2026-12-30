@@ -28,7 +28,7 @@ export interface AiSettingsBody {
   model: string | null;
 }
 
-export const AI_DEFAULT_MODEL = 'claude-opus-5-5';
+export const AI_DEFAULT_MODEL = 'claude-opus-5-6';
 
 export const formFromSaved = (s: AiSettings | null): AiForm => ({ provider: s?.provider ?? 'anthropic', key: '', baseUrl: s?.baseUrl ?? '', model: s?.model ?? '' });
 

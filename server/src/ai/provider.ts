@@ -19,7 +19,7 @@ export type Task = { system: string; user: string; schema: object };
 /** One member's request with their own key. Resolves with the raw JSON answer (checked by the caller), or rejects with an `AiFailure`. */
 export type Provider = (call: { apiKey: string; baseUrl: string | null; model: string | null; task: Task }) => Promise<unknown>;
 
-export const ANTHROPIC_DEFAULTS = { baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5-5' };
+export const ANTHROPIC_DEFAULTS = { baseUrl: 'https://api.anthropic.com', model: 'claude-opus-5-6' };
 /** One request's deadline. */
 export const AI_TIMEOUT_MS = 60_000;
 /** Largest answer read from the service. */

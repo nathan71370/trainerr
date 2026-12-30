@@ -34,7 +34,7 @@ test('the request: default model, structured output, medium effort, the server-s
   assert.deepEqual(made, [{ apiKey: KEY, baseURL: 'https://api.anthropic.com' }]);
   assert.ok(signals[0] instanceof AbortSignal, 'the whole call has a deadline');
   const p = params[0];
-  assert.equal(p.model, 'claude-opus-5-5');
+  assert.equal(p.model, 'claude-opus-5-6');
   assert.equal(p.max_tokens, 16000);
   assert.deepEqual(p.betas, ['server-side-fallback-2026-07-01']);
   assert.equal(p.fallbacks, 'default');
@@ -135,7 +135,7 @@ test('a 401 through the real SDK is bad_key, a 404 is bad_model, a 429 with a lo
 
 test('the parameters follow the model: fallback only where it exists, effort only where it is accepted', () => {
   const p = (model: string) => requestFor(model, TASK) as any;
-  for (const m of ['claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-2', 'claude-mythos-5', 'claude-sonnet-5-5']) {
+  for (const m of ['claude-opus-5-6', 'claude-opus-5', 'claude-fable-5-2', 'claude-mythos-5', 'claude-sonnet-5-5']) {
     assert.deepEqual(p(m).betas, ['server-side-fallback-2026-07-01'], m);
     assert.equal(p(m).fallbacks, 'default', m);
     assert.equal(p(m).output_config.effort, 'medium', m);
@@ -148,7 +148,7 @@ test('the parameters follow the model: fallback only where it exists, effort onl
     assert.ok(!('effort' in p(m).output_config), m);
     assert.equal(p(m).output_config.format.type, 'json_schema', m);
   }
-  for (const m of ['claude-opus-4-5', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-opus-5-5', 'claude-fable-5-2']) assert.equal(acceptsEffort(m), true, m);
+  for (const m of ['claude-opus-4-5', 'claude-opus-4-6', 'claude-sonnet-4-6', 'claude-sonnet-5', 'claude-opus-5-6', 'claude-fable-5-2']) assert.equal(acceptsEffort(m), true, m);
 });
 
 test('the whole call has a deadline: a service that never answers is unreachable', async () => {
