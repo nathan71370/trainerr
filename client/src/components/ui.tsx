@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createTheme } from '@azrodorza/inkrr';
-import { ThemeToggle } from '@azrodorza/inkrr/react';
+import { HomeLink, ThemeToggle } from '@azrodorza/inkrr/react';
+import { useStore } from '../store';
 import type { Exercise, Profile } from '../types';
 import { ExerciseAnim } from '../anim/ExerciseAnim';
 
 /** Light / dark, kept on the device under "trainerr-theme" (same name as the boot script in vite.config.ts). */
 const theme = createTheme('trainerr');
 
-/** Screen header: title, optional line under it, optional actions, then the round light/dark button. */
+/** Screen header: title, optional line under it, optional actions, then the round home (when the server has an address for it) and light/dark buttons. */
 export function Top({ title, sub, eyebrow, className, children }: { title: ReactNode; sub?: ReactNode; eyebrow?: boolean; className?: string; children?: ReactNode }) {
+  const homeHref = useStore((s) => s.boot?.homeHref);
   return (
     <header className={`top${eyebrow ? ' top-eyebrow' : ''}${className ? ` ${className}` : ''}`}>
       <div className="top-title">
@@ -17,6 +19,7 @@ export function Top({ title, sub, eyebrow, className, children }: { title: React
       </div>
       {children && <div className="top-actions">{children}</div>}
       <div className="top-tools">
+        {homeHref && <HomeLink href={homeHref} lang="fr" />}
         <ThemeToggle theme={theme} lang="fr" />
       </div>
     </header>

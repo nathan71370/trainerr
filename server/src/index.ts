@@ -29,6 +29,14 @@ try {
   process.exit(1);
 }
 
+// HOME_URL: the home button of the header leaves for this address (a start page listing the apps); none without it.
+// Anything but an http(s) address starts the app without the button instead of stopping it.
+let homeHref: string | null = process.env.HOME_URL?.trim() || null;
+if (homeHref && !/^https?:\/\//i.test(homeHref)) {
+  console.error('Bouton d’accueil désactivé : HOME_URL n’est pas une adresse http(s).');
+  homeHref = null;
+}
+
 const db = openDb(join(dataDir, 'trainerr.db'));
 // Garmin Connect: Python bridge next to the server, token in the data volume.
 const garminDir = process.env.GARMIN_DIR ?? join(here, '..', 'garmin');
@@ -82,7 +90,7 @@ if (!renpho) console.log('Balance Renpho désactivée : SECRET_KEY (16 caractèr
 const onTick = (tick: (nowMs: number) => Promise<void>) => {
   setInterval(() => void tick(Date.now()), TICK_MS).unref();
 };
-const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, push, ai, googleHealth, renpho, onTick });
+const app = createApp({ db, mediaDir: join(dataDir, 'media'), staticDir, garmin, auth, homeHref, push, ai, googleHealth, renpho, onTick });
 
 serve({ fetch: app.fetch, port, hostname: '0.0.0.0' }, (info) => {
   console.log(`Trainerr écoute sur http://0.0.0.0:${info.port} (statique: ${staticDir}, data: ${dataDir}, garmin: ${garmin(LOCAL_USER_ID).status().available ? 'disponible' : 'absent'}, connexion: ${auth.mode})`);

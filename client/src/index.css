@@ -46,6 +46,7 @@ body {
 .nav li a {
   min-height: 44px;
 }
+.home-link,
 .theme-toggle {
   width: 44px;
   height: 44px;
@@ -203,6 +204,11 @@ body {
   }
   .top-actions .btn {
     flex: 1;
+  }
+  /* with the home button the two round buttons take 96px + the 16px gap: a long line under the title
+     wraps inside the title instead of sending the buttons to a row of their own */
+  .top:has(.home-link) .top-title {
+    max-width: calc(100% - 112px);
   }
 }
 

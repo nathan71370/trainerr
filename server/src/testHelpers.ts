@@ -56,11 +56,11 @@ export function testAi(providers?: Partial<Record<AiProvider, Provider>>): AiOpt
 }
 
 /** App without sign-in (AUTH_MODE=none): everything is the local member's. */
-export function setup({ push, ai, googleHealth, renpho, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; googleHealth?: GoogleHealthConfig | null; renpho?: RenphoConfig | null; now?: () => number } = {}) {
+export function setup({ push, ai, googleHealth, renpho, homeHref, now = () => TEST_NOW }: { homeHref?: string; push?: PushSender; ai?: AiOptions | null; googleHealth?: GoogleHealthConfig | null; renpho?: RenphoConfig | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   let tick: (nowMs: number) => Promise<void> = async () => {};
-  const app = createApp({ db, mediaDir, now, push, ai, googleHealth, renpho, onTick: (t) => { tick = t; } });
+  const app = createApp({ db, mediaDir, now, homeHref, push, ai, googleHealth, renpho, onTick: (t) => { tick = t; } });
   const req = (path: string, init: RequestInit = {}) =>
     app.request(path, { ...init, headers: { 'content-type': 'application/json', host: 'trainerr.test', ...(init.headers ?? {}) } });
   const json = async (path: string, init: RequestInit = {}) => {
@@ -71,7 +71,7 @@ export function setup({ push, ai, googleHealth, renpho, now = () => TEST_NOW }: 
 }
 
 /** App signed in through a fake layer: the identity comes from the x-sub / x-name / x-admin headers. */
-export function setupMembers({ push, ai, googleHealth, renpho, accountHref, now = () => TEST_NOW }: { push?: PushSender; ai?: AiOptions | null; googleHealth?: GoogleHealthConfig | null; renpho?: RenphoConfig | null; accountHref?: () => string | null; now?: () => number } = {}) {
+export function setupMembers({ push, ai, googleHealth, renpho, accountHref, homeHref, now = () => TEST_NOW }: { homeHref?: string; push?: PushSender; ai?: AiOptions | null; googleHealth?: GoogleHealthConfig | null; renpho?: RenphoConfig | null; accountHref?: () => string | null; now?: () => number } = {}) {
   const mediaDir = mkdtempSync(join(tmpdir(), 'trainerr-media-'));
   const db = openDb(':memory:');
   const auth: AuthLayer = {
@@ -84,7 +84,7 @@ export function setupMembers({ push, ai, googleHealth, renpho, accountHref, now 
   };
   const { onNotify, settle } = notifications();
   let tick: (nowMs: number) => Promise<void> = async () => {};
-  const app = createApp({ db, mediaDir, now, auth, push, ai, onNotify, googleHealth, renpho, onTick: (t) => { tick = t; } });
+  const app = createApp({ db, mediaDir, now, auth, homeHref, push, ai, onNotify, googleHealth, renpho, onTick: (t) => { tick = t; } });
   /** a `json` function for that person; null = signed out */
   const as = (sub: string | null, { name, admin = false }: { name?: string; admin?: boolean } = {}) =>
     async (path: string, init: RequestInit = {}): Promise<{ status: number; body: Body }> => {

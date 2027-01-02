@@ -29,6 +29,8 @@ services:
       GOOGLE_HEALTH_CLIENT_SECRET: ${GOOGLE_HEALTH_CLIENT_SECRET:-}
       # The origin Trainerr is served at, e.g. https://trainerr.example.com (required by compose.oidc.yaml and by Google Health).
       APP_URL: ${APP_URL:-}
+      # Address of a start page listing your apps: a home button in the header leads there. Unset = no button.
+      HOME_URL: ${HOME_URL:-}
     volumes:
       # database (trainerr.db), uploaded photos (media/) and the Garmin token (garmin/)
       - trainerr-data:/data

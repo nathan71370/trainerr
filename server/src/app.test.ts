@@ -868,6 +868,18 @@ test('the bootstrap carries the account link only with sign-in, and only when th
   linked.cleanup();
 });
 
+test('the bootstrap carries the home address set for the instance, with or without sign-in, and null without one', async () => {
+  const bare = setup();
+  assert.equal((await bare.json('/api/bootstrap?date=2026-11-06')).body.homeHref, null);
+  bare.cleanup();
+  const local = setup({ homeHref: 'https://start.example.com' });
+  assert.equal((await local.json('/api/bootstrap?date=2026-11-06')).body.homeHref, 'https://start.example.com');
+  local.cleanup();
+  const members = setupMembers({ homeHref: 'https://start.example.com' });
+  assert.equal((await members.as('a')('/api/bootstrap?date=2026-11-06')).body.homeHref, 'https://start.example.com');
+  members.cleanup();
+});
+
 test('the admin sees the existing programme, a newcomer starts empty', async () => {
   const { as, cleanup } = setupMembers();
   const admin = (await as('a', { name: 'Ada', admin: true })('/api/bootstrap?date=2026-11-06')).body;

@@ -95,6 +95,7 @@ Everything to back up is in the `/data` volume: the SQLite database `trainerr.db
 | `AUTH_MODE` | `none`, or `oidc` for sign-in (set by `compose.oidc.yaml`) | `none` |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | the OpenID Connect provider and this app's client | required with `oidc` |
 | `APP_URL` | public origin of Trainerr, e.g. `https://trainerr.example.com` | required with `oidc` and for Google Health |
+| `HOME_URL` | address of a start page listing your apps, e.g. `https://start.example.com`: a home button in the header leads there; no button without it | unset |
 | `VAPID_SUBJECT` | contact given to the push services with notifications, an `https:` URL or a `mailto:` address; the VAPID keys are created in the database on first start | `APP_URL` |
 | `PUSH_HOSTS` | extra push-service hosts allowed as notification endpoints, comma-separated suffixes (the push services of Chrome, Firefox, Safari and Edge are always allowed) | unset |
 | `SECRET_KEY` | secret (16 characters or more) that seals the AI keys members paste in Settings, their Google Health link and their Renpho link; without it the AI coach, Google Health and the Renpho link are off. Keep it: changing it makes stored keys unreadable | unset |

@@ -49,6 +49,8 @@ export interface AppOptions {
   garmin?: GarminFor;
   /** who is making the request; default: nobody signs in, everything is the local member's */
   auth?: AuthLayer;
+  /** where the home button of the header leads (a start page listing the apps); absent or null = no button */
+  homeHref?: string | null;
   /** Web Push sender; absent = no notifications (always absent without sign-in) */
   push?: PushSender;
   /** AI coach: the key box and the guarded fetch; absent or null = feature unavailable (no SECRET_KEY) */
@@ -140,7 +142,7 @@ function localDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
-export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, push, ai = null, googleHealth = null, renpho = null, onNotify, onTick }: AppOptions): Hono {
+export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), garmin: garminOpt, auth = noAuth, homeHref = null, push, ai = null, googleHealth = null, renpho = null, onNotify, onTick }: AppOptions): Hono {
   const app = new Hono();
   const unavailable = new Map<number, ReturnType<typeof createGarminSync>>();
   const garmin: GarminFor =
@@ -297,6 +299,7 @@ export function createApp({ db, mediaDir, staticDir, now = () => Date.now(), gar
     return c.json({
       authMode: auth.mode,
       accountHref: auth.accountHref?.() ?? null,
+      homeHref,
       me: meJson(uid),
       settings: settingsJson(uid),
       bodyWeight: bodyWeightJson(uid),
